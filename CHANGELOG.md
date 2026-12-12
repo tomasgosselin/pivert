@@ -2,6 +2,7 @@
 
 ## En préparation
 
+- La génération de clés Ed25519 conserve désormais les 32 octets de la clé publique, y compris les zéros en tête. Le correctif est appliqué à ssh2 par pnpm pour les builds, le coffre et les tests. Les clés et les profils existants restent inchangés.
 - PiVErt Desktop pour Windows x64 réutilise la bibliothèque, les profils et le coffre de la version portable. Une fenêtre WebView2 démarre et arrête le serveur personnel. L’écran de mise à jour vérifie les versions stables et propose le téléchargement de l’exécutable quand il est publié.
 - En mode personnel, **Shell et consoles** ouvre les consoles officielles du nœud, des CT et des VM dans le navigateur. Les profils SSH enregistrés conservent le choix du relevé détaillé. L’aperçu indique quand actualiser la carte active.
 - **Règles OPNsense** utilise une clé API distincte, temporaire ou enregistrée dans le coffre chiffré. Après vérification et confirmation, le connecteur crée et relit une règle entrante IPv4 TCP ou UDP désactivée. Son activation reste manuelle dans OPNsense. Le parcours et les refus ont été testés sur une API simulée.

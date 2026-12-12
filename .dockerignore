@@ -3,6 +3,9 @@
 !LICENSE
 !package.json
 !pnpm-lock.yaml
+!pnpm-workspace.yaml
+!patches/
+!patches/*.patch
 !index.html
 !tsconfig.json
 !vite.config.ts

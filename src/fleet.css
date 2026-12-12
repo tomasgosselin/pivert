@@ -1,3 +1,22 @@
+.pv-live {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 18px;
+}
+.pv-live b {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.6rem;
+  letter-spacing: -0.03em;
+}
+.pv-controls {
+  margin: 6px 0;
+}
+.pv-stack fieldset.pv-fields {
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
 .pv-fields,
 .pv-filters,
 .pv-stats {

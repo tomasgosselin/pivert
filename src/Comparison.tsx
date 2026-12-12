@@ -90,7 +90,7 @@ export function Comparison({ rows, id }: { rows: Point[]; id: string }) {
     }
   }, [id, a, b])
   const changes = pair ? diff(pair[0].board, pair[1].board) : []
-  const issues = pair ? audit(pair[1].board) : []
+  const issues = pair ? audit(pair[1].board, pair[1]) : []
   const options = rows.map((r) => (
     <option value={r.rev} key={r.rev}>
       {date(r)}

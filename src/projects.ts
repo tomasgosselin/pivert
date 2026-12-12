@@ -1,3 +1,4 @@
+import { normalizePolicy, type Policy } from './compliance.ts'
 import { cleanPlan, type Lease } from './ipam.ts'
 import { normalizeInfra, type Infra } from './infra.ts'
 import { l } from './locale.ts'
@@ -25,6 +26,7 @@ export function cleanMeta(raw: Meta = {}) {
   return out
 }
 export type Project = {
+  policy?: Policy
   infra?: Infra
   restores?: { vmid: number; ok: boolean; at: number }[]
   addresses?: Lease[]
@@ -110,6 +112,7 @@ export function normalizeProject(p: Project): Project {
     rev: p.rev,
     saved: p.saved,
     name: caption(p.name),
+    policy: normalizePolicy(p.policy),
     meta: cleanMeta(p.meta),
     addresses: cleanPlan(p.addresses),
     ...(p.infra ? { infra: normalizeInfra(p.infra) } : {}),

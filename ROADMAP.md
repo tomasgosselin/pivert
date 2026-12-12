@@ -51,7 +51,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 📊 Supervision et métriques
 
-- [ ] Métriques CPU, RAM et stockage en temps réel
+- [x] Métriques CPU, RAM et stockage en temps réel
 - [x] Historique de consommation des ressources
 - [x] Graphiques personnalisables
 - [x] Surveillance des performances réseau
@@ -80,14 +80,14 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 🛡️ Audit et conformité
 
-- [ ] Audit des configurations Proxmox
-- [ ] Vérification des bonnes pratiques réseau
+- [x] Audit des configurations Proxmox
+- [x] Vérification des bonnes pratiques réseau
 - [x] Vérification de l'état du filtrage
 - [x] Contrôle des écarts avec une configuration de référence
-- [ ] Vérification des permissions et comptes utilisateurs
+- [x] Vérification des permissions et comptes utilisateurs
 - [x] Inventaire des versions installées
 - [x] Suivi des mises à jour disponibles
-- [ ] Indicateurs de conformité personnalisables
+- [x] Indicateurs de conformité personnalisables
 - [x] Historique des résultats d'audit
 - [x] Recommandations de correction
 

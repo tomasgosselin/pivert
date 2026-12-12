@@ -97,7 +97,7 @@ export function tables(projects: Project[]) {
     }
     for (const v of report.storage ?? [])
       volumes.push([client, report.name, v.storage, v.type, v.total ?? '?', v.used ?? '?'])
-    for (const c of audit(p.board)) checks.push([client, report.name, c.name, c.evidence, c.action])
+    for (const c of audit(p.board, p)) checks.push([client, report.name, c.name, c.evidence, c.action])
   }
   return {
     [l('Inventaire', 'Inventory')]: inventory,

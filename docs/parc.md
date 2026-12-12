@@ -117,6 +117,12 @@ Consulte [le guide des intégrations](integrations.md) pour l’API REST, la CLI
 
 Retrouve les instructions pour les [archives portables, Docker, LXC et la démo autonome](distribution.md).
 
+## Mesures en direct et audit
+
+Dans **Mon parc**, ouvre les connexions Proxmox puis **Mesures en direct**. Une session administrateur interroge les ressources du nœud toutes les dix secondes lorsque la fenêtre est visible. Les trente derniers points restent en mémoire. La fermeture arrête le suivi et le relevé ne crée aucune nouvelle version. Les volumes réseau sont des compteurs cumulés. La tendance entre deux versions se trouve dans **Versions**.
+
+Le bouton **Audit** d’un projet permet de sélectionner les VLAN autorisés, le traitement des ports non tagués, les informations de filtrage manquantes, le seuil de mises à jour et la revue des comptes. Une permission globale ou un droit associé à un compte désactivé appelle une vérification humaine. L’audit ne modifie aucun droit. Chaque sauvegarde conserve ses règles et ses résultats sont recalculés pour l’historique et les exports. Un inventaire incomplet limite les vérifications possibles.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

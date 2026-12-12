@@ -341,6 +341,18 @@ export function collector(profiles, store, connect = connection, onEvent = () =>
       profiles.map(({ id, name, node, every }) => ({ id, name, node, every, ...states.get(id) })),
     async route(req, json) {
       if (req.url === '/api/connections' && req.method === 'GET') return json(200, this.status())
+      const live = profiles.find((p) => req.url === '/api/connections/' + p.id + '/live')
+      if (live && req.method === 'POST') {
+        try {
+          const all = await connect(live)('/cluster/resources')
+          ensure(Array.isArray(all))
+          const rows = all.filter((r) => r.node === live.node)
+          ensure(rows.some((r) => r.type === 'node' && r.status === 'online'))
+          return json(200, parseReport(JSON.stringify(rows)))
+        } catch {
+          return json(502, {})
+        }
+      }
       const p = profiles.find((p) => req.url === '/api/connections/' + p.id + '/sync')
       if (!p || req.method !== 'POST') return json(404, { error: 'Introuvable.' })
       const result = await sync(p)

@@ -1,3 +1,4 @@
+import { Compliance } from './PolicyPanel.tsx'
 import { Operations, ComposeImport } from './Operations.tsx'
 import { Integrations } from './Integrations.tsx'
 import { Advice } from './Advice.tsx'
@@ -486,15 +487,24 @@ export function Projects({ library, board }: { library: Library; board: Board })
               {p.meta && <small>{Object.values(p.meta).join(' / ')}</small>}
               <h3>{p.name}</h3>
               <Health project={p} />
-              <AddressBook
-                p={p}
-                projects={projects}
-                refresh={(next) => {
-                  if (library.active?.id === p.id && !library.dirty) library.attach(next)
-                  library.reload()
-                }}
-              />
-              <Cluster p={p} reload={library.reload} />
+              <div className="actions pv-controls" key={p.rev}>
+                <AddressBook
+                  p={p}
+                  projects={projects}
+                  refresh={(next) => {
+                    if (library.active?.id === p.id && !library.dirty) library.attach(next)
+                    library.reload()
+                  }}
+                />
+                <Cluster p={p} reload={library.reload} />
+                <Compliance
+                  p={p}
+                  refresh={(next) => {
+                    if (library.active?.id === p.id && !library.dirty) library.attach(next)
+                    library.reload()
+                  }}
+                />
+              </div>
               {!!matches.length && (
                 <details className="pv-matches" open={matches.length < 6}>
                   <summary>

@@ -99,6 +99,24 @@ test('Connecteur HTTP autorise uniquement les profils du serveur', async (t) => 
   const response = await (await fetch(url, { headers })).text()
   assert.doesNotMatch(response, /TOKEN|demo.invalid/)
   const post = { method: 'POST', headers }
+  const metrics = url + '/' + profile.id + '/live'
+  assert.equal((await fetch(metrics, { headers })).status, 404)
+  assert.equal(
+    (
+      await fetch(metrics, {
+        method: 'POST',
+        headers: { ...headers, origin: 'https://example.invalid' },
+      })
+    ).status,
+    403,
+  )
+  const live = await (await fetch(metrics, post)).json()
+  assert.equal(live.metrics.mem, 500)
+  assert.equal(live.storage[0].used, 30)
+  assert.equal(live.guests.length, 2)
+  assert.equal(live.guests[0].ports, null)
+  assert.doesNotMatch(JSON.stringify(live), /secret|hidden|other/)
+  assert.deepEqual(await (await fetch(origin + '/api/projects', { headers })).json(), [])
   assert.equal((await fetch(url + '/unknown/sync', post)).status, 404)
   assert.equal((await fetch(url + '/' + profile.id + '/sync', post)).status, 200)
 })

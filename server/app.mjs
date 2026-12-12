@@ -151,7 +151,7 @@ export function makeServer({
       if (req.url.startsWith('/api/connections')) {
         if (req.method !== 'GET' && req.headers.origin !== origin)
           return json(403, { error: 'Origine refusée.' })
-        if (users && req.method === 'POST') security.log(user.name, 'sync')
+        if (users && req.method === 'POST' && req.url.endsWith('/sync')) security.log(user.name, 'sync')
         return pve.route(req, json)
       }
       if (/^\/api\/projects(?:\/|$)/.test(req.url)) {

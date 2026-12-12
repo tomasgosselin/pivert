@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Plug, RefreshCw } from 'lucide-react'
+import { Live } from './Live.tsx'
+import { Activity, Plug, RefreshCw } from 'lucide-react'
 import { l, locale } from './locale.ts'
 import { api } from './library.ts'
 import { Notice } from './ui.tsx'
@@ -15,6 +16,7 @@ type Profile = {
   busy: boolean
 }
 export function Connections({ reload }: { reload: () => void }) {
+  const [live, select] = useState<Profile>()
   const [rows, set] = useState<Profile[]>([])
   const [error, warn] = useState(false)
   const [busy, choose] = useState('')
@@ -26,6 +28,11 @@ export function Connections({ reload }: { reload: () => void }) {
   useEffect(() => {
     void refresh()
   }, [])
+  useEffect(() => {
+    if (!rows.some((p) => p.busy)) return
+    const handle = setTimeout(() => void refresh().then(reload), 4000)
+    return () => clearTimeout(handle)
+  }, [rows])
   async function sync(id: string) {
     choose(id)
     warn(false)
@@ -60,6 +67,7 @@ export function Connections({ reload }: { reload: () => void }) {
           )}
         </Notice>
       )}
+      {live && <Live id={live.id} name={live.name} close={() => select(undefined)} />}
       {rows.map((p) => (
         <div key={p.id} className="pv-row">
           <Plug size={18} />
@@ -81,6 +89,10 @@ export function Connections({ reload }: { reload: () => void }) {
               )
             )}
           </div>
+          <button className="secondary" onClick={() => select(p)}>
+            <Activity size={15} />
+            {l('Mesures en direct', 'Live metrics')}
+          </button>
           <button className="secondary" disabled={!!busy || p.busy} onClick={() => sync(p.id)}>
             <RefreshCw size={15} />
             {busy === p.id || p.busy

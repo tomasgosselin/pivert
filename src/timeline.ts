@@ -1,8 +1,9 @@
+import { controls } from './compliance.ts'
 import { l } from './locale.ts'
 import { placements, review, segmentKey, type Board, type Guest } from './exploration.ts'
 import type { Project } from './projects.ts'
 
-export function audit(board: Board) {
+export function audit(board: Board, p?: Project) {
   const issues = review(board.report)
   const fw = board.report.firewall
   for (const [name, flag] of [
@@ -30,6 +31,7 @@ export function audit(board: Board) {
         ),
       })
   }
+  if (p) for (const issue of controls(p)) issues.push(issue)
   return issues
 }
 export function sample(p: Project) {
@@ -42,7 +44,7 @@ export function sample(p: Project) {
     rev: p.rev,
     saved: p.saved,
     guests: r.guests.length,
-    issues: audit(p.board).length,
+    issues: audit(p.board, p).length,
     cpu: m?.cpu != null ? 100 * m.cpu : null,
     ram: m?.maxmem && m.mem != null ? (100 * m.mem) / m.maxmem : null,
     storage: total ? (100 * used) / total : null,

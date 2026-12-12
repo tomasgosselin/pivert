@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 2.2.0-rc.1
+
+- [Intégrations](docs/integrations.md), API de lecture avec périmètre explicite, CLI et sauvegarde. Extensions JSON, sources tierces filtrées, catalogue communautaire pour le simulateur et exports Ansible, Terraform, OpenTofu et DNS.
+
 ## 2.1.0-rc.1
 
 - Analyse facultative de projets sélectionnés avec Ollama ou un fournisseur compatible. Aperçu des données, objectifs prédéfinis et mode IA limité à la boucle locale.

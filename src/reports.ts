@@ -1,3 +1,4 @@
+import { automationFiles } from './automation-files.ts'
 import { zipSync, strToU8 } from 'fflate'
 import type { Project } from './projects.ts'
 import { audit } from './timeline.ts'
@@ -355,6 +356,8 @@ export function dossier(projects: Project[], title: string, logo = '') {
     'rapport.html': strToU8(reportHTML(projects, title, logo)),
     'inventaire.xlsx': excel(data),
   }
+  for (const [name, body] of Object.entries(automationFiles(projects)))
+    files['integrations/' + name] = strToU8(body)
   for (const [key, rows] of Object.entries(data)) files[key + '.csv'] = strToU8(csv(rows))
   for (const p of projects) {
     const { svg, drawio, mmd } = diagram(p)

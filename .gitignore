@@ -38,3 +38,5 @@ connections.json
 users.json
 notifications.json
 models.json
+integrations.json
+pivert-*.zip

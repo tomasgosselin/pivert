@@ -1,0 +1,16 @@
+{
+  "format": "pivert-catalog-v1",
+  "apps": [
+    {
+      "id": "httpd",
+      "name": "Apache HTTP Server",
+      "description": "HTTP · Docker",
+      "image": "httpd:2.4",
+      "engine": "Docker",
+      "cpu": 1,
+      "ram": 512,
+      "disk": 8,
+      "port": 80
+    }
+  ]
+}

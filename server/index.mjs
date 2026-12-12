@@ -1,3 +1,4 @@
+import { readExtensions } from './integrations.mjs'
 import { readModels } from './advice.mjs'
 import { serverConfig } from './access.mjs'
 import { readNotifications } from './monitor.mjs'
@@ -15,6 +16,9 @@ const server = makeServer({
   localAI,
   models: verify ? [] : readModels(localAI),
   ...access,
+  apiToken: process.env.PIVERT_API_TOKEN,
+  apiProjects: (process.env.PIVERT_API_PROJECTS ?? '').split(',').map((s) => s.trim()),
+  integrations: verify ? [] : readExtensions(),
   writes: process.env.PIVERT_ENABLE_WRITES === 'yes',
   profiles: verify ? [] : readProfiles(),
   alerts: verify ? undefined : readNotifications(),

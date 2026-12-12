@@ -1,6 +1,6 @@
 {
   "name": "pivert",
-  "version": "2.1.0-rc.1",
+  "version": "2.2.0-rc.1",
   "license": "AGPL-3.0-only",
   "repository": "github:tomasgosselin/pivert",
   "private": true,
@@ -15,6 +15,7 @@
     "build": "tsc --noEmit && vite build && node scripts/standalone.mjs",
     "start": "node server/index.mjs",
     "releve": "node scripts/releve.mjs",
+    "pivert": "node scripts/pivert.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.cjs && node tests/library.cjs",
     "format": "prettier --write src server tests scripts index.html vite.config.ts"

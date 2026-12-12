@@ -161,7 +161,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Calendrier des sauvegardes
 - [x] Estimation de l'espace de stockage nécessaire
 - [x] Suivi des tests de restauration
-- [ ] Sauvegarde de la configuration de Pivert
+- [x] Sauvegarde de la configuration de Pivert
 
 ## 🧠 Intelligence artificielle avancée
 
@@ -178,17 +178,17 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 🔌 Intégrations et extensibilité
 
-- [ ] API REST propre à Pivert
-- [ ] Système d'extensions communautaires
-- [ ] Catalogue d'applications communautaire
-- [ ] Intégration Ansible
-- [ ] Intégration Terraform et OpenTofu
-- [ ] Intégration NetBox
-- [ ] Intégration Home Assistant
-- [ ] Intégration Uptime Kuma
-- [ ] Intégration Caddy
-- [ ] Intégration des outils de gestion DNS
-- [ ] Interface en ligne de commande
+- [x] API REST propre à Pivert
+- [x] Système d'extensions communautaires
+- [x] Catalogue d'applications communautaire
+- [x] Intégration Ansible
+- [x] Intégration Terraform et OpenTofu
+- [x] Intégration NetBox
+- [x] Intégration Home Assistant
+- [x] Intégration Uptime Kuma
+- [x] Intégration Caddy
+- [x] Intégration des outils de gestion DNS
+- [x] Interface en ligne de commande
 
 ## 🐳 Distribution et installation
 

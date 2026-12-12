@@ -21,4 +21,6 @@
 **/connections.json
 **/users.json
 **/notifications.json
+**/integrations.json
+**/models.json
 **/*.sqlite*

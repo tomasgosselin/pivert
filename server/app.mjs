@@ -1,3 +1,4 @@
+import { integration } from './integrations.mjs'
 import { advice } from './advice.mjs'
 import { operations } from './operations.mjs'
 import { auth, allowed } from './access.mjs'
@@ -17,6 +18,9 @@ const mime = {
   woff2: 'font/woff2',
 }
 export function makeServer({
+  apiToken,
+  apiProjects = [],
+  integrations = [],
   models = [],
   localAI = false,
   writes = false,
@@ -72,6 +76,37 @@ export function makeServer({
         return json(503, { error: 'Base indisponible.' })
       }
     }
+    if (req.url.startsWith('/api/v1/')) {
+      if (
+        req.method !== 'GET' ||
+        !apiToken ||
+        apiToken.length < 32 ||
+        !matchToken(req.headers.authorization, apiToken)
+      )
+        return json(403, {})
+      const path = req.url.match(
+        /^\/api\/v1\/projects(?:\/([\da-f-]{36})(?:\/(versions)(?:\/([1-9]\d{0,9}))?)?)?$/,
+      )
+      if (!path) return json(404, {})
+      try {
+        const [, id, list, rev] = path
+        const db = store()
+        if (!id)
+          return json(
+            200,
+            db
+              .all()
+              .filter((p) => apiProjects.includes(p.id))
+              .map(({ id, name, saved, rev }) => ({ id, name, saved, rev })),
+          )
+        if (!apiProjects.includes(id)) return json(404, {})
+        if (list && !rev) return json(200, db.revisions(id))
+        const project = db.get(id, rev ? Number(rev) : undefined)
+        return project ? json(200, project) : json(404, {})
+      } catch {
+        return json(503, {})
+      }
+    }
     const user = security.current(req)
     if (req.url.startsWith('/api/session')) {
       if (req.headers['x-pve-request'] !== 'local') return json(403, {})
@@ -94,6 +129,10 @@ export function makeServer({
     if (req.url.startsWith('/api/')) {
       if (req.headers['x-pve-request'] !== 'local') return json(403, { error: 'Requête refusée.' })
       if (user.role !== 'admin' && !req.url.startsWith('/api/projects')) return json(403, {})
+      if (req.url.startsWith('/api/integrations')) {
+        if (req.method !== 'GET' && req.headers.origin !== origin) return json(403, {})
+        return integration(req, json, integrations)
+      }
       if (req.url.startsWith('/api/advice')) {
         if (req.method !== 'GET' && req.headers.origin !== origin) return json(403, {})
         return advice(req, json, models, store)

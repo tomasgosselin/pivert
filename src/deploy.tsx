@@ -1,6 +1,6 @@
 import { tr } from './messages.ts'
 import { l } from './locale.ts'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import { catalog, recipe, type Recipe, type Engine } from './catalog.ts'
+import { addRecipes, catalog, recipe, type Recipe, type Engine } from './catalog.ts'
 import {
   draftFor,
   gateway,
@@ -111,19 +111,46 @@ function RecipeList({ choose, small = false }: { choose: (r: Recipe) => void; sm
   )
 }
 export function Catalog() {
-  const { deploy } = useUI()
+  const { deploy, notify } = useUI()
+  const file = useRef<HTMLInputElement>(null)
+  const [updates, set] = useState(0)
+  async function add(f?: File) {
+    if (!f) return
+    try {
+      if (f.size > 100000) throw new Error()
+      const n = addRecipes(await f.text())
+      set((v) => v + 1)
+      notify(n + l(' modèle(s) ajouté(s) pour cette session', ' template(s) added for this session'))
+    } catch {
+      notify(l('Catalogue invalide ou dupliqué.', 'Invalid or duplicate catalog.'))
+    }
+  }
   return (
     <>
       <Heading
         title={tr('Catalogue')}
         subtitle={tr('Modèles de déploiement pour un hôte Proxmox indépendant.')}
       >
+        <input
+          hidden
+          ref={file}
+          type="file"
+          accept=".json"
+          aria-label={l('Catalogue JSON', 'JSON catalog')}
+          onChange={(e) => {
+            void add(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        <button className="secondary" onClick={() => file.current?.click()}>
+          {l('Importer un catalogue', 'Import catalog')}
+        </button>
         <button className="primary" onClick={() => deploy('custom')}>
           <Plus size={16} />
           {tr('Image personnalisée')}
         </button>
       </Heading>
-      <RecipeList choose={(r) => deploy(r.id)} />
+      <RecipeList key={updates} choose={(r) => deploy(r.id)} />
     </>
   )
 }

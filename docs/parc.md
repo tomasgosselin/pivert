@@ -109,6 +109,10 @@ Après redémarrage, ouvre **Mon parc → Analyse IA**. Sélectionne jusqu’à 
 
 Pour limiter l’IA à la machine locale, définis `PIVERT_LOCAL_AI=yes`. Pivert refuse les services externes, les modèles marqués cloud et la connexion ChatGPT. Utilise un modèle réellement installé localement et désactive la connectivité externe du service d’inférence pour une exécution isolée. Cette option ne désactive pas les autres intégrations du serveur.
 
+## Automatisation
+
+Consulte [le guide des intégrations](integrations.md) pour l’API REST, la CLI, la sauvegarde, les inventaires Ansible, les variables Terraform et les connecteurs.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

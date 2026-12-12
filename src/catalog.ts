@@ -218,3 +218,55 @@ export const custom: Recipe = {
 }
 export const catalog = [...recipes, custom]
 export const recipe = (id: string) => catalog.find((r) => r.id === id) ?? custom
+
+// Community manifests are data, never executable plug-ins.
+export function addRecipes(text: string) {
+  if (text.length > 100000) throw new Error()
+  const doc = JSON.parse(text)
+  if (
+    doc?.format !== 'pivert-catalog-v1' ||
+    !Array.isArray(doc.apps) ||
+    !doc.apps.length ||
+    doc.apps.length > 50
+  )
+    throw new Error()
+  const ids = new Set(catalog.map((r) => r.id))
+  const list = doc.apps.map((app: Recipe): Recipe => {
+    const id = 'community-' + app.id
+    if (!/^[a-z][a-z0-9-]{1,39}$/.test(app.id) || ids.has(id)) throw new Error()
+    ids.add(id)
+    if (
+      typeof app.name !== 'string' ||
+      !app.name.trim() ||
+      app.name.length > 60 ||
+      typeof app.description !== 'string' ||
+      app.description.length > 210 ||
+      typeof app.image !== 'string' ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{1,180}$/.test(app.image)
+    )
+      throw new Error()
+    if (!['CT', 'Docker', 'Compose'].includes(app.engine)) throw new Error()
+    for (const [n, min, max] of [
+      [app.cpu, 1, 32],
+      [app.disk, 1, 2048],
+      [app.port, 1, 65535],
+      [app.ram, 128, 131072],
+    ])
+      if (!Number.isInteger(n) || n < min || n > max) throw new Error()
+    return {
+      id,
+      name: app.name,
+      description: app.description,
+      image: app.image,
+      engine: app.engine,
+      cpu: app.cpu,
+      ram: app.ram,
+      disk: app.disk,
+      port: app.port,
+      category: 'Outils',
+      volume: '',
+    }
+  })
+  catalog.splice(catalog.length - 1, 0, ...list)
+  return list.length
+}

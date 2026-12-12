@@ -1,0 +1,125 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Pivert",
+    "version": "1.0.0"
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "paths": {
+    "/api/v1/projects": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Résultat JSON"
+          },
+          "403": {
+            "description": "Jeton manquant ou refusé"
+          },
+          "404": {
+            "description": "Ressource absente ou exclue"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat JSON"
+          },
+          "403": {
+            "description": "Jeton manquant ou refusé"
+          },
+          "404": {
+            "description": "Ressource absente ou exclue"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/versions": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat JSON"
+          },
+          "403": {
+            "description": "Jeton manquant ou refusé"
+          },
+          "404": {
+            "description": "Ressource absente ou exclue"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{id}/versions/{revision}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Résultat JSON"
+          },
+          "403": {
+            "description": "Jeton manquant ou refusé"
+          },
+          "404": {
+            "description": "Ressource absente ou exclue"
+          }
+        }
+      }
+    }
+  }
+}

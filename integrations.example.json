@@ -1,0 +1,33 @@
+[
+  {
+    "name": "NetBox",
+    "type": "netbox",
+    "url": "https://netbox.example.net/api/ipam/ip-addresses/",
+    "tokenEnv": "PIVERT_NETBOX"
+  },
+  {
+    "name": "Home Assistant",
+    "type": "homeassistant",
+    "url": "https://home.example.net/api/states",
+    "tokenEnv": "PIVERT_HA"
+  },
+  {
+    "name": "Uptime Kuma",
+    "type": "kuma",
+    "url": "https://status.example.net/api/status-page/heartbeat/lab"
+  },
+  {
+    "name": "Caddy",
+    "type": "caddy",
+    "url": "http://127.0.0.1:2019/config/apps/http/servers/"
+  },
+  {
+    "name": "Annuaire",
+    "type": "json",
+    "url": "https://inventory.example.net/services",
+    "fields": [
+      "name",
+      "status"
+    ]
+  }
+]

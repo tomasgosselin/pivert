@@ -119,7 +119,7 @@ function Sidebar({ page, close, map }: { page: Page; close: () => void; map?: Bo
   return (
     <aside>
       <div className="brand">
-        <img src="/pivert.svg" alt="" width="34" height="34" />
+        <img src="/pivert.svg" alt="" width="39" height="39" />
         <span>Pivert</span>
         <button className="mobile icon-btn" aria-label={tr('Masquer le menu')} onClick={close}>
           <X size={18} />
@@ -440,7 +440,10 @@ function App() {
     document.documentElement.dataset.theme = theme
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', dark ? '#0c1016' : '#f7f8fa')
+      ?.setAttribute(
+        'content',
+        getComputedStyle(document.documentElement).getPropertyValue('--base').trim(),
+      )
     try {
       localStorage.setItem('pve-manager.theme', theme)
     } catch {

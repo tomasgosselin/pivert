@@ -86,7 +86,7 @@
 .recipe-bottom b {
   gap: 4px;
   width: auto;
-  color: var(--orange-text);
+  color: var(--accent-text);
 }
 .product {
   display: grid;
@@ -116,7 +116,7 @@
 }
 .recipe:hover {
   border-color: var(--accent-line);
-  box-shadow: 0 3px 12px #64331e0a;
+  box-shadow: 0 3px 12px #063f350a;
   background: var(--accent-light);
 }
 .zone-detail {

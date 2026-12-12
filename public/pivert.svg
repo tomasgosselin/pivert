@@ -1,6 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
-  <path d="M20 2 39 12 20 22 1 12Z" fill="#ff964e"/>
-  <path d="m1 18 19 10 19-10v6L20 34 1 24Z" fill="#ff681b"/>
-  <path d="M20 28 39 18v6L20 34Z" fill="#e94e10"/>
-  <path d="m13 12 7-3.7 7 3.7-7 3.7Z" fill="#fff1d9"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <title>Pivert</title>
+  <path fill="#05835E" d="M21 62 6 98l29-15C59 81 62 53 56 41L36 38Z"/>
+  <path fill="#9DED75" d="M49 32c15 14 8 38-14 51 22-1 36-16 33-37l-1-8Z"/>
+  <path fill="#25DF99" d="M35 36C21 45 18 48 13 62L3 91l33-14C52 70 58 54 54 40L42 34Z"/>
+  <path fill="#F0FFF4" d="M38 26c0 6-4 10-6 12 16 0 29 11 30 28 9-15-1-25 10-32l-9-8Z"/>
+  <path fill="#0B4239" d="M33 16C47 8 68 10 75 24l-3 10-13 10-6-4 9-8H36l1-4Z"/>
+  <path fill="#FF5C4E" d="M15 3h34c13 0 22 9 25 21-9-8-17-8-28-5l-18 6 7-8H21l7-5Z"/>
+  <path fill="#FFBF53" d="M73 23l26-4-27 15Z"/>
+  <path fill="#DB7934" d="M72.5 28 99 19 72 34Z"/>
+  <circle cx="61" cy="24" r="4" fill="#F0FFF4"/>
+  <path stroke="#063F35" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="m22 72 14-14h10M36 58V48"/>
+  <g fill="#063F35">
+    <circle cx="22" cy="72" r="4.3"/>
+    <circle cx="46" cy="58" r="4.3"/>
+    <circle cx="36" cy="48" r="4.3"/>
+  </g>
 </svg>

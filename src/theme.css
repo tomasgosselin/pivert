@@ -1,27 +1,29 @@
 /* Semantic colours shared by the shell, explorer, dialogs and chat. */
 :root {
   color-scheme: dark;
-  --base: #0c1016;
-  --nav-surface: #10151d;
-  --surface: #161c25;
-  --surface-low: #1d2531;
-  --hover: #242e3c;
-  --fg: #f2f5fa;
-  --secondary-text: #d2dae6;
-  --muted: #a4b0c2;
-  --hint: #929fb3;
-  --line: #28313f;
-  --field-line: #354153;
-  --canvas: #0f151e;
-  --grid-dot: #293341;
-  --connector: #536478;
+  --base: #0b1216;
+  --nav-surface: #0e191d;
+  --surface: #141f25;
+  --surface-low: #1c2a31;
+  --hover: #23343b;
+  --fg: #f2faf7;
+  --secondary-text: #d0e0e3;
+  --muted: #a4b7bf;
+  --hint: #92a7b0;
+  --line: #27383f;
+  --field-line: #385059;
+  --canvas: #0d171c;
+  --grid-dot: #283d44;
+  --connector: #546e77;
   --veil: #03060bbb;
   --shadow: 0 2px 6px #00000014;
-  --orange: #ff8848;
-  --orange-text: #ff9d65;
-  --accent-soft: #38271f;
-  --accent-light: #241e1d;
-  --accent-line: #5d3c2b;
+  --accent: #25df99;
+  --accent-hover: #55edb2;
+  --accent-text: #63efbb;
+  --accent-on: #052d23;
+  --accent-soft: #10392f;
+  --accent-light: #102a26;
+  --accent-line: #23604f;
   --warning: #ffc579;
   --warning-soft: #30271b;
   --warning-line: #554029;
@@ -37,7 +39,7 @@
 }
 :root[data-theme='light'] {
   color-scheme: light;
-  --base: #f7f8fa;
+  --base: #f5f9f8;
   --nav-surface: #fff;
   --surface: #fff;
   --surface-low: #f3f5f8;
@@ -53,11 +55,13 @@
   --connector: #b4c0d0;
   --veil: #121c3061;
   --shadow: 0 1px 3px #16223a06, 0 1px 2px #16223a03;
-  --orange: #f36216;
-  --orange-text: #b94208;
-  --accent-soft: #fff1e8;
-  --accent-light: #fff9f4;
-  --accent-line: #f3d9c6;
+  --accent: #087451;
+  --accent-hover: #075d44;
+  --accent-text: #076546;
+  --accent-on: #fff;
+  --accent-soft: #dcf7eb;
+  --accent-light: #f0fcf6;
+  --accent-line: #a2dac4;
   --warning: #914a10;
   --warning-soft: #fff7e7;
   --warning-line: #f8e6bf;
@@ -132,21 +136,10 @@
     background: var(--hover);
     border-color: #4b5a70;
   }
-  .primary {
-    background: linear-gradient(#ff975c, #ff7c37);
-    color: #251307;
-    border-color: #ff8a4c;
-    box-shadow:
-      inset 0 1px #fff3,
-      0 2px 4px #0002;
-  }
-  .primary:not(:disabled):hover {
-    background: #ffa36b;
-  }
   .router,
   .draft-root {
-    background: linear-gradient(120deg, #2c3849, #222d3c);
-    border: 1px solid #465569;
+    background: linear-gradient(120deg, #2b3f47, #213139);
+    border: 1px solid #465f68;
   }
   .minilogos span {
     background: #212b39;
@@ -159,9 +152,6 @@
   }
   .tag.neutral {
     color: var(--secondary-text);
-  }
-  .nav-group button[aria-current] svg {
-    color: #ff8848;
   }
   .ask-row {
     background: linear-gradient(100deg, var(--accent-light), var(--surface));

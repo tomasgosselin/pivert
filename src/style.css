@@ -56,7 +56,7 @@ input:disabled {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 3px solid #efa17c;
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 button,
@@ -132,7 +132,7 @@ input::placeholder {
   color: var(--hint);
 }
 input[type='checkbox'] {
-  accent-color: var(--orange);
+  accent-color: var(--accent);
   height: 16px;
   width: 16px;
   flex-shrink: 0;
@@ -213,15 +213,16 @@ code {
   box-shadow: 0 1px 2px #10182809;
 }
 .primary {
-  color: #fff;
-  background: linear-gradient(#ff782e, #f46116);
-  border: 1px solid #ee6119;
+  color: var(--accent-on);
+  background: var(--accent);
+  border: 1px solid transparent;
+  font-weight: 640;
   box-shadow:
-    0 1px 2px #be43072e,
-    inset 0 1px #ffffff38;
+    0 1px 2px #002e241f,
+    inset 0 1px #fff3;
 }
 .primary:not(:disabled):hover {
-  background: #e4540b;
+  background: var(--accent-hover);
 }
 .primary svg {
   stroke-width: 2.2;
@@ -266,7 +267,7 @@ code {
 }
 .link:hover,
 .row-name:hover {
-  color: var(--orange-text);
+  color: var(--accent-text);
 }
 .danger {
   color: var(--danger);
@@ -296,11 +297,12 @@ aside {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 0 10px 0 8px;
-  font-size: 19px;
-  letter-spacing: -0.055em;
-  font-weight: 720;
+  gap: 10px;
+  padding: 0 10px 0 5px;
+  white-space: nowrap;
+  font-size: 25px;
+  letter-spacing: -0.035em;
+  font-weight: 760;
   color: var(--fg);
 }
 .brand .mobile {
@@ -416,11 +418,11 @@ aside {
 }
 .nav-group button[aria-current] {
   background: var(--accent-soft);
-  color: var(--orange-text);
+  color: var(--accent-text);
   font-weight: 610;
 }
 .nav-group button[aria-current] svg {
-  color: var(--orange-text);
+  color: var(--accent-text);
   stroke-width: 2.15;
 }
 .sidebar-bottom {
@@ -1045,15 +1047,6 @@ td:has(> svg:last-child) {
   letter-spacing: 0.04em;
   border: 1px solid var(--line);
 }
-.brand {
-  white-space: nowrap;
-  gap: 6px;
-  padding-left: 1px;
-}
-.brand img {
-  width: 29px;
-  height: 29px;
-}
 .host-filter,
 .store {
   padding: 20px;
@@ -1125,11 +1118,6 @@ td:has(> svg:last-child) {
   }
   .brand {
     height: 62px;
-  }
-}
-@media (max-width: 1230px) {
-  .brand {
-    font-size: 18px;
   }
 }
 @media (max-width: 1080px) {

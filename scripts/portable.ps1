@@ -32,6 +32,7 @@ if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'node.exe')).Statu
 }
 $files = @(
     'Start.cmd','Inventory.cmd','README.md','LICENSE','host.example.json',
+    'docs/brand/banner.png',
     'dist/index.html','dist/pivert.svg','dist/Pivert.html',
     'docs/parc.md','CHANGELOG.md','ROADMAP.md',
     'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',

@@ -44,8 +44,13 @@ async function test() {
       await page.locator('nav').getByRole('button', { name, exact: true }).click()
     }
     const confirm = () => click('Appliquer à la démo')
+    const checkBrand = async () => {
+      assert.equal(await page.title(), 'Pivert')
+      await page.locator('.brand img').evaluate((logo) => logo.decode())
+    }
     await page.goto(base)
     await page.getByText('Topologie réseau', { exact: true }).waitFor()
+    await checkBrand()
     await snap('dashboard')
     await go('Stockages')
     await page.getByLabel('Taille (Gio)').fill('150')
@@ -324,6 +329,11 @@ async function test() {
     })
     await page.goto(pathToFileURL(resolve('dist/Pivert.html')).href)
     await page.getByText('Topologie réseau', { exact: true }).waitFor()
+    await checkBrand()
+    assert.match(
+      await page.locator('link[rel="icon"]').getAttribute('href'),
+      /^data:image\/svg\+xml;base64,/,
+    )
     await button('Assistant').click()
     await page.getByText('Version hors ligne', { exact: true }).waitFor()
     await button('Fermer l’assistant').click()

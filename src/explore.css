@@ -56,8 +56,8 @@
   padding: 8px 0 12px;
 }
 .explore-tabs button[aria-pressed='true'] {
-  color: var(--orange-text);
-  border-bottom-color: var(--orange);
+  color: var(--accent-text);
+  border-bottom-color: var(--accent);
 }
 .explore-tabs button span {
   font-size: 11px;
@@ -69,7 +69,7 @@
 }
 .explore-tabs button[aria-pressed='true'] span {
   background: var(--accent-soft);
-  color: var(--orange-text);
+  color: var(--accent-text);
 }
 .ask-row {
   background: var(--accent-light);
@@ -99,7 +99,7 @@
   height: 36px;
   border-radius: 10px;
   background: var(--accent-soft);
-  color: var(--orange-text);
+  color: var(--accent-text);
 }
 .draft-canvas {
   background:
@@ -139,7 +139,7 @@
   padding: 7px 0 7px 13px;
 }
 .draft-root button:hover {
-  color: #ffb374;
+  color: #63efbb;
 }
 .lanes {
   display: grid;
@@ -405,7 +405,7 @@
 }
 .report-drop:hover,
 .report-drop:focus-within {
-  border-color: var(--orange);
+  border-color: var(--accent);
   background: var(--accent-light);
 }
 .report-accepted {

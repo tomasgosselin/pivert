@@ -123,6 +123,12 @@ Dans **Mon parc**, ouvre les connexions Proxmox puis **Mesures en direct**. Une 
 
 Le bouton **Audit** d’un projet permet de sélectionner les VLAN autorisés, le traitement des ports non tagués, les informations de filtrage manquantes, le seuil de mises à jour et la revue des comptes. Une permission globale ou un droit associé à un compte désactivé appelle une vérification humaine. L’audit ne modifie aucun droit. Chaque sauvegarde conserve ses règles et ses résultats sont recalculés pour l’historique et les exports. Un inventaire incomplet limite les vérifications possibles.
 
+## Essai sans serveur
+
+Ouvre `dist/Pivert.html` puis **Mon parc** dans une bibliothèque vide. **Charger le parc fictif** crée en une transaction trois hôtes et deux clients avec quatorze jours d’historique dans ce navigateur. Les adresses, compteurs, dates de sauvegarde et changements sont fictifs. Aucun appel réseau n’est nécessaire. Les fonctions de serveur sont accessibles en démarrant Pivert séparément.
+
+**Interconnexions** rapproche uniquement les ports dont le bridge et le VLAN sont connus dans un même périmètre client, site, datacenter et cluster. Sélectionne un segment pour retrouver ses hôtes, VM, conteneurs et interfaces. Clique sur un hôte pour ouvrir sa carte. Une correspondance ne valide pas le câblage ni les trunks. Le filtrage par site ou client agit aussi sur la carte.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

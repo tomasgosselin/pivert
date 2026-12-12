@@ -5,6 +5,15 @@ import { download, Notice } from './ui.tsx'
 import { l, locale } from './locale.ts'
 import type { Project } from './projects.ts'
 
+const readable = (key: string, value: string) => {
+  if ((key === 'maxmem' || key === 'maxdisk') && /^\d+$/.test(value)) {
+    const bytes = Number(value)
+    return bytes >= 2 ** 30
+      ? (bytes / 2 ** 30).toLocaleString(locale(), { maximumFractionDigits: 2 }) + l(' Gio', ' GiB')
+      : (bytes / 2 ** 20).toLocaleString(locale(), { maximumFractionDigits: 2 }) + l(' Mio', ' MiB')
+  }
+  return value || '∅'
+}
 const date = (v: Point) => 'r' + v.rev + ' · ' + new Date(v.saved).toLocaleString(locale())
 export function Trend({ rows }: { rows: Point[] }) {
   const choices = {
@@ -18,7 +27,10 @@ export function Trend({ rows }: { rows: Point[] }) {
   }
   const [metric, select] = useState<keyof typeof choices>('guests')
   const data = chart(rows).slice(0, 120).reverse()
-  const max = Math.max(1, ...data.map((r) => r[metric] ?? 0))
+  const max = Math.max(
+    ['cpu', 'ram', 'storage'].includes(metric) ? 100 : 1,
+    ...data.map((r) => r[metric] ?? 0),
+  )
   return (
     <section className="panel pv-trend">
       <div className="split">
@@ -158,9 +170,19 @@ export function Comparison({ rows, id }: { rows: Point[]; id: string }) {
                           {{ add: '+', remove: '−', change: '↔', unknown: '?' }[c.kind]} {c.target}
                         </b>
                       </td>
-                      <td>{c.field}</td>
-                      <td>{c.before || '∅'}</td>
-                      <td>{c.after || '∅'}</td>
+                      <td>
+                        {(
+                          {
+                            maxcpu: 'vCPU',
+                            maxmem: 'RAM',
+                            maxdisk: l('Disque', 'Disk'),
+                            status: l('État', 'State'),
+                            hastate: 'HA',
+                          } as Record<string, string>
+                        )[c.field] ?? c.field}
+                      </td>
+                      <td>{readable(c.field, c.before)}</td>
+                      <td>{readable(c.field, c.after)}</td>
                     </tr>
                   ))}
                 </tbody>

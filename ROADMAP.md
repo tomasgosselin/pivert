@@ -31,7 +31,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Regroupement des infrastructures par dossiers et étiquettes
 - [x] Tableau de bord consolidé
 - [x] Recherche globale des VM et conteneurs
-- [ ] Cartographie inter-hôtes
+- [x] Cartographie inter-hôtes
 - [x] Visualisation des ressources disponibles sur l'ensemble du parc
 
 ## 📸 Historisation et suivi des changements

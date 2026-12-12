@@ -1,6 +1,6 @@
 import type { Project } from './projects.ts'
 import { freeSpace } from './host.ts'
-import { observed, segmentKey } from './exploration.ts'
+import { observed, segmentKey, type Lane } from './exploration.ts'
 import { l } from './locale.ts'
 export const fieldNames = () => ({
   client: l('Client', 'Customer'),
@@ -50,7 +50,7 @@ export function consolidate(projects: Project[]) {
     ram = 0,
     ramKnown = 0
   const stores = new Set<string>()
-  const networks = new Map<string, { title: string; hosts: Project[] }>()
+  const networks = new Map<string, { title: string; hosts: Project[]; key: string; lane: Lane }>()
   for (const p of hosts.values()) {
     const m = p.meta,
       r = p.board.report
@@ -74,6 +74,8 @@ export function consolidate(projects: Project[]) {
     for (const lane of observed(r)) {
       const key = JSON.stringify([...scope, segmentKey(lane)])
       const group = networks.get(key) ?? {
+        key,
+        lane,
         title: [...scope, lane.name].filter(Boolean).join(' / '),
         hosts: [],
       }

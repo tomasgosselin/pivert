@@ -1,3 +1,7 @@
+import { demoFleet } from './demo-fleet.ts'
+import { insertDemo } from './library.ts'
+import { NetworkMap } from './NetworkMap.tsx'
+import { LayoutGrid, Network, Plug, Wrench, Sprout } from 'lucide-react'
 import { Compliance } from './PolicyPanel.tsx'
 import { Operations, ComposeImport } from './Operations.tsx'
 import { Integrations } from './Integrations.tsx'
@@ -288,6 +292,34 @@ export function Projects({ library, board }: { library: Library; board: Board })
   const user = useContext(UserContext)
   const admin = !user || user.role === 'admin'
   const [projects, set] = useState<Project[]>([])
+  const [view, change] = useState('hosts')
+  const [seeding, seed] = useState(false)
+  const server = !offline && admin
+  const views = [
+    { key: 'hosts', label: l('Inventaires', 'Inventories'), icon: LayoutGrid },
+    { key: 'links', label: l('Interconnexions', 'Interconnections'), icon: Network },
+    ...(server
+      ? [{ key: 'connect', label: l('Connexions et alertes', 'Connections and alerts'), icon: Plug }]
+      : []),
+    { key: 'tools', label: l('Outils', 'Tools'), icon: Wrench },
+  ]
+  async function seedFleet() {
+    seed(true)
+    try {
+      await insertDemo(demoFleet())
+      library.reload()
+      notify(
+        l(
+          'Trois hôtes fictifs ajoutés dans ce navigateur.',
+          'Three sample hosts added to this browser.',
+        ),
+      )
+    } catch (e) {
+      warn(problem(e))
+    } finally {
+      seed(false)
+    }
+  }
   const [reports, exportSet] = useState<Project[]>()
   const [history, show] = useState<Project>()
   const [error, warn] = useState('')
@@ -435,150 +467,189 @@ export function Projects({ library, board }: { library: Library; board: Board })
           e.target.value = ''
         }}
       />
-      {!offline && admin && (
-        <>
+      <nav className="pv-tabs" aria-label={l('Vues du parc', 'Fleet views')}>
+        {views.map(({ key, label, icon: Icon }) => (
+          <button key={key} aria-pressed={key === view} onClick={() => change(key)}>
+            <Icon size={16} />
+            {label}
+          </button>
+        ))}
+      </nav>
+      {server && (
+        <div className="pv-stack" hidden={view !== 'connect'}>
           <Connections reload={library.reload} />
           <Notifications reload={library.reload} />
-          <Operations />
           <Integrations />
-        </>
+        </div>
       )}
-      <ComposeImport />
-      {!!projects.length && (
+      <div className="pv-stack" hidden={view !== 'tools'}>
+        {server && <Operations />}
+        <ComposeImport />
+      </div>
+      {(view === 'hosts' || view === 'links') && (
         <>
-          <div className="pv-filters">
-            <input
-              type="search"
-              aria-label={l('Rechercher dans le parc', 'Search fleet')}
-              placeholder={l('Hôte, instance, VMID, site, étiquette…', 'Host, guest, VMID, site, tag…')}
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-            <select
-              aria-label={l('Filtrer par client', 'Filter by customer')}
-              value={client}
-              onChange={(e) => filter(e.target.value)}
-            >
-              <option value="">{l('Tous les clients', 'All customers')}</option>
-              {clients.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </div>
-          {found.length ? (
-            <FleetStats projects={found.map((row) => row.p)} open={open} />
+          {!!projects.length && (
+            <>
+              <div className="pv-filters">
+                <input
+                  type="search"
+                  aria-label={l('Rechercher dans le parc', 'Search fleet')}
+                  placeholder={l(
+                    'Hôte, instance, VMID, site, étiquette…',
+                    'Host, guest, VMID, site, tag…',
+                  )}
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+                <select
+                  aria-label={l('Filtrer par client', 'Filter by customer')}
+                  value={client}
+                  onChange={(e) => filter(e.target.value)}
+                >
+                  <option value="">{l('Tous les clients', 'All customers')}</option>
+                  {clients.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              {found.length ? (
+                view === 'hosts' && <FleetStats projects={found.map((row) => row.p)} />
+              ) : (
+                <Notice>{l('Aucun résultat.', 'No results.')}</Notice>
+              )}
+            </>
+          )}
+          {view === 'links' ? (
+            <NetworkMap projects={found.map((row) => row.p)} open={open} />
           ) : (
-            <Notice>{l('Aucun résultat.', 'No results.')}</Notice>
+            <section className="panel pv-list">
+              <div className="split">
+                <h2>
+                  <Archive size={18} />
+                  {l('Projets', 'Projects')} · {found.length}
+                </h2>
+                <button
+                  className="icon-btn"
+                  aria-label={l('Actualiser', 'Refresh')}
+                  onClick={library.reload}
+                >
+                  <RefreshCw size={16} />
+                </button>
+              </div>
+              {!projects.length && !loading && !error && (
+                <div className="pv-blank">
+                  <FolderOpen size={36} />
+                  <h3>{l('Ta première carte', 'Your first map')}</h3>
+                  <p>
+                    {l(
+                      'Enregistre la carte ouverte ou importe un projet Pivert.',
+                      'Save the open map or import a Pivert project.',
+                    )}
+                  </p>
+                  <button className="secondary" onClick={() => go('explore')}>
+                    {l('Ouvrir Exploration', 'Open Discovery')}
+                  </button>
+                  {offline && (
+                    <>
+                      <button className="primary" disabled={seeding} onClick={() => void seedFleet()}>
+                        <Sprout size={16} />
+                        {l('Charger le parc fictif', 'Load sample fleet')}
+                      </button>
+                      <small>
+                        {l(
+                          '3 hôtes · 2 clients · 14 jours d’historique dans ce navigateur',
+                          '3 hosts · 2 customers · 14 days of history in this browser',
+                        )}
+                      </small>
+                    </>
+                  )}
+                </div>
+              )}
+              {found.map(({ p, matches }) => (
+                <article key={p.id} className="pv-row">
+                  <Server size={20} />
+                  <div className="pv-title">
+                    {p.meta && <small>{Object.values(p.meta).join(' / ')}</small>}
+                    <h3>{p.name}</h3>
+                    <Health project={p} />
+                    <div className="actions pv-controls" key={p.rev}>
+                      <AddressBook
+                        p={p}
+                        projects={projects}
+                        refresh={(next) => {
+                          if (library.active?.id === p.id && !library.dirty) library.attach(next)
+                          library.reload()
+                        }}
+                      />
+                      <Cluster p={p} reload={library.reload} />
+                      <Compliance
+                        p={p}
+                        refresh={(next) => {
+                          if (library.active?.id === p.id && !library.dirty) library.attach(next)
+                          library.reload()
+                        }}
+                      />
+                    </div>
+                    {!!matches.length && (
+                      <details className="pv-matches" open={matches.length < 6}>
+                        <summary>
+                          {matches.length} {l('résultat(s)', 'match(es)')}
+                        </summary>
+                        {matches.map((g) => (
+                          <small key={g.id}>
+                            {g.kind} {g.id} · {g.name}
+                          </small>
+                        ))}
+                      </details>
+                    )}
+                    <small>
+                      {p.board.report.name} · {p.board.report.guests.length} instances · {stamp(p.saved)}
+                    </small>
+                  </div>
+                  <div className="actions">
+                    <button className="secondary" onClick={() => open(p)}>
+                      {l('Ouvrir', 'Open')}
+                    </button>
+                    <button
+                      className="icon-btn"
+                      disabled={user?.role === 'reader'}
+                      title={l('Ajouter un relevé', 'Append report')}
+                      aria-label={l('Ajouter un relevé', 'Append report')}
+                      onClick={() => {
+                        target.current = p
+                        refreshPicker.current?.click()
+                      }}
+                    >
+                      <Upload size={16} />
+                    </button>
+                    <button className="secondary" onClick={() => show(p)}>
+                      <CalendarClock size={15} />
+                      {l('Versions', 'Versions')} · {p.rev}
+                    </button>
+                    <button
+                      className="icon-btn"
+                      title={l('Exporter le projet', 'Export project')}
+                      aria-label={l('Exporter le projet', 'Export project')}
+                      onClick={() => download('pivert-' + p.id, { format: projectFormat, project: p })}
+                    >
+                      <Download size={17} />
+                    </button>
+                    <button
+                      disabled={!admin}
+                      className="icon-btn danger"
+                      title={l('Supprimer le projet', 'Delete project')}
+                      aria-label={l('Supprimer le projet', 'Delete project')}
+                      onClick={() => remove(p)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </section>
           )}
         </>
       )}
-      <section className="panel pv-list">
-        <div className="split">
-          <h2>
-            <Archive size={18} />
-            {l('Projets', 'Projects')} · {found.length}
-          </h2>
-          <button className="icon-btn" aria-label={l('Actualiser', 'Refresh')} onClick={library.reload}>
-            <RefreshCw size={16} />
-          </button>
-        </div>
-        {!projects.length && !loading && !error && (
-          <div className="pv-blank">
-            <FolderOpen size={36} />
-            <h3>{l('Ta première carte', 'Your first map')}</h3>
-            <p>
-              {l(
-                'Enregistre la carte ouverte ou importe un projet Pivert.',
-                'Save the open map or import a Pivert project.',
-              )}
-            </p>
-            <button className="secondary" onClick={() => go('explore')}>
-              {l('Ouvrir Exploration', 'Open Discovery')}
-            </button>
-          </div>
-        )}
-        {found.map(({ p, matches }) => (
-          <article key={p.id} className="pv-row">
-            <Server size={20} />
-            <div className="pv-title">
-              {p.meta && <small>{Object.values(p.meta).join(' / ')}</small>}
-              <h3>{p.name}</h3>
-              <Health project={p} />
-              <div className="actions pv-controls" key={p.rev}>
-                <AddressBook
-                  p={p}
-                  projects={projects}
-                  refresh={(next) => {
-                    if (library.active?.id === p.id && !library.dirty) library.attach(next)
-                    library.reload()
-                  }}
-                />
-                <Cluster p={p} reload={library.reload} />
-                <Compliance
-                  p={p}
-                  refresh={(next) => {
-                    if (library.active?.id === p.id && !library.dirty) library.attach(next)
-                    library.reload()
-                  }}
-                />
-              </div>
-              {!!matches.length && (
-                <details className="pv-matches" open={matches.length < 6}>
-                  <summary>
-                    {matches.length} {l('résultat(s)', 'match(es)')}
-                  </summary>
-                  {matches.map((g) => (
-                    <small key={g.id}>
-                      {g.kind} {g.id} · {g.name}
-                    </small>
-                  ))}
-                </details>
-              )}
-              <small>
-                {p.board.report.name} · {p.board.report.guests.length} instances · {stamp(p.saved)}
-              </small>
-            </div>
-            <div className="actions">
-              <button className="secondary" onClick={() => open(p)}>
-                {l('Ouvrir', 'Open')}
-              </button>
-              <button
-                className="icon-btn"
-                disabled={user?.role === 'reader'}
-                title={l('Ajouter un relevé', 'Append report')}
-                aria-label={l('Ajouter un relevé', 'Append report')}
-                onClick={() => {
-                  target.current = p
-                  refreshPicker.current?.click()
-                }}
-              >
-                <Upload size={16} />
-              </button>
-              <button className="secondary" onClick={() => show(p)}>
-                <CalendarClock size={15} />
-                {l('Versions', 'Versions')} · {p.rev}
-              </button>
-              <button
-                className="icon-btn"
-                title={l('Exporter le projet', 'Export project')}
-                aria-label={l('Exporter le projet', 'Export project')}
-                onClick={() => download('pivert-' + p.id, { format: projectFormat, project: p })}
-              >
-                <Download size={17} />
-              </button>
-              <button
-                disabled={!admin}
-                className="icon-btn danger"
-                title={l('Supprimer le projet', 'Delete project')}
-                aria-label={l('Supprimer le projet', 'Delete project')}
-                onClick={() => remove(p)}
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          </article>
-        ))}
-      </section>
       {history && <History project={history} open={open} close={() => show(undefined)} />}
     </div>
   )

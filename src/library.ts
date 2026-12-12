@@ -61,6 +61,16 @@ function read<T>(req: IDBRequest<T>): Promise<T> {
   })
 }
 const range = (id: string, to = Number.MAX_SAFE_INTEGER) => IDBKeyRange.bound([id, 0], [id, to])
+export async function insertDemo(fleet: Project[][]) {
+  ensure(offline)
+  return local(true, async (heads, history) => {
+    ensure((await read(heads.count())) === 0)
+    for (const revisions of fleet) {
+      for (const row of revisions) history.add(row)
+      heads.add(revisions.at(-1)!)
+    }
+  })
+}
 export const listProjects = async () =>
   offline
     ? local(false, async (heads) =>

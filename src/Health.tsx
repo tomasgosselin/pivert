@@ -81,8 +81,17 @@ export function Health({ project }: { project: Project }) {
   return (
     <details className="pv-health">
       <summary>
-        <Activity size={14} /> CPU {percent(s.cpu)} · RAM {percent(s.ram)} · {l('Stockage', 'Storage')}{' '}
-        {percent(s.storage)}
+        <Activity size={14} />
+        {(['cpu', 'ram', 'storage'] as const).map((field, i) => (
+          <span className="pv-gauge" key={field}>
+            {['CPU', 'RAM', l('Stockage', 'Storage')][i]} {percent(s[field])}
+            {s[field] != null && (
+              <span aria-hidden="true">
+                <i style={{ width: Math.min(100, s[field]) + '%' }} />
+              </span>
+            )}
+          </span>
+        ))}
       </summary>
       <div className="pv-diff">
         {project.board.report.guests.map((g) => (

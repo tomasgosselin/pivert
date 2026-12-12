@@ -16,6 +16,7 @@ for (const [match, path] of css.matchAll(/url\(["']?\/(assets\/[\w.-]+\.woff2)["
 if (/<\/script/i.test(script) || /<\/style/i.test(css)) throw new Error('Unescaped HTML in build')
 const notices = await Promise.all(
   [
+    'yaml/LICENSE',
     'fflate/LICENSE',
     'react/LICENSE',
     'react-dom/LICENSE',

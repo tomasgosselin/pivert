@@ -202,6 +202,15 @@
   background: var(--surface);
   font-size: 12px;
 }
+.pv-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 300px;
+  overflow: auto;
+  padding: 16px;
+  background: var(--surface-low);
+  border-radius: 8px;
+}
 .pv-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

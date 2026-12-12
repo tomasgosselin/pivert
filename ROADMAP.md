@@ -137,19 +137,19 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 - [x] Connexion à l'API REST Proxmox
 - [x] Authentification par jeton API
-- [ ] Création réelle de conteneurs LXC
-- [ ] Création réelle de machines virtuelles
-- [ ] Gestion du démarrage, de l'arrêt et du redémarrage
-- [ ] Clonage des instances
+- [x] Création réelle de conteneurs LXC
+- [x] Création réelle de machines virtuelles
+- [x] Gestion du démarrage, de l'arrêt et du redémarrage
+- [x] Clonage des instances
 - [ ] Gestion des modèles et images
-- [ ] Gestion des snapshots
-- [ ] Migration entre les nœuds
-- [ ] Déploiement d'applications depuis le catalogue
-- [ ] Import de fichiers Docker Compose
-- [ ] Prévisualisation des opérations avant exécution
-- [ ] Validation manuelle des opérations sensibles
-- [ ] Suivi des tâches Proxmox
-- [ ] Gestion des échecs et des possibilités de retour arrière
+- [x] Gestion des snapshots
+- [x] Migration entre les nœuds
+- [x] Déploiement d'applications depuis le catalogue
+- [x] Import de fichiers Docker Compose
+- [x] Prévisualisation des opérations avant exécution
+- [x] Validation manuelle des opérations sensibles
+- [x] Suivi des tâches Proxmox
+- [x] Gestion des échecs et des possibilités de retour arrière
 
 ## 💾 Sauvegardes et restauration
 

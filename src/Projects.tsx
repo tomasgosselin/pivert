@@ -1,3 +1,4 @@
+import { Operations, ComposeImport } from './Operations.tsx'
 import { AddressBook } from './AddressBook.tsx'
 import { Cluster } from './Cluster.tsx'
 import { Reports } from './ReportsPanel.tsx'
@@ -417,8 +418,10 @@ export function Projects({ library, board }: { library: Library; board: Board })
         <>
           <Connections reload={library.reload} />
           <Notifications reload={library.reload} />
+          <Operations />
         </>
       )}
+      <ComposeImport />
       {!!projects.length && (
         <>
           <div className="pv-filters">

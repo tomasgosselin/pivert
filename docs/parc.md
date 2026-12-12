@@ -97,6 +97,10 @@ Ouvre **IPAM** dans une fiche du parc. Associe un segment à un réseau CIDR ali
 
 Dans un profil REST, le champ facultatif `routers` accepte jusqu’à 16 entrées de la forme `{"name":"OPN-01","url":"https://opn.example.net","tokenEnv":"PIVERT_OPN_TOKEN"}`. Place la paire `clé:secret` dans cette variable côté serveur. Un chemin absolu `caFile` est accepté. Le connecteur consulte la [vue d’ensemble des interfaces OPNsense](https://docs.opnsense.org/development/api/core/interfaces.html) avec un GET. L’écran IPAM distingue les interfaces lues du plan manuel. Aucun bail ni règle n’est écrit.
 
+## Opérations
+
+Le [guide des opérations](operations.md) décrit les profils autorisés, les validations et le suivi d’une tâche. Le mode personnel se limite à la prévisualisation.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

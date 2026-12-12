@@ -11,6 +11,7 @@ const port = verify ? 0 : Number(process.env.PVE_MANAGER_PORT || 4310)
 const access = verify ? {} : serverConfig()
 const server = makeServer({
   ...access,
+  writes: process.env.PIVERT_ENABLE_WRITES === 'yes',
   profiles: verify ? [] : readProfiles(),
   alerts: verify ? undefined : readNotifications(),
   metricsToken: process.env.PIVERT_METRICS_TOKEN,

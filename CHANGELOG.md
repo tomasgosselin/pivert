@@ -1,5 +1,10 @@
 # Journal des versions de Pivert
 
+## 2.0.0-rc.1
+
+- [Opérations Proxmox expérimentales](docs/operations.md) derrière un profil explicite et un second jeton. Prévisualisation vérifiée à nouveau après confirmation, tâches UPID, snapshots, clones et migrations à froid. Import local des services Compose.
+- Validation sur réponses simulées. Les opérations réelles restent à qualifier sur un laboratoire.
+
 ## 1.9.0
 
 - Gestion déclarative des sous-réseaux IPv4 et IPv6, plages DHCP, réservations, équipements et dépendances. Connecteurs OPNsense en lecture seule et export des adresses.

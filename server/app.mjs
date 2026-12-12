@@ -1,3 +1,4 @@
+import { operations } from './operations.mjs'
 import { auth, allowed } from './access.mjs'
 import { monitor, matchToken, prometheus } from './monitor.mjs'
 import { collector } from './pve.mjs'
@@ -15,6 +16,7 @@ const mime = {
   woff2: 'font/woff2',
 }
 export function makeServer({
+  writes = false,
   users,
   publicOrigin,
   proxyToken,
@@ -30,6 +32,9 @@ export function makeServer({
   let db
   const store = () => (db ??= projectStore())
   const security = auth({ users, publicOrigin, proxyToken }, store)
+  const ops = operations(profiles, !!(writes && users && publicOrigin), (id, kind, text) =>
+    store().log({ id, kind, text, at: Date.now() }),
+  )
   const journal = monitor(store, alerts)
   const pve = collector(profiles, store, connect, journal.update)
   let loading = false
@@ -86,6 +91,10 @@ export function makeServer({
     if (req.url.startsWith('/api/')) {
       if (req.headers['x-pve-request'] !== 'local') return json(403, { error: 'Requête refusée.' })
       if (user.role !== 'admin' && !req.url.startsWith('/api/projects')) return json(403, {})
+      if (req.url.startsWith('/api/operations')) {
+        if (req.method !== 'GET' && req.headers.origin !== origin) return json(403, {})
+        return ops.route(req, json, user.name)
+      }
       if (req.url === '/api/notifications' && req.method === 'GET') {
         try {
           return json(200, journal.view())

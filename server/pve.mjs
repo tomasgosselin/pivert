@@ -1,4 +1,5 @@
 import { normalizeInfra } from '../src/infra.ts'
+import { policy } from './operations.mjs'
 import https from 'node:https'
 import { readFileSync } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
@@ -36,6 +37,7 @@ export function config(entry) {
     routers: (entry.routers ?? [])
       .slice(0, 16)
       .map((r) => ({ ...backupConfig({ ...r, datastore: 'unused' }), name: caption(r.name) })),
+    ops: policy(entry.operations, entry.tokenEnv),
     pbs: entry.pbs ? backupConfig(entry.pbs) : undefined,
     auditUsers: entry.auditUsers === true,
     id: entry.id,
@@ -145,13 +147,11 @@ export async function router(profile, read = request) {
     headers: { Authorization: 'Basic ' + Buffer.from(token).toString('base64') },
   })
   ensure(Array.isArray(data.rows))
-  return data.rows
-    .slice(0, 512)
-    .map((v) => ({
-      name: v.description || v.device,
-      status: v.status,
-      address: [v.addr4, v.addr6].filter(Boolean).join(' · ') || '—',
-    }))
+  return data.rows.slice(0, 512).map((v) => ({
+    name: v.description || v.device,
+    status: v.status,
+    address: [v.addr4, v.addr6].filter(Boolean).join(' · ') || '—',
+  }))
 }
 export async function inspectCluster(profile, optional, resources, backupReader = readPBS) {
   const base = '/nodes/' + profile.node

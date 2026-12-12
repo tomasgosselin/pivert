@@ -38,6 +38,8 @@ $files = @(
     'src/ipam.ts','src/infra.ts','src/reports.ts','src/timeline.ts',
     'docs/grafana.json',
     'docs/serveur.md','scripts/account.mjs',
+    'docs/operations.md',
+    'server/operations.mjs',
     'server/access.mjs',
     'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',

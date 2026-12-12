@@ -1,4 +1,4 @@
-# Pivert
+# ![Pivert — Your infrastructure, mapped.](docs/brand/banner.png)
 
 Pivert cartographie **un hôte Proxmox VE indépendant** et permet de simuler des changements réseau avec OPNsense en VM. Importe un inventaire, déplace une interface sur le schéma et compare le VLAN observé au VLAN souhaité. Pour préparer un nouveau service, sélectionne une image, une zone et les sources autorisées.
 

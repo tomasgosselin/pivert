@@ -33,7 +33,7 @@ if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'node.exe')).Statu
 $files = @(
     'Start.cmd','Inventory.cmd','README.md','LICENSE','host.example.json',
     'dist/index.html','dist/pivert.svg','dist/Pivert.html',
-    'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
+    'docs/brand/banner.png','docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
     'server/app.mjs','server/assistant.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
     'src/assistant-data.ts','src/catalog.ts','src/exploration.ts','src/host.ts','src/locale.ts','src/messages.ts','src/model.ts',
     'scripts/releve.mjs','scripts/releve.py',

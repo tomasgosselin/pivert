@@ -25,3 +25,12 @@ astra-comparaison*.json
 astra-simulation*.json
 __pycache__/
 *.pyc
+*.sqlite*
+*.db
+*.db-*
+pivert-*.json
+pivert-*.csv
+pivert-*.xlsx
+pivert-*.pdf
+.pivert/
+secrets/

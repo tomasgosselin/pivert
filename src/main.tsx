@@ -186,7 +186,7 @@ function Sidebar({ page, close, map }: { page: Page; close: () => void; map?: Bo
         </button>
         <div className="local">
           <i /> <span>{tr('Instance locale')}</span>
-          <small>v0.4.0</small>
+          <small>v{__PIVERT_VERSION__}</small>
         </div>
       </div>
     </aside>

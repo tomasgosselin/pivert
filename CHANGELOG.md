@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 2.1.0-rc.1
+
+- Analyse facultative de projets sélectionnés avec Ollama ou un fournisseur compatible. Aperçu des données, objectifs prédéfinis et mode IA limité à la boucle locale.
+
 ## 2.0.0-rc.1
 
 - [Opérations Proxmox expérimentales](docs/operations.md) derrière un profil explicite et un second jeton. Prévisualisation vérifiée à nouveau après confirmation, tâches UPID, snapshots, clones et migrations à froid. Import local des services Compose.

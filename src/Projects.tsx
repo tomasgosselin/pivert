@@ -1,4 +1,5 @@
 import { Operations, ComposeImport } from './Operations.tsx'
+import { Advice } from './Advice.tsx'
 import { AddressBook } from './AddressBook.tsx'
 import { Cluster } from './Cluster.tsx'
 import { Reports } from './ReportsPanel.tsx'
@@ -400,6 +401,7 @@ export function Projects({ library, board }: { library: Library; board: Board })
             {l('Rapports', 'Reports')}
           </button>
         )}
+        {!offline && admin && <Advice projects={found.map((row) => row.p)} />}
       </Heading>
       {reports && <Reports projects={reports} close={() => exportSet(undefined)} />}
       {error && <Notice error>{error}</Notice>}

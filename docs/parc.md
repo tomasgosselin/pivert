@@ -101,6 +101,14 @@ Dans un profil REST, le champ facultatif `routers` accepte jusqu’à 16 entrée
 
 Le [guide des opérations](operations.md) décrit les profils autorisés, les validations et le suivi d’une tâche. Le mode personnel se limite à la prévisualisation.
 
+## Analyse de plusieurs projets
+
+Copie [models.example.json](../models.example.json) vers `models.json` dans le dossier de données. Le fournisseur `ollama` utilise [l’API de conversation](https://docs.ollama.com/api/chat) sans flux. Adapte le modèle à celui que tu as installé. Une autre entrée de type `compatible` peut pointer vers une URL HTTPS complète de conversation compatible avec le format Chat Completions et un champ `keyEnv` désignant le secret côté serveur.
+
+Après redémarrage, ouvre **Mon parc → Analyse IA**. Sélectionne jusqu’à 12 projets, choisis l’objectif et vérifie le JSON avant envoi. Les noms, adresses et identifiants sont exclus. Les métriques, relations, types et VLAN peuvent révéler la structure de ton infrastructure. Le modèle reçoit la dernière révision et les types de changements depuis la précédente. Le résultat est du texte sans outil d’exécution.
+
+Pour limiter l’IA à la machine locale, définis `PIVERT_LOCAL_AI=yes`. Pivert refuse les services externes, les modèles marqués cloud et la connexion ChatGPT. Utilise un modèle réellement installé localement et désactive la connectivité externe du service d’inférence pour une exécution isolée. Cette option ne désactive pas les autres intégrations du serveur.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

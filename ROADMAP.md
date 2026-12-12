@@ -165,16 +165,16 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 🧠 Intelligence artificielle avancée
 
-- [ ] Prise en charge des modèles locaux via Ollama
-- [ ] Prise en charge de plusieurs fournisseurs d'IA
-- [ ] Analyse comparative de plusieurs infrastructures
-- [ ] Explication automatique des changements détectés
-- [ ] Suggestions d'optimisation des ressources
-- [ ] Génération automatique de documentation
-- [ ] Assistance à la conception d'une architecture réseau
+- [x] Prise en charge des modèles locaux via Ollama
+- [x] Prise en charge de plusieurs fournisseurs d'IA
+- [x] Analyse comparative de plusieurs infrastructures
+- [x] Explication automatique des changements détectés
+- [x] Suggestions d'optimisation des ressources
+- [x] Génération automatique de documentation
+- [x] Assistance à la conception d'une architecture réseau
 - [ ] Analyse de compatibilité avant déploiement
-- [ ] Génération de plans de migration
-- [ ] Mode entièrement local et confidentiel
+- [x] Génération de plans de migration
+- [x] Mode entièrement local et confidentiel
 
 ## 🔌 Intégrations et extensibilité
 

@@ -1,3 +1,4 @@
+import { readModels } from './advice.mjs'
 import { serverConfig } from './access.mjs'
 import { readNotifications } from './monitor.mjs'
 import { readProfiles } from './pve.mjs'
@@ -9,7 +10,10 @@ const verify = process.argv.includes('--check')
 const launch = process.argv.includes('--open')
 const port = verify ? 0 : Number(process.env.PVE_MANAGER_PORT || 4310)
 const access = verify ? {} : serverConfig()
+const localAI = !verify && process.env.PIVERT_LOCAL_AI === 'yes'
 const server = makeServer({
+  localAI,
+  models: verify ? [] : readModels(localAI),
   ...access,
   writes: process.env.PIVERT_ENABLE_WRITES === 'yes',
   profiles: verify ? [] : readProfiles(),

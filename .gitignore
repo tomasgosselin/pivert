@@ -37,3 +37,4 @@ secrets/
 connections.json
 users.json
 notifications.json
+models.json

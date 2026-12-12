@@ -1,3 +1,4 @@
+import { advice } from './advice.mjs'
 import { operations } from './operations.mjs'
 import { auth, allowed } from './access.mjs'
 import { monitor, matchToken, prometheus } from './monitor.mjs'
@@ -16,6 +17,8 @@ const mime = {
   woff2: 'font/woff2',
 }
 export function makeServer({
+  models = [],
+  localAI = false,
   writes = false,
   users,
   publicOrigin,
@@ -80,7 +83,7 @@ export function makeServer({
     }
     if (req.url.startsWith('/api/') && !user) return json(401, {})
     if (req.url.startsWith('/api/assistant/')) {
-      if (users) return json(403, {})
+      if (users || localAI) return json(403, {})
       try {
         return await assistant(req, res, origin, json)
       } catch {
@@ -91,6 +94,10 @@ export function makeServer({
     if (req.url.startsWith('/api/')) {
       if (req.headers['x-pve-request'] !== 'local') return json(403, { error: 'Requête refusée.' })
       if (user.role !== 'admin' && !req.url.startsWith('/api/projects')) return json(403, {})
+      if (req.url.startsWith('/api/advice')) {
+        if (req.method !== 'GET' && req.headers.origin !== origin) return json(403, {})
+        return advice(req, json, models, store)
+      }
       if (req.url.startsWith('/api/operations')) {
         if (req.method !== 'GET' && req.headers.origin !== origin) return json(403, {})
         return ops.route(req, json, user.name)

@@ -40,6 +40,7 @@ $files = @(
     'docs/grafana.json',
     'docs/serveur.md','scripts/account.mjs',
     'docs/operations.md',
+    'server/advice.mjs','models.example.json',
     'server/operations.mjs',
     'server/access.mjs',
     'server/monitor.mjs','notifications.example.json',

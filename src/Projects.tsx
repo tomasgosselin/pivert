@@ -212,8 +212,13 @@ export default function Projects({ library, board }: { library: Library; board: 
   }
   const refreshPicker = useRef<HTMLInputElement>(null)
   const target = useRef<Overview | null>(null)
-  function afterSave(next: Project) {
-    if (library.active?.id === next.id && !library.dirty) library.attach(next)
+  // The dialogs of this page save everything but the drawing: an unsaved map keeps its drawing and
+  // follows the new revision. A new report replaces the drawing, so there the map must be clean.
+  function afterSave(next: Project, drawing = false) {
+    if (library.active?.id === next.id) {
+      if (!library.dirty) library.attach(next)
+      else if (!drawing) library.link((prev) => prev && { ...next, board: prev.board })
+    }
     library.reload()
   }
   async function ingest(file?: File) {
@@ -237,7 +242,7 @@ export default function Projects({ library, board }: { library: Library; board: 
       )
         return
       const next = await saveProject({ ...p, board: mergeReport(p, report) })
-      afterSave(next)
+      afterSave(next, true)
     } catch (e) {
       warn(problem(e))
     }

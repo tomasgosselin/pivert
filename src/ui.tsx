@@ -203,6 +203,7 @@ export function Shell({
   const { open } = useUI()
   const close = onClose ?? (() => open(null))
   const ref = useRef<HTMLDialogElement>(null)
+  const pressed = useRef(false)
   useEffect(() => {
     const d = ref.current!
     d.showModal()
@@ -212,10 +213,20 @@ export function Shell({
     <dialog
       ref={ref}
       className={wide ? 'wide' : ''}
-      onCancel={close}
+      // Only the caller closes: a busy dialog that ignores Escape must stay on screen, and Chrome
+      // closes on a second Escape whatever the first cancel answered.
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+      onClose={() => ref.current?.isConnected && !ref.current.open && ref.current.showModal()}
       aria-labelledby="modal-heading"
+      // A text selection released over the backdrop is not a click on the backdrop.
+      onMouseDown={(e) => {
+        pressed.current = e.target === ref.current
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) close()
+        if (pressed.current && e.target === ref.current) close()
       }}
     >
       <div className="modal-inner">

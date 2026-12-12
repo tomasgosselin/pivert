@@ -6,8 +6,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: npm install --global pnpm@11.25.0
@@ -17,28 +17,28 @@ jobs:
       - run: pnpm build
       - run: node server/index.mjs --check
       - run: pnpm test:browser
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Pivert-offline
           path: dist/Pivert.html
   container:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6.0.3
       - run: docker build -t pivert:check .
       - run: docker run --rm pivert:check node server/index.mjs --check
   portable:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: npm install --global pnpm@11.25.0
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
       - run: ./scripts/portable.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Pivert-Windows-x64
           path: dist/Pivert-Windows-x64.zip

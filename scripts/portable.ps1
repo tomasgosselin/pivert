@@ -93,6 +93,10 @@ $archive = Join-Path $work $release
 $exe = [System.IO.Path]::ChangeExtension($release, 'exe')
 $output = Join-Path $work $exe
 & (Join-Path $PSScriptRoot 'desktop.ps1') -Stage $stage -Archive $archive -Output $output
+$msi = [System.IO.Path]::ChangeExtension($release, 'msi')
+$installer = Join-Path $work $msi
+& (Join-Path $PSScriptRoot 'installer.ps1') -Launcher $output -Icon (Join-Path $work 'PiVErt.ico') -Output $installer
+Copy-Item -LiteralPath $installer -Destination (Join-Path $root "dist/$msi") -Force
 Copy-Item -LiteralPath $output -Destination (Join-Path $root "dist/$exe") -Force
 Copy-Item -LiteralPath $archive -Destination (Join-Path $root "dist/$release") -Force
-Get-FileHash -LiteralPath $archive,$output -Algorithm SHA256 | Format-List
+Get-FileHash -LiteralPath $archive,$output,$installer -Algorithm SHA256 | Format-List

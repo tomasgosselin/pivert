@@ -34,7 +34,7 @@ export async function appliance() {
       makeServer({
         ...options,
         sshOptions: { ...options.sshOptions, firewallRequest },
-        updateCheck: async () => ({ latest: 'v3.1.0', available: true, desktop: true }),
+        updateCheck: async () => ({ latest: 'v3.1.0', available: true, desktop: true, installer: true }),
       }),
   })
   async function api(action, body = {}, headers = {}) {

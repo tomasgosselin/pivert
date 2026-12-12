@@ -38,14 +38,32 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
       - run: ./scripts/portable.ps1
-      - name: Test Windows Desktop in an isolated profile
+      - name: Install Windows Desktop, check its shortcut, start it and uninstall
         run: |
-          $app = Start-Process -FilePath '.\dist\PiVErt-Windows-x64.exe' -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
-          if (-not $app.WaitForExit(90000) -or $app.ExitCode -ne 0) { throw 'Desktop smoke test failed' }
+          $msi = (Resolve-Path '.\dist\PiVErt-Windows-x64.msi').Path
+          $exe = Join-Path $env:LOCALAPPDATA 'PiVErt\PiVErt.exe'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'PiVErt.lnk'
+          function Invoke-PiVErtInstaller([string]$action) {
+            $proc = Start-Process -FilePath msiexec.exe -ArgumentList $action, ('"' + $msi + '"'), '/qn', '/norestart' -WindowStyle Hidden -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Windows Installer $action failed with $($proc.ExitCode)" }
+          }
+          Invoke-PiVErtInstaller '/i'
+          try {
+            if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash '.\dist\PiVErt-Windows-x64.exe').Hash) { throw 'Unexpected installed executable' }
+            if (-not (Test-Path -LiteralPath $link)) { throw 'Missing Start menu shortcut' }
+            $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+            if ($target -ne $exe) { throw "Unexpected shortcut target: $target" }
+            $app = Start-Process -FilePath $target -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
+            if (-not $app.WaitForExit(90000) -or $app.ExitCode -ne 0) { throw 'Desktop smoke test failed' }
+          } finally {
+            Invoke-PiVErtInstaller '/x'
+          }
+          if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $link)) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v6
         with:
           name: PiVErt-Windows-x64
           path: |
+            dist/PiVErt-Windows-x64.msi
             dist/PiVErt-Windows-x64.zip
             dist/PiVErt-Windows-x64.exe
           if-no-files-found: error

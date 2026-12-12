@@ -20,13 +20,17 @@ export async function release(send = fetch) {
   if (typeof latest !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(latest) || draft || prerelease)
     throw new Error('Invalid release')
   const exe = assets.find((a) => a.name === 'PiVErt-Windows-x64.exe')
+  const msi = assets.find((a) => a.name === 'PiVErt-Windows-x64.msi')
+  const download = msi ?? exe
   const available = isNewer(latest, version)
   return {
     version,
     latest,
     available,
-    desktop: available && !!exe,
-    sha256: exe && /^sha256:[a-f0-9]{64}$/.test(exe.digest) ? exe.digest.slice(7) : undefined,
+    desktop: available && !!download,
+    installer: available && !!msi,
+    sha256:
+      available && /^sha256:[a-f0-9]{64}$/.test(download?.digest) ? download.digest.slice(7) : undefined,
   }
 }
 export async function checkUpdates() {

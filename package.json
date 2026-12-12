@@ -1,7 +1,7 @@
 {
   "name": "pivert",
   "description": "PiVErt maps Proxmox VE networks across hosts. Find VMs and LXC containers by VLAN, track configuration changes, and export diagrams and reports. Self-hosted, with an offline demo.",
-  "version": "2.3.0-rc.3",
+  "version": "2.3.0-rc.4",
   "license": "AGPL-3.0-only",
   "repository": "github:tomasgosselin/pivert",
   "private": true,

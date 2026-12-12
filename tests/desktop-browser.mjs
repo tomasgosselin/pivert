@@ -82,8 +82,8 @@ try {
   await click('Vérifier les mises à jour')
   await main.getByText(/Nouvelle version disponible/).waitFor()
   assert.equal(
-    await page.getByRole('link', { name: 'Télécharger pour Windows x64' }).getAttribute('href'),
-    'https://github.com/tomasgosselin/pivert/releases/download/v3.1.0/PiVErt-Windows-x64.exe',
+    await page.getByRole('link', { name: 'Télécharger le MSI Windows x64' }).getAttribute('href'),
+    'https://github.com/tomasgosselin/pivert/releases/download/v3.1.0/PiVErt-Windows-x64.msi',
   )
   await shot('updates-mobile', true)
   await click('Activer le thème clair')

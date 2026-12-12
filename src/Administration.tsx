@@ -16,7 +16,13 @@ import { Heading, Notice, pages } from './ui.tsx'
 import { l } from './locale.ts'
 import { launched, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
 
-type Release = { latest: string | null; available?: boolean; desktop?: boolean; sha256?: string }
+type Release = {
+  latest: string | null
+  available?: boolean
+  desktop?: boolean
+  installer?: boolean
+  sha256?: string
+}
 const releases = 'https://github.com/tomasgosselin/pivert/releases'
 function Updates() {
   const [busy, work] = useState(false)
@@ -79,10 +85,18 @@ function Updates() {
                 className="secondary"
                 target="_blank"
                 rel="noreferrer"
-                href={releases + '/download/' + release.latest + '/PiVErt-Windows-x64.exe'}
+                href={
+                  releases +
+                  '/download/' +
+                  release.latest +
+                  '/PiVErt-Windows-x64.' +
+                  (release.installer ? 'msi' : 'exe')
+                }
               >
                 <Download size={15} />
-                {l('Télécharger pour Windows x64', 'Download for Windows x64')}
+                {release.installer
+                  ? l('Télécharger le MSI Windows x64', 'Download Windows x64 MSI')
+                  : l('Télécharger pour Windows x64', 'Download for Windows x64')}
               </a>
             )}
             {release.sha256 && (
@@ -110,8 +124,8 @@ function Updates() {
         </h2>
         <p>
           {l(
-            'Enregistre ta carte puis ferme PiVErt. Sauvegarde le dossier de données et remplace uniquement le fichier .exe. Relance-le sous le même compte Windows.',
-            'Save your map and close PiVErt. Back up the data folder and replace only the .exe file. Launch it under the same Windows account.',
+            'Enregistre ta carte, ferme PiVErt et sauvegarde tes données. Lance le nouveau fichier MSI avec le même compte Windows. Si tu utilises la version portable, remplace son fichier .exe.',
+            'Save your map, close PiVErt and back up your data. Run the new MSI with the same Windows account. For the portable edition, replace the .exe file.',
           )}
         </p>
         <div className="adm-result">

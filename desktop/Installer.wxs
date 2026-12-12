@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="PiVErt Desktop" Language="1036" Codepage="1252"
+           Version="$(var.Version)" Manufacturer="PiVErt"
+           UpgradeCode="FDA0A2FC-2A68-4564-85FF-385434F8C492">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             InstallPrivileges="limited" SummaryCodepage="1252" />
+    <!-- MSI compares only the first three version components. Successive release
+         candidates of the same version must replace the previous launcher. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="Une version plus récente de PiVErt est installée." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
+    <Icon Id="PiVErt.ico" SourceFile="$(var.AppIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="PiVErt.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/tomasgosselin/pivert" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="PiVErt">
+          <!-- The installed file is the standalone launcher. No user data,
+               vault or WebView profile is owned by Windows Installer. -->
+          <Component Id="Desktop" Guid="0CE51A15-1818-4A08-BF13-3E60B7910F6A" Win64="yes">
+            <File Id="Launcher" Name="PiVErt.exe" Source="$(var.Launcher)" />
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="PiVErt"
+                      Description="PiVErt Desktop" Target="[#Launcher]"
+                      WorkingDirectory="INSTALLFOLDER" Icon="PiVErt.ico" />
+            <RegistryValue Root="HKCU" Key="Software\PiVErt\Desktop" Name="Installed"
+                           Value="[ProductVersion]" Type="string" KeyPath="yes" />
+            <RemoveFolder Id="RemoveDesktopFolder" Directory="INSTALLFOLDER" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="PiVErt" Title="PiVErt Desktop" Level="1">
+      <ComponentRef Id="Desktop" />
+    </Feature>
+    <UIRef Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.License)" />
+  </Product>
+</Wix>

@@ -33,13 +33,13 @@ L’interface `net0` du conteneur est passée du VLAN 20 au VLAN 10. Dans **Mon 
 
 Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons physiques et les trunks sur tes équipements. Les collecteurs lisent l’infrastructure et les simulations restent locales. Les [opérations Proxmox](docs/operations.md) sont expérimentales et désactivées par défaut. Elles exigent une activation explicite, un administrateur en mode serveur, un profil autorisé et un jeton distinct. En mode personnel, le [connecteur OPNsense](docs/distribution.md#règles-opnsense) accepte des identifiants API distincts pour créer des règles désactivées après confirmation.
 
-**Version candidate 2.3.0-rc.3** · [Journal des versions](CHANGELOG.md) · [Feuille de route](ROADMAP.md) · [CLI et API](docs/integrations.md) · [Licence AGPL-3.0-only](#licence)
+**Version candidate 2.3.0-rc.4** · [Journal des versions](CHANGELOG.md) · [Feuille de route](ROADMAP.md) · [CLI et API](docs/integrations.md) · [Licence AGPL-3.0-only](#licence)
 
 ## Démarrage rapide sur Windows x64
 
-Télécharge le [paquet portable Windows](docs/distribution.md) ou [construis-le depuis les sources](#développement).
+Télécharge [PiVErt pour Windows](docs/distribution.md) ou [construis-le depuis les sources](#développement). Si tu utilises déjà PiVErt, enregistre ta carte et ferme l’ancienne version avant l’installation.
 
-1. Double-clique sur **PiVErt-Windows-x64.exe**. Le serveur local démarre avec la fenêtre et s’arrête à sa fermeture. La version ZIP contient aussi **PiVErt.exe** et le lanceur pour navigateur **Start.cmd**. Node.js est inclus.
+1. Double-clique sur **PiVErt-Windows-x64.msi**, lis la licence et accepte-la si tu es d’accord. Clique sur **Installer**, puis ouvre **Démarrer → PiVErt**. L’installation concerne ton compte Windows. Le serveur local démarre avec la fenêtre et s’arrête à sa fermeture. Pour un usage portable, ouvre **PiVErt-Windows-x64.exe**. L’archive ZIP contient aussi **Start.cmd** pour le navigateur. Node.js est inclus.
 2. Dans **Vue d’ensemble**, choisis **Connexion SSH**, **Importer un relevé** ou **Mon parc**. Si tu as déjà configuré un profil SSH, sélectionne-le et déverrouille le coffre si nécessaire. Pour lire les interfaces et les VLAN avec un accès administrateur existant, coche **Relevé détaillé par SSH** et examine le script avant de cliquer sur **Lire l’inventaire**.
 3. La première lecture active l’hôte. Si tu as déjà une carte, choisis **Actualiser la carte active** pour le même nœud ou **Ouvrir séparément**. Vérifie le nom et la date du relevé. **Instances**, **Topologie**, **Zones réseau**, **Stockages**, **Pare-feu hôte**, **Exploration** et la recherche rapide utilisent le même inventaire. **Topologie** montre les interfaces observées. Les déplacements dans **Exploration** modifient seulement la cible du dessin.
 4. Clique sur **Enregistrer** pour créer un projet. En mode personnel et hors ligne, PiVErt mémorise son identifiant dans ce navigateur et rouvre sa dernière version à la même adresse. Une carte non enregistrée reste en mémoire. Pour changer de projet, clique sur le sélecteur d’hôte ou ouvre **Mon parc → Inventaires**.
@@ -68,7 +68,7 @@ Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310`
 
 The standalone file accepts JSON imports and stores projects in your browser. The self-hosted server keeps projects in SQLite and supports scheduled collection, notifications and [team access](docs/serveur.md).
 
-On Windows x64, run **PiVErt-Windows-x64.exe** and select **EN**. Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. **Shell and consoles** opens Proxmox in your browser. **OPNsense rules** uses separate API credentials and creates disabled rules after review. Enable and apply them in OPNsense. **Updates** checks for stable releases. Save your changes and close Desktop before replacing the executable.
+On Windows x64, run **PiVErt-Windows-x64.msi** and open **PiVErt** from the Start menu, or launch **PiVErt-Windows-x64.exe** directly for portable use. Select **EN**. Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. **Shell and consoles** opens Proxmox in your browser. **OPNsense rules** uses separate API credentials and creates disabled rules after review. Enable and apply them in OPNsense. **Updates** checks for stable releases. Save your changes and close Desktop before running a newer MSI or replacing the portable executable.
 
 If using **Start.cmd** from the ZIP, use the private link printed by the launcher. In **Overview**, select **SSH connection**, **Import report** or **My fleet**. **Detailed inventory over SSH** sends the bundled read-only script to Python 3 in an existing admin session. A key restricted to the resource list still returns a limited inventory. Save the map to reopen the latest revision in the same browser. Use the host selector to switch projects. **Open simulation** takes you to the separate deployment demo. The [installation guide](docs/distribution.md) also covers Linux, macOS and Docker.
 
@@ -239,7 +239,7 @@ Le connecteur historique reste indépendant. Ouvre **Lire via le fichier** si tu
 
 ## Développement
 
-Pour fabriquer l’exécutable et le ZIP Windows x64 à partir des sources, lance `pnpm build`, puis `.\scripts\portable.ps1` dans PowerShell sous Windows. Le script vérifie l’empreinte SHA-256 et la signature du binaire [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/), inclut uniquement les fichiers prévus et teste le serveur en boucle locale. Les deux fichiers se trouvent dans `dist`. Le script de bureau utilise le compilateur .NET Framework x64 de Windows et contrôle l’empreinte du paquet NuGet WebView2. Utilise le paramètre `-ArchiveName` pour choisir un autre nom et conserver l’archive précédente. Le [guide de distribution](docs/distribution.md) décrit les autres plateformes.
+Pour fabriquer le MSI, l’exécutable portable et le ZIP Windows x64 à partir des sources, lance `pnpm build`, puis `.\scripts\portable.ps1` dans PowerShell sous Windows. Le script vérifie l’empreinte SHA-256 et la signature du binaire [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/), inclut uniquement les fichiers prévus et teste le serveur en boucle locale. Les trois fichiers se trouvent dans `dist`. La compilation utilise le compilateur .NET Framework x64 de Windows et contrôle l’empreinte des paquets NuGet WebView2 et WiX. La validation du MSI utilise le service Windows Installer. Utilise le paramètre `-ArchiveName` pour choisir un autre nom et conserver l’archive précédente. Le [guide de distribution](docs/distribution.md) décrit les autres plateformes.
 
 ```sh
 pnpm dev

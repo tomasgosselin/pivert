@@ -14,6 +14,17 @@ test('La vérification ne propose que le paquet Windows d’une version stable',
   assert.equal((await check('v99.1.0')).desktop, true)
   assert.equal((await check('v99.1.0')).sha256, 'a'.repeat(64))
   assert.equal((await check('v0.1.0')).desktop, false)
+  const update = await release(async () =>
+    Response.json({
+      tag_name: 'v99.1.0',
+      assets: [
+        { name: 'PiVErt-Windows-x64.exe', digest: 'sha256:' + 'a'.repeat(64) },
+        { name: 'PiVErt-Windows-x64.msi', digest: 'sha256:' + 'b'.repeat(64) },
+      ],
+    }),
+  )
+  assert.equal(update.installer, true)
+  assert.equal(update.sha256, 'b'.repeat(64))
   await assert.rejects(check('v4.0.0-rc.3'))
   await assert.rejects(check('../invalid'))
 })

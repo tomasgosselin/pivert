@@ -7,7 +7,8 @@ Sur GitHub, ouvre **Actions → PiVErt**, sélectionne un contrôle réussi de l
 | Cible | Démarrage |
 | --- | --- |
 | Démo autonome | Ouvre `PiVErt.html`. La démo fonctionne avec les données fictives ou tes imports, sans serveur. |
-| Windows x64 | Ouvre `PiVErt-Windows-x64.exe`. Dans l’archive ZIP, utilise `PiVErt.exe` pour Desktop ou `Start.cmd` pour le navigateur. |
+| Windows x64 | Extrais l’artefact **PiVErt-Windows-x64** si tu viens d’Actions. Lance `PiVErt-Windows-x64.msi` puis ouvre **Démarrer → PiVErt**. |
+| Windows x64 portable | Ouvre `PiVErt-Windows-x64.exe`. Dans l’archive ZIP, utilise `PiVErt.exe` pour Desktop ou `Start.cmd` pour le navigateur. |
 | Linux x64 | Extrais le fichier tar.gz, puis exécute `./PiVErt/Start.command`. |
 | macOS Apple Silicon | Extrais le tar.gz, puis ouvre `PiVErt/Start.command` dans le terminal. |
 | Docker Compose | Suis [le guide du serveur](serveur.md). |
@@ -20,10 +21,13 @@ Le fichier Windows x64 inclut le serveur et l’interface. Il utilise .NET Frame
 
 1. Avant de quitter l’ancienne version, vérifie si **Aperçu du relevé** s’affiche. Pour reprendre ces données, choisis **Actualiser la carte active** après vérification de l’hôte et clique sur **Enregistrer**.
 2. Ferme l’ancien serveur et sauvegarde ton dossier de données. Le chemin par défaut est `%USERPROFILE%\.pivert`. Si tu utilises `PIVERT_DATA_DIR`, garde le même chemin absolu. Les projets et révisions restent dans `projects.sqlite`. Les profils et le coffre chiffré restent dans `ssh.sqlite`. Les fichiers de configuration de ce répertoire restent en place. Pour l’ancien connecteur par fichier, place ton `host.local.json` dans le dossier de données de Desktop.
-3. Lance le nouvel exécutable avec le même compte. À la première ouverture, sélectionne ta carte dans **Mon parc → Inventaires**. Desktop utilise son propre stockage d’interface pour la langue, le thème et le dernier projet. Une carte non enregistrée dans le navigateur ne peut pas être transférée automatiquement. Les projets du fichier HTML autonome nécessitent un export puis un import.
-4. Lors des prochaines mises à jour, utilise **Administration → Mises à jour**. La vérification contacte GitHub à ta demande. Si la dernière version stable contient un exécutable, son lien de téléchargement apparaît avec son empreinte lorsqu’elle est disponible. Vérifie le fichier, enregistre ton travail, ferme l’application et remplace l’exécutable. Les préversions restent accessibles via le lien vers les versions publiées.
+3. Avec le même compte Windows, double-clique sur le MSI. Lis la licence et accepte-la si tu es d’accord. Clique sur **Installer**, puis ouvre **Démarrer → PiVErt**. Windows installe le lanceur dans `%LOCALAPPDATA%\PiVErt\PiVErt.exe` pour ce compte.
+4. À la première ouverture, sélectionne ta carte dans **Mon parc → Inventaires**. Desktop utilise son propre stockage d’interface pour la langue, le thème et le dernier projet. Une carte non enregistrée dans le navigateur ne peut pas être transférée automatiquement. Les projets du fichier HTML autonome nécessitent un export puis un import.
+5. Pour les mises à jour, utilise **Administration → Mises à jour**. La vérification contacte GitHub à ta demande. PiVErt indique le lien du MSI de la dernière version stable, ou celui de l’exécutable portable si seul celui-ci est disponible, avec son empreinte lorsqu’elle est fournie. Enregistre ton travail, ferme l’application, sauvegarde tes données et lance le nouveau MSI. Pour conserver une installation portable, remplace son exécutable depuis la page des versions.
 
-L’application décompresse chaque version une seule fois sous `%LOCALAPPDATA%\PiVErt\versions`. Le profil d’interface WebView2 est conservé séparément sous `%LOCALAPPDATA%\PiVErt\WebView2`. Le serveur local ne reçoit aucune instruction de mise à jour automatique. Les exécutables compilés localement ne sont pas signés par un éditeur.
+Pour désinstaller la version MSI, ouvre **Paramètres Windows → Applications → Applications installées → PiVErt Desktop → Désinstaller**. Windows retire le lanceur et le raccourci. Les projets, les profils, le coffre, le cache des versions et le profil WebView2 sont conservés.
+
+L’application décompresse chaque version une seule fois sous `%LOCALAPPDATA%\PiVErt\versions`. Le profil d’interface WebView2 est conservé séparément sous `%LOCALAPPDATA%\PiVErt\WebView2`. Le serveur local ne reçoit aucune instruction de mise à jour automatique. Le MSI et les exécutables compilés localement ne sont pas signés par un éditeur.
 
 ## Shell et consoles
 

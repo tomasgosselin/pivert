@@ -20,6 +20,13 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 | v2.1 | IA locale et fournisseurs configurables |
 | v2.2 | Extensions, intégrations et CLI |
 | v2.3 | Distribution multiplateforme et signatures |
+| v2.3.0-rc.2 | Carte inter-hôtes, mesures en direct, contrôles de compatibilité et accès d’équipe |
+
+## Comment lire cette liste
+
+Les cases cochées indiquent une fonction présente dans la branche. Les seules actions publiques en attente sont l’envoi de l’image au registre et l’hébergement de la démonstration. La CI construit et teste les paquets sans publier de version sur une branche. Les [instructions de distribution](docs/distribution.md) décrivent les déclencheurs.
+
+Les connecteurs sont validés avec des réponses de test. L’IPAM est déclaratif. Les liens entre hôtes sont déduits des relevés. L’import Compose affiche un aperçu, les intégrations sont détaillées dans [le guide de l’API et de la CLI](docs/integrations.md), et les écritures Proxmox restent expérimentales. Les rapports PDF passent par la boîte de dialogue d’impression.
 
 ## 🏢 Gestion multi-infrastructures
 

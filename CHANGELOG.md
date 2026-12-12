@@ -1,5 +1,13 @@
 # Journal des versions de Pivert
 
+## 2.3.0-rc.2
+
+- Démo autonome de trois hôtes, deux clients et quatorze jours d’historique. Cartographie des segments communs jusqu’aux interfaces des invités.
+- Mesures en direct à dix secondes, contrôles d’audit personnalisables, comparaison des capacités en unités lisibles et revue des droits globaux.
+- Filtrage des anciennes révisions par client après transfert. Conservation réservée aux administrateurs et consultation des versions antérieures par les lecteurs.
+- Vérification des modèles et images, de la capacité disponible et des bridges avant préparation d’une opération.
+- Ajout des connexions directes LDAPS et OpenID Connect. Les tests utilisent des services simulés. Validation de terrain encore nécessaire.
+
 ## 2.3.0-rc.1
 
 - [Distribution](docs/distribution.md) Linux, macOS et Windows. Recette LXC, vérification facultative des versions, démo autonome publiable, CI de signature de provenance, de publication GHCR et de création des releases. Aucun déploiement public au simple push de branche.

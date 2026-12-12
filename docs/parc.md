@@ -21,7 +21,7 @@ Sur le serveur, copie [connections.example.json](../connections.example.json) ve
 
 Le champ `tokenEnv` désigne la variable d’environnement du processus Node contenant la valeur complète `utilisateur@realm!nom-du-jeton=secret`. Utilise un jeton de lecture dédié sur le périmètre à inventorier. Ne place aucune valeur secrète dans le fichier, le dépôt ou le navigateur. Fournis un chemin absolu dans `caFile` pour ton autorité privée au format PEM si nécessaire. Le certificat doit correspondre au nom DNS configuré.
 
-Redémarre Pivert et clique sur **Mon parc → Connexions Proxmox → Actualiser le relevé**. Le serveur lit les [ressources du cluster](https://github.com/proxmox/pve-manager/blob/master/PVE/API2/Cluster.pm), les options de filtrage et les configurations courantes des invités. Il enregistre une version par lecture réussie en préservant les affectations manuelles pour les mêmes interfaces des mêmes invités. Une configuration inaccessible reste inconnue.
+Redémarre Pivert et clique sur **Mon parc → Connexions et alertes → Connexions Proxmox → Actualiser le relevé**. Le serveur lit les [ressources du cluster](https://github.com/proxmox/pve-manager/blob/master/PVE/API2/Cluster.pm), les options de filtrage et les configurations courantes des invités. Il enregistre une version par lecture réussie en préservant les affectations manuelles pour les mêmes interfaces des mêmes invités. Une configuration inaccessible reste inconnue.
 
 `everyMinutes` vaut 0 pour la lecture manuelle. De 1 à 10 080, le serveur effectue une lecture au démarrage puis à intervalle régulier tant qu’il tourne. Les lectures simultanées d’un profil sont exclues. Une panne conserve le dernier relevé. Une modification de droits peut changer les ressources visibles. Vérifie les droits avant de conclure à une suppression. Le réglage `keep` initialise la rétention. Désactive la planification avant de supprimer définitivement un projet synchronisé.
 
@@ -119,7 +119,7 @@ Retrouve les instructions pour les [archives portables, Docker, LXC et la démo 
 
 ## Mesures en direct et audit
 
-Dans **Mon parc**, ouvre les connexions Proxmox puis **Mesures en direct**. Une session administrateur interroge les ressources du nœud toutes les dix secondes lorsque la fenêtre est visible. Les trente derniers points restent en mémoire. La fermeture arrête le suivi et le relevé ne crée aucune nouvelle version. Les volumes réseau sont des compteurs cumulés. La tendance entre deux versions se trouve dans **Versions**.
+Dans **Mon parc**, ouvre **Connexions et alertes → Connexions Proxmox → Mesures en direct**. Une session administrateur interroge les ressources du nœud toutes les dix secondes lorsque la fenêtre est visible. Les trente derniers points restent en mémoire. La fermeture arrête le suivi et le relevé ne crée aucune nouvelle version. Les volumes réseau sont des compteurs cumulés. La tendance entre deux versions se trouve dans **Versions**.
 
 Le bouton **Audit** d’un projet permet de sélectionner les VLAN autorisés, le traitement des ports non tagués, les informations de filtrage manquantes, le seuil de mises à jour et la revue des comptes. Une permission globale ou un droit associé à un compte désactivé appelle une vérification humaine. L’audit ne modifie aucun droit. Chaque sauvegarde conserve ses règles et ses résultats sont recalculés pour l’historique et les exports. Un inventaire incomplet limite les vérifications possibles.
 

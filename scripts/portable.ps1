@@ -35,7 +35,7 @@ $files = @(
     'dist/index.html','dist/pivert.svg','dist/Pivert.html',
     'docs/parc.md','CHANGELOG.md','ROADMAP.md',
     'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
-    'src/reports.ts','src/timeline.ts',
+    'src/infra.ts','src/reports.ts','src/timeline.ts',
     'docs/grafana.json',
     'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',

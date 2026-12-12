@@ -67,6 +67,26 @@ Le dossier ZIP contient une page HTML autonome, un classeur Excel, des CSV et le
 
 Pour joindre le dossier d’un projet aux synthèses quotidiennes ou hebdomadaires, ajoute explicitement `"attachReport":true` à un canal e-mail. Vérifie sa liste `ids` et ses destinataires. Le dossier contient les noms et la topologie interne.
 
+## Cluster et Proxmox Backup Server
+
+Après une collecte REST, ouvre **Cluster et sauvegardes**. Le serveur lit l’état du cluster, le quorum, les politiques de sauvegarde, la version du nœud et le nombre de mises à jour déjà en cache. Les états HA disponibles figurent à côté des invités dans les mesures. Le champ facultatif `"auditUsers":true` conserve aussi les identifiants des comptes et les entrées ACL visibles dans les versions. Ces données ne suffisent pas à déterminer tous les droits effectifs.
+
+Pour [PBS](https://github.com/proxmox/proxmox-backup/blob/master/docs/user-management.rst), ajoute cet objet au profil correspondant dans `connections.json`.
+
+```json
+"pbs": {
+  "url": "https://pbs.example.net:8007",
+  "datastore": "backup",
+  "namespace": "atelier",
+  "age": 7,
+  "tokenEnv": "PIVERT_PBS_TOKEN"
+}
+```
+
+Le secret PBS a la forme `utilisateur@pbs!jeton:secret`. Utilise le namespace de ce cluster pour éviter les collisions de VMID. Omettre `namespace` sélectionne la racine. Le champ `caFile` est également disponible. Seuls type, VMID, date, taille et état de vérification des sauvegardes VM et CT sont conservés. Une lecture indisponible reste inconnue. La somme des dernières tailles connues donne un ordre de grandeur avant déduplication et compression. Elle exclut les données de taille inconnue.
+
+Le journal des restaurations enregistre les résultats déclarés par l’opérateur, avec une limite de 100 tests par projet. Le contrôle automatique d’intégrité PBS est distinct de ces tests.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

@@ -1,3 +1,4 @@
+import { normalizeInfra, type Infra } from './infra.ts'
 import { l } from './locale.ts'
 import {
   observed,
@@ -23,6 +24,8 @@ export function cleanMeta(raw: Meta = {}) {
   return out
 }
 export type Project = {
+  infra?: Infra
+  restores?: { vmid: number; ok: boolean; at: number }[]
   meta?: Meta
   id: string
   rev: number
@@ -106,6 +109,21 @@ export function normalizeProject(p: Project): Project {
     saved: p.saved,
     name: caption(p.name),
     meta: cleanMeta(p.meta),
+    ...(p.infra ? { infra: normalizeInfra(p.infra) } : {}),
+    restores: Array.isArray(p.restores)
+      ? p.restores
+          .slice(0, 100)
+          .filter(
+            (r) =>
+              r &&
+              Number.isSafeInteger(r.at) &&
+              r.at > 0 &&
+              r.at < 8640000000000000 &&
+              typeof r.ok === 'boolean' &&
+              Number.isSafeInteger(r.vmid),
+          )
+          .map(({ vmid, ok, at }) => ({ vmid, ok, at }))
+      : [],
     auto: p.auto === true,
     keep: p.keep,
     board: cleanBoard(p.board),

@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 1.7.0
+
+- État du cluster, quorum, haute disponibilité, comptes et ACL facultatifs, inventaire et alertes PBS, calendriers et journal des tests de restauration. API testées sur réponses simulées.
+
 ## 1.6.0
 
 - Rapports filtrés, dossier technique ZIP, Excel, CSV, HTML, impression PDF et schémas multi-formats. Pièce jointe SMTP facultative pour les synthèses planifiées.

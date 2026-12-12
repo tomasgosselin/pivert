@@ -1,3 +1,4 @@
+import { normalizeInfra } from '../src/infra.ts'
 import https from 'node:https'
 import { readFileSync } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
@@ -32,6 +33,8 @@ export function config(entry) {
       keep <= 1000,
   )
   return {
+    pbs: entry.pbs ? backupConfig(entry.pbs) : undefined,
+    auditUsers: entry.auditUsers === true,
     id: entry.id,
     name: caption(entry.name),
     node: entry.node,
@@ -131,6 +134,90 @@ function parseGuest(g, cfg) {
   }
   return { ...g, ports, disks, unprivileged: g.kind === 'CT' ? flag(cfg.unprivileged) : null }
 }
+export async function inspectCluster(profile, optional, resources, backupReader = readPBS) {
+  const base = '/nodes/' + profile.node
+  const [state, jobs, version, updates, users, acl, snapshots] = await Promise.all([
+    optional('/cluster/status'),
+    optional('/cluster/backup'),
+    optional(base + '/version'),
+    optional(base + '/apt/update'),
+    profile.auditUsers ? optional('/access/users') : null,
+    profile.auditUsers ? optional('/access/acl') : null,
+    profile.pbs ? backupReader(profile.pbs).catch(() => null) : null,
+  ])
+  const cluster = Array.isArray(state) ? state.find((row) => row.type === 'cluster') : null
+  return normalizeInfra({
+    cluster: cluster?.name,
+    quorate: flag(cluster?.quorate),
+    nodes: Array.isArray(state)
+      ? state.filter((n) => n.type === 'node').map((n) => ({ name: n.name, online: flag(n.online) }))
+      : [],
+    jobs: Array.isArray(jobs)
+      ? jobs
+          .filter((j) => !j.node || j.node === profile.node)
+          .map((j) => ({
+            node: j.node ?? '*',
+            schedule: j.schedule ?? j.starttime,
+            enabled: flag(j.enabled),
+            storage: j.storage,
+          }))
+      : null,
+    pbs: !!profile.pbs,
+    age: profile.pbs?.age,
+    snapshots: Array.isArray(snapshots)
+      ? snapshots
+          .filter((s) => ['ct', 'vm'].includes(s['backup-type']) && /^\d+$/.test(s['backup-id']))
+          .map((s) => ({
+            kind: s['backup-type'] === 'ct' ? 'CT' : 'VM',
+            vmid: Number(s['backup-id']),
+            time: s['backup-time'] * 1000,
+            size: s.size,
+            verified: s.verification?.state,
+          }))
+      : null,
+    version: version?.version,
+    updates: Array.isArray(updates) ? updates.length : null,
+    users: Array.isArray(users) ? users.map((u) => ({ name: u.userid, enabled: flag(u.enable) })) : null,
+    acl: Array.isArray(acl)
+      ? acl.map((a) => ({ role: a.roleid, scope: a.path, subject: a.ugid }))
+      : null,
+    templates: resources
+      .filter((r) => flag(r.template) && r.node === profile.node)
+      .map((r) => ({ name: r.name, id: r.vmid, type: r.type })),
+    sdn: resources
+      .filter((r) => r.type === 'sdn' || r.type === 'network')
+      .map((r) => r.sdn ?? r.network),
+  })
+}
+export function backupConfig(p) {
+  const url = new URL(p.url)
+  ensure(
+    url.protocol === 'https:' &&
+      url.pathname === '/' &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash,
+  )
+  ensure(identifier.test(p.datastore) && /^[A-Z][A-Z0-9_]{2,100}$/.test(p.tokenEnv))
+  ensure(!p.caFile || isAbsolute(p.caFile))
+  ensure(!p.namespace || p.namespace.split('/').every((s) => identifier.test(s)))
+  return { ...p, url: url.origin }
+}
+async function readPBS(p) {
+  const token = process.env[p.tokenEnv]
+  ensure(typeof token === 'string' && /^[^\s!:]+@[^\s!:]+![^\s!:]+:[^\s]+$/.test(token))
+  const path =
+    '/api2/json/admin/datastore/' +
+    p.datastore +
+    '/snapshots' +
+    (p.namespace ? '?ns=' + encodeURIComponent(p.namespace) : '')
+  const result = await request(p.url + path, {
+    ca: p.caFile ? readFileSync(p.caFile) : undefined,
+    headers: { Authorization: 'PBSAPIToken=' + token },
+  })
+  return result.data
+}
 export async function collect(profile, get) {
   const resources = await get('/cluster/resources')
   ensure(Array.isArray(resources))
@@ -169,7 +256,8 @@ export async function collect(profile, get) {
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, report.guests.length) }, worker))
-  return { report, partial }
+  const infra = await inspectCluster(profile, optional, resources)
+  return { report, partial, infra }
 }
 
 export function collector(profiles, store, connect = connection, onEvent = () => {}) {
@@ -183,15 +271,16 @@ export function collector(profiles, store, connect = connection, onEvent = () =>
     if (closed || state.busy) return null
     state.busy = true
     try {
-      const { report, partial } = await collect(profile, connect(profile))
+      const { report, partial, infra } = await collect(profile, connect(profile))
       if (closed) return null
       const db = store(),
         previous = db.get(profile.id)
       const p = db.save({
         ...previous,
+        infra,
         id: profile.id,
         name: previous?.name ?? profile.name,
-        meta: { ...previous?.meta, ...profile.meta },
+        meta: { cluster: infra.cluster ?? undefined, ...previous?.meta, ...profile.meta },
         rev: previous?.rev ?? 0,
         saved: 0,
         keep: previous?.keep ?? profile.keep,

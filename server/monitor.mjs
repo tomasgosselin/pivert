@@ -1,3 +1,4 @@
+import { coverage } from '../src/infra.ts'
 import { dossier } from '../src/reports.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -112,6 +113,10 @@ export function conditions(project, limits) {
   if (!project) return ['unavailable']
   const s = sample(project)
   const alarms = []
+  if (project.infra?.quorate === false) alarms.push('quorum')
+  if (project.infra?.pbs && !project.infra.snapshots) alarms.push('PBS unavailable')
+  for (const row of coverage(project) ?? [])
+    if (row.stale) alarms.push('backup · ' + row.g.kind + ' ' + row.g.id)
   for (const key of ['cpu', 'ram']) if (s[key] != null && s[key] >= limits[key]) alarms.push(key)
   for (const volume of project.board.report.storage ?? []) {
     if (volume.active === false) alarms.push('offline · ' + volume.storage)

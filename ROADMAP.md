@@ -24,7 +24,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 ## 🏢 Gestion multi-infrastructures
 
 - [x] Gestion de plusieurs hôtes Proxmox indépendants
-- [ ] Gestion des clusters Proxmox
+- [x] Gestion des clusters Proxmox
 - [x] Gestion de plusieurs datacenters
 - [x] Gestion de plusieurs sites géographiques
 - [x] Gestion multi-clients pour les prestataires informatiques
@@ -60,7 +60,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Détection des ressources sous-utilisées
 - [x] Estimation de saturation des stockages
 - [x] Prévisions des besoins en capacité
-- [ ] Supervision de l'état des clusters et de la haute disponibilité
+- [x] Supervision de l'état des clusters et de la haute disponibilité
 - [x] Intégration Prometheus et Grafana
 
 ## 🔔 Notifications et alertes
@@ -85,8 +85,8 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Vérification de l'état du filtrage
 - [x] Contrôle des écarts avec une configuration de référence
 - [ ] Vérification des permissions et comptes utilisateurs
-- [ ] Inventaire des versions installées
-- [ ] Suivi des mises à jour disponibles
+- [x] Inventaire des versions installées
+- [x] Suivi des mises à jour disponibles
 - [ ] Indicateurs de conformité personnalisables
 - [x] Historique des résultats d'audit
 - [x] Recommandations de correction
@@ -131,7 +131,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [ ] Visualisation des dépendances entre services
 - [ ] Gestion de plusieurs VM OPNsense
 - [ ] Intégration de l'API OPNsense
-- [ ] Intégration du SDN Proxmox
+- [x] Intégration du SDN Proxmox
 
 ## ⚙️ Administration et déploiement réel
 
@@ -153,14 +153,14 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 💾 Sauvegardes et restauration
 
-- [ ] Intégration Proxmox Backup Server
-- [ ] Inventaire des sauvegardes disponibles
-- [ ] Visualisation des politiques de sauvegarde
-- [ ] Détection des instances sans sauvegarde récente
-- [ ] Suivi de l'état des dernières sauvegardes
-- [ ] Calendrier des sauvegardes
-- [ ] Estimation de l'espace de stockage nécessaire
-- [ ] Suivi des tests de restauration
+- [x] Intégration Proxmox Backup Server
+- [x] Inventaire des sauvegardes disponibles
+- [x] Visualisation des politiques de sauvegarde
+- [x] Détection des instances sans sauvegarde récente
+- [x] Suivi de l'état des dernières sauvegardes
+- [x] Calendrier des sauvegardes
+- [x] Estimation de l'espace de stockage nécessaire
+- [x] Suivi des tests de restauration
 - [ ] Sauvegarde de la configuration de Pivert
 
 ## 🧠 Intelligence artificielle avancée

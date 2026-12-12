@@ -44,6 +44,24 @@ async function run() {
       await button('Mon parc').click()
       await page.locator('.pv-row').nth(1).waitFor()
       await page.screenshot({ path: '.reports/library.png' })
+      await button('Rapports').click()
+      for (const [name, ext] of [
+        ['Dossier ZIP', 'zip'],
+        ['Excel', 'xlsx'],
+        ['CSV', 'csv'],
+        ['Mermaid', 'mmd'],
+        ['Draw.io', 'drawio'],
+        ['SVG', 'svg'],
+        ['PNG', 'png'],
+      ]) {
+        const [file] = await Promise.all([page.waitForEvent('download'), button(name, dialog).click()])
+        assert.ok(file.suggestedFilename().endsWith('.' + ext))
+        assert.equal(await file.failure(), null)
+        if (ext === 'xlsx') await file.saveAs('.reports/test.xlsx')
+      }
+      const pdf = await page.pdf({ preferCSSPageSize: true, path: '.reports/test.pdf' })
+      assert.ok(pdf.length > 9000)
+      await button('Fermer', dialog).click()
       await page.setViewportSize({ width: 320, height: 860 })
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

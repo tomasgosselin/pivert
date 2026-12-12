@@ -93,16 +93,16 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 📄 Documentation automatique
 
-- [ ] Génération de rapports PDF
-- [ ] Export Excel et CSV
-- [ ] Export des cartographies en PNG et SVG
-- [ ] Export des diagrammes Mermaid et Draw.io
-- [ ] Documentation automatique de l'infrastructure
-- [ ] Génération d'un dossier technique par client
-- [ ] Rapports personnalisables avec logo et identité visuelle
+- [x] Génération de rapports PDF
+- [x] Export Excel et CSV
+- [x] Export des cartographies en PNG et SVG
+- [x] Export des diagrammes Mermaid et Draw.io
+- [x] Documentation automatique de l'infrastructure
+- [x] Génération d'un dossier technique par client
+- [x] Rapports personnalisables avec logo et identité visuelle
 - [ ] Génération de tableaux d'adressage IP
 - [x] Rapports de changements entre deux inventaires
-- [ ] Génération et envoi automatique de rapports
+- [x] Génération et envoi automatique de rapports
 
 ## 👥 Gestion des utilisateurs
 

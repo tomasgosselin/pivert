@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 1.6.0
+
+- Rapports filtrés, dossier technique ZIP, Excel, CSV, HTML, impression PDF et schémas multi-formats. Pièce jointe SMTP facultative pour les synthèses planifiées.
+
 ## 1.5.0
 
 - Journal de supervision, prévisions et débits, seuils et rétablissements. Synthèses périodiques, SMTP et webhooks optionnels, export Prometheus et tableau de bord Grafana. Transports testés avec des doublures locales.

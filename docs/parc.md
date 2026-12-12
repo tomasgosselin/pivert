@@ -59,6 +59,14 @@ Les webhooks attendent une URL HTTPS. Le canal Teams utilise une carte adaptativ
 
 Définis `PIVERT_METRICS_TOKEN` avec un secret aléatoire d’au moins 24 caractères. Le point `GET /metrics` exige `Authorization: Bearer …`. Utilise la cible `127.0.0.1:4310` sur le poste local avec `authorization.credentials_file` dans Prometheus. Les séries portent l’UUID du projet. Importe [le tableau de bord Grafana](grafana.json) et sélectionne ta source Prometheus.
 
+## Dossier technique
+
+Dans **Mon parc**, sélectionne le client et vérifie les projets retenus. Clique sur **Rapports**. La sélection porte sur les projets entiers, y compris les instances qui ne correspondent pas au terme de recherche. Le titre et le logo sont propres à ce rapport. **Imprimer / PDF** ouvre la boîte d’impression du navigateur. Sélectionne « Enregistrer au format PDF » pour obtenir un fichier.
+
+Le dossier ZIP contient une page HTML autonome, un classeur Excel, des CSV et les schémas cibles par projet en SVG, Mermaid et Draw.io. PNG est disponible séparément pour les cartes de moins de 16 000 pixels de haut. Les inconnues restent visibles.
+
+Pour joindre le dossier d’un projet aux synthèses quotidiennes ou hebdomadaires, ajoute explicitement `"attachReport":true` à un canal e-mail. Vérifie sa liste `ids` et ses destinataires. Le dossier contient les noms et la topologie interne.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

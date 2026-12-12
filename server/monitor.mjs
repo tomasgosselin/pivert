@@ -1,3 +1,4 @@
+import { dossier } from '../src/reports.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { timingSafeEqual } from 'node:crypto'
@@ -61,7 +62,7 @@ export function payload(c, text) {
       return { source: 'Pivert', text }
   }
 }
-export async function deliver(c, text) {
+export async function deliver(c, text, project) {
   if (c.type === 'email') {
     const transport = nodemailer.createTransport({
       host: c.host,
@@ -74,7 +75,21 @@ export async function deliver(c, text) {
       disableFileAccess: true,
       disableUrlAccess: true,
     })
-    await transport.sendMail({ from: c.from, to: c.to, subject: 'Pivert · Infrastructure', text })
+    await transport.sendMail({
+      from: c.from,
+      to: c.to,
+      subject: 'Pivert · Infrastructure',
+      text,
+      attachments:
+        project && c.attachReport === true
+          ? [
+              {
+                filename: 'pivert-' + project.id + '.zip',
+                content: Buffer.from(dossier([project], project.name)),
+              },
+            ]
+          : [],
+    })
     return
   }
   const url = new URL(
@@ -120,13 +135,13 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
       console.warn('Pivert · event storage unavailable')
     }
   }
-  function publish(id, kind, text) {
+  function publish(id, kind, text, project) {
     log(id, kind, text)
     if (!muted(id))
       for (const c of config.channels) {
         if (c.ids && !c.ids.includes(id)) continue
         void Promise.resolve()
-          .then(() => send(c, 'Pivert · ' + kind + ' · ' + text))
+          .then(() => send(c, 'Pivert · ' + kind + ' · ' + text, project))
           .catch(() => log(id, 'delivery', c.type))
       }
   }
@@ -160,6 +175,7 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
             ...['cpu', 'ram', 'storage'].map((k) => k + ' ' + (s[k]?.toFixed(1) ?? '?') + '%'),
             s.issues + ' point(s)',
           ].join(' · '),
+          p,
         )
       }
     }

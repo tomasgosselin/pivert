@@ -131,6 +131,57 @@
   padding: 9px 0;
   border-bottom: 1px solid var(--line);
 }
+#pv-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+  body:has(#pv-print) {
+    overflow: visible !important;
+    background: white;
+  }
+  body:has(#pv-print) #root {
+    display: none;
+  }
+  body:has(#pv-print) dialog {
+    display: none !important;
+  }
+  #pv-print {
+    display: block;
+    color: black;
+    background: white;
+  }
+  #pv-print * {
+    color: black;
+    background: white;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #pv-print h2 {
+    margin-top: 20px;
+    break-after: avoid;
+  }
+  #pv-print table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  #pv-print tr {
+    break-inside: avoid;
+  }
+  #pv-print td {
+    border: 1px solid;
+    padding: 4px;
+    height: auto;
+    font-size: 10px;
+  }
+  #pv-print tr:first-child td {
+    font-weight: bold;
+  }
+}
 .pv-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

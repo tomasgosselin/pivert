@@ -16,6 +16,7 @@ for (const [match, path] of css.matchAll(/url\(["']?\/(assets\/[\w.-]+\.woff2)["
 if (/<\/script/i.test(script) || /<\/style/i.test(css)) throw new Error('Unescaped HTML in build')
 const notices = await Promise.all(
   [
+    'fflate/LICENSE',
     'react/LICENSE',
     'react-dom/LICENSE',
     'lucide-react/LICENSE',
@@ -34,7 +35,7 @@ const standalone = html
   .replace(
     '<head>',
     () =>
-      "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'\">",
+      "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'\">",
   )
   .replace(
     '</body>',

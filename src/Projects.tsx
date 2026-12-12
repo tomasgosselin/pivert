@@ -1,3 +1,4 @@
+import { Reports } from './ReportsPanel.tsx'
 import { Health, Notifications } from './Health.tsx'
 import { parseReport, limit } from './exploration.ts'
 import { Comparison } from './Comparison.tsx'
@@ -261,6 +262,7 @@ function History({
 export function Projects({ library, board }: { library: Library; board: Board }) {
   const { go, notify } = useUI()
   const [projects, set] = useState<Project[]>([])
+  const [reports, exportSet] = useState<Project[]>()
   const [history, show] = useState<Project>()
   const [error, warn] = useState('')
   const [loading, wait] = useState(true)
@@ -382,7 +384,14 @@ export function Projects({ library, board }: { library: Library; board: Board })
           <Save size={15} />
           {l('Enregistrer la carte', 'Save map')}
         </button>
+        {!!found.length && (
+          <button className="secondary" onClick={() => exportSet(found.map((item) => item.p))}>
+            <Download size={15} />
+            {l('Rapports', 'Reports')}
+          </button>
+        )}
       </Heading>
+      {reports && <Reports projects={reports} close={() => exportSet(undefined)} />}
       {error && <Notice error>{error}</Notice>}
       <input
         hidden

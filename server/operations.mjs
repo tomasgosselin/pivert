@@ -65,6 +65,78 @@ function taskClient(profile) {
     return response.data
   }
 }
+async function imageInfo(node, image, get) {
+  const [store, path] = image.split(':')
+  const type = path.split('/')[0]
+  const rows = await get(
+    '/nodes/' + validate(node) + '/storage/' + validate(store) + '/content?content=' + type,
+  )
+  ensure(Array.isArray(rows))
+  const volume = rows.find((v) => v.volid === image)
+  if (!volume) return { image, present: false }
+  return {
+    image,
+    present: true,
+    size: Number.isSafeInteger(volume.size) ? volume.size : null,
+    ctime: Number.isSafeInteger(volume.ctime) ? volume.ctime : null,
+  }
+}
+export async function inspectMedia(profile, get) {
+  const { node, ops } = profile
+  ensure(ops)
+  const resources = await get('/cluster/resources')
+  ensure(Array.isArray(resources))
+  const cache = new Map()
+  const cached = (path) => {
+    if (!cache.has(path)) cache.set(path, get(path))
+    return cache.get(path)
+  }
+  const images = []
+  for (const image of ops.images) {
+    try {
+      images.push(await imageInfo(node, image, cached))
+    } catch {
+      images.push({ image, present: null })
+    }
+  }
+  const templates = Object.entries(ops.catalog).map(([name, id]) => {
+    const row = resources.find(
+      (r) => r.node === node && r.vmid === id && ['qemu', 'lxc'].includes(r.type),
+    )
+    return { name, id, present: row ? Number(row.template) === 1 : null, kind: row?.type ?? null }
+  })
+  return { images, templates }
+}
+function checkCapacity(host, cores, bytes) {
+  ensure(
+    host?.status === 'online' &&
+      Number.isFinite(host.maxcpu) &&
+      Number.isFinite(cores) &&
+      cores > 0 &&
+      cores <= host.maxcpu,
+  )
+  ensure(
+    Number.isFinite(host.mem) &&
+      Number.isFinite(host.maxmem) &&
+      Number.isFinite(bytes) &&
+      bytes > 0 &&
+      bytes <= host.maxmem - host.mem,
+  )
+}
+async function checkMigration(target, guest, config, get) {
+  checkCapacity(target, guest.maxcpu, guest.maxmem)
+  const bridges = new Set()
+  for (const [key, value] of Object.entries(config)) {
+    if (!/^net\d+$/.test(key)) continue
+    const bridge = String(value).match(/(?:^|,)bridge=([^,]+)/)?.[1]
+    if (bridge) bridges.add(bridge)
+  }
+  if (bridges.size) {
+    const adapters = await get('/nodes/' + validate(target.node) + '/network')
+    for (const name of bridges) ensure(adapters.some((a) => a.iface === name && Number(a.active) === 1))
+  }
+  return [...bridges].sort()
+}
 export async function plan(profile, input, get) {
   const { node, ops } = profile
   const action = input.action
@@ -72,7 +144,8 @@ export async function plan(profile, input, get) {
   const base = '/nodes/' + validate(node)
   const resources = await get('/cluster/resources')
   const all = resources.filter((r) => ['qemu', 'lxc'].includes(r.type))
-  ensure(resources.some((r) => r.type === 'node' && r.node === node && r.status === 'online'))
+  const host = resources.find((r) => r.type === 'node' && r.node === node)
+  ensure(host?.status === 'online')
   const creating = ['createCT', 'createVM'].includes(action)
   const cloning = ['clone', 'catalog'].includes(action)
   const source =
@@ -111,6 +184,22 @@ export async function plan(profile, input, get) {
       cores: int(input.cores, 1, 64),
       memory: int(input.memory, 256, 262144),
     }
+    checkCapacity(host, params.cores, params.memory * 2 ** 20)
+    const targets = await get(base + '/storage')
+    const destination = targets.find((s) => s.storage === store)
+    ensure(
+      Number(destination?.active) === 1 &&
+        Number(destination.enabled) === 1 &&
+        Number.isFinite(destination.avail) &&
+        destination.avail >= disk * 2 ** 30,
+    )
+    ensure(
+      String(destination.content)
+        .split(',')
+        .includes(kind === 'lxc' ? 'rootdir' : 'images'),
+    )
+    const media = await imageInfo(node, image, get)
+    ensure(media.present && media.size > 0)
     if (kind === 'lxc') {
       ensure(image.includes(':vztmpl/'))
       Object.assign(params, {
@@ -130,7 +219,7 @@ export async function plan(profile, input, get) {
         boot: 'order=ide2;scsi0',
       })
     }
-    return { ...record, path: root, params }
+    return { ...record, path: root, params, media }
   }
   if (cloning)
     return {
@@ -140,8 +229,9 @@ export async function plan(profile, input, get) {
     }
   if (action === 'migrate') {
     ensure(guest.status === 'stopped' && ops.targets.includes(input.target) && node !== input.target)
-    ensure(resources.some((r) => r.type === 'node' && r.node === input.target && r.status === 'online'))
-    return { ...record, path: path + '/migrate', params: { target: input.target } }
+    const destination = resources.find((r) => r.type === 'node' && r.node === input.target)
+    const bridges = await checkMigration(destination, guest, before, get)
+    return { ...record, bridges, path: path + '/migrate', params: { target: input.target } }
   }
   if (action === 'snapshot' || action === 'rollback') {
     const snapname = validate(input.snapshot, /^[A-Za-z][A-Za-z0-9_-]{1,39}$/)
@@ -239,6 +329,11 @@ export function operations(
       if (req.url === '/api/operations' && req.method === 'GET') return json(200, options())
       if (req.method !== 'POST') return json(404, {})
       const data = await readBody(req, 8192)
+      if (req.url === '/api/operations/library') {
+        const profile = select(data.id)
+        ensure(profile)
+        return json(200, await inspectMedia(profile, reader(profile)))
+      }
       if (req.url === '/api/operations/preview') return json(200, await preview(user, data))
       if (req.url === '/api/operations/execute') return json(200, await execute(user, data))
       if (req.url === '/api/operations/status') return json(200, await status(user, data.task))

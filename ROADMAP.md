@@ -141,7 +141,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Création réelle de machines virtuelles
 - [x] Gestion du démarrage, de l'arrêt et du redémarrage
 - [x] Clonage des instances
-- [ ] Gestion des modèles et images
+- [x] Gestion des modèles et images par liste autorisée et vérification sur le nœud
 - [x] Gestion des snapshots
 - [x] Migration entre les nœuds
 - [x] Déploiement d'applications depuis le catalogue
@@ -172,7 +172,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Suggestions d'optimisation des ressources
 - [x] Génération automatique de documentation
 - [x] Assistance à la conception d'une architecture réseau
-- [ ] Analyse de compatibilité avant déploiement
+- [x] Analyse de compatibilité avant déploiement (contrôles serveur et avis IA facultatif)
 - [x] Génération de plans de migration
 - [x] Mode entièrement local et confidentiel
 

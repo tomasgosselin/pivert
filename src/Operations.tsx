@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from './library.ts'
 import { Notice, Shell } from './ui.tsx'
 import { l } from './locale.ts'
+import { size } from './FleetStats.tsx'
 import { parseCompose } from './compose.ts'
 
 type Profile = {
@@ -260,6 +261,76 @@ function Operation({ p, close }: { p: Profile; close: () => void }) {
     </Shell>
   )
 }
+type Inventory = {
+  images: { image: string; size?: number; present: boolean | null }[]
+  templates: { name: string; id: number; kind: string | null; present: boolean | null }[]
+}
+function Media({ p }: { p: Profile }) {
+  const [data, set] = useState<Inventory>()
+  const [error, warn] = useState(false)
+  const [busy, block] = useState(false)
+  if (!p.images.length && !Object.keys(p.catalog).length) return null
+  const inspect = async () => {
+    block(true)
+    warn(false)
+    set(undefined)
+    try {
+      set(await api<Inventory>('operations/library', 'POST', { id: p.id }))
+    } catch {
+      warn(true)
+    } finally {
+      block(false)
+    }
+  }
+  const state = (v: boolean | null) =>
+    v == null
+      ? l('Non vérifié', 'Unverified')
+      : v
+        ? l('Disponible', 'Available')
+        : l('Non disponible', 'Unavailable')
+  return (
+    <details className="pv-health">
+      <summary>
+        {l('Modèles et images', 'Templates and images')} ·{' '}
+        {p.images.length + Object.keys(p.catalog).length}
+      </summary>
+      <div className="pv-stack">
+        <p>
+          {l(
+            'Les références autorisées sont définies dans connections.json. La vérification utilise le profil de lecture.',
+            'Allowed references are defined in connections.json. Verification uses the read profile.',
+          )}
+        </p>
+        <button className="secondary" disabled={busy} onClick={inspect}>
+          {l('Vérifier sur le nœud', 'Check on node')}
+        </button>
+        {error && <Notice error>{l('Lecture du nœud impossible.', 'Cannot read the node.')}</Notice>}
+        <div className="pv-diff">
+          {p.images.map((image) => {
+            const row = data?.images.find((v) => v.image === image)
+            return (
+              <div key={image}>
+                <b>{image}</b> · {state(row?.present ?? null)}{' '}
+                {row?.size != null && ' · ' + size(row.size)}
+              </div>
+            )
+          })}
+          {Object.entries(p.catalog).map(([name, id]) => {
+            const row = data?.templates.find((v) => v.name === name)
+            return (
+              <div key={name}>
+                <b>
+                  {name} · {id}
+                </b>{' '}
+                {row?.kind} · {state(row?.present ?? null)}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </details>
+  )
+}
 export function Operations() {
   const [profiles, set] = useState<Profile[]>([])
   const [selected, open] = useState<Profile>()
@@ -285,8 +356,9 @@ export function Operations() {
                 ? l('Écriture activée', 'Writes enabled')
                 : l('Prévisualisation seule', 'Preview only')}
             </small>
+            <Media p={p} />
           </div>
-          <button className="secondary" onClick={() => open(p)}>
+          <button className="secondary" disabled={!p.allow.length} onClick={() => open(p)}>
             {l('Préparer une opération', 'Plan an operation')}
           </button>
         </div>

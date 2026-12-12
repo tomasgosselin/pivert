@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { policy, operations, plan } from '../server/operations.mjs'
+import { policy, operations, plan, inspectMedia } from '../server/operations.mjs'
 import { parseCompose } from '../src/compose.ts'
 const profile = {
   node: 'host',
@@ -30,8 +30,8 @@ const profile = {
   ),
 }
 const resource = [
-  { type: 'node', node: 'host', status: 'online' },
-  { type: 'node', node: 'dest', status: 'online' },
+  { type: 'node', node: 'host', status: 'online', mem: 0, maxmem: 8 * 2 ** 30, maxcpu: 8 },
+  { type: 'node', node: 'dest', status: 'online', mem: 0, maxmem: 8 * 2 ** 30, maxcpu: 8 },
   {
     type: 'storage',
     node: 'host',
@@ -50,15 +50,21 @@ const resource = [
     vmid,
     status,
     name: 'app',
+    maxmem: 2 ** 30,
+    maxcpu: 2,
     template: vmid === 9000 ? 1 : 0,
   })),
 ]
 const fake = async (path) =>
   path === '/cluster/resources'
     ? resource
-    : path.endsWith('/snapshot')
-      ? [{ name: 'backup' }]
-      : { digest: 'abc' }
+    : path.endsWith('/storage')
+      ? [{ storage: 'ssd', enabled: 1, active: 1, avail: 64 * 2 ** 30, content: 'images,rootdir' }]
+      : path.includes('content?content=')
+        ? profile.ops.images.map((volid) => ({ volid, size: 1024, private: 'omit' }))
+        : path.endsWith('/snapshot')
+          ? [{ name: 'backup' }]
+          : { digest: 'abc' }
 test('Actions fermées, contraintes et chemins contrôlés par le serveur', async () => {
   for (const [action, vmid] of [
     ['start', 101],
@@ -143,6 +149,37 @@ test('Double activation, validation nominative, délai, usage unique et changeme
   await assert.rejects(o.execute('a', valid))
   assert.equal(calls, 1)
   assert.equal((await o.status('a', result.task)).outcome, 'success')
+})
+test('Bibliothèque de modèles, images, capacité et interfaces de migration sont vérifiées avant préparation', async () => {
+  const media = await inspectMedia(profile, fake)
+  assert.deepEqual(media.templates, [{ id: 9000, name: 'nginx', present: true, kind: 'lxc' }])
+  assert.equal(media.images[0].present, true)
+  assert.doesNotMatch(JSON.stringify(media), /omit/)
+  const noImages = async (path) => (path.includes('/content?') ? [] : fake(path))
+  assert.equal((await inspectMedia(profile, noImages)).images[0].present, false)
+  const create = {
+    action: 'createVM',
+    newid: 120,
+    name: 'web01',
+    cores: 2,
+    memory: 4096,
+    store: 'ssd',
+    image: profile.ops.images[0],
+    disk: 16,
+  }
+  await assert.rejects(plan(profile, create, noImages))
+  await assert.rejects(plan(profile, { ...create, cores: 16 }, fake))
+  await assert.rejects(plan(profile, { ...create, memory: 16384 }, fake))
+  await assert.rejects(plan(profile, { ...create, disk: 80 }, fake))
+  const migration = { action: 'migrate', vmid: 101, target: 'dest' }
+  const mock = (bridge) => async (path) =>
+    path.endsWith('/network')
+      ? [{ iface: bridge, active: 1 }]
+      : path.includes('/config')
+        ? { digest: 'abc', net0: 'name=eth0,bridge=vmbr0,tag=10' }
+        : fake(path)
+  await assert.rejects(plan(profile, migration, mock('vmbr1')))
+  assert.deepEqual((await plan(profile, migration, mock('vmbr0'))).bridges, ['vmbr0'])
 })
 test('Compose reste local et extrait seulement les champs prévus', () => {
   const rows = parseCompose(

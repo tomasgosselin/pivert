@@ -8,6 +8,7 @@ import { openProjects, projectsAPI } from './projects.mjs'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { localConfig, readInventory } from './inventory.mjs'
+import { sshConnector } from './ssh.mjs'
 import { makeAssistant } from './assistant.mjs'
 
 const mime = {
@@ -36,6 +37,8 @@ export function makeServer({
   projectStore = openProjects,
   getConfig = localConfig,
   inventory = readInventory,
+  sshToken,
+  sshOptions,
   assistant = makeAssistant(),
 } = {}) {
   let db
@@ -46,6 +49,7 @@ export function makeServer({
   )
   const journal = monitor(store, alerts)
   const pve = collector(profiles, store, connect, journal.update)
+  const ssh = !users && !publicOrigin && sshToken ? sshConnector(sshOptions) : null
   let loading = false
   const server = createServer(async (req, res) => {
     const origin = publicOrigin ?? 'http://127.0.0.1:' + server.address().port
@@ -175,6 +179,18 @@ export function makeServer({
         }
       }
       if (users) return json(403, {})
+      if (req.url.startsWith('/api/ssh/')) {
+        if (
+          !ssh ||
+          server.address().address !== '127.0.0.1' ||
+          req.socket.remoteAddress !== '127.0.0.1' ||
+          req.method !== 'POST' ||
+          req.headers.origin !== origin ||
+          req.headers['x-pivert-ssh'] !== sshToken
+        )
+          return json(403, {})
+        return ssh.route(req, json)
+      }
       const status = req.url === '/api/status' && req.method === 'GET'
       const sync = req.url === '/api/inventory' && req.method === 'POST' && req.headers.origin === origin
       if (!status && !sync) return json(404, { error: 'Action inconnue.' })
@@ -223,6 +239,7 @@ export function makeServer({
   server.once('close', () => journal.close())
   server.once('listening', () => pve.start())
   server.once('close', () => pve.close())
+  server.once('close', () => ssh?.close())
   server.once('close', () => db?.close())
   return server
 }

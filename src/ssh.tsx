@@ -1,12 +1,15 @@
 import { tr } from './messages.ts'
 import { l } from './locale.ts'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useContext, useRef } from 'react'
+import { UserContext } from './Gate.tsx'
+import { SshAccess } from './ssh-access.tsx'
 import { KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Heading, Notice, Status, useUI } from './ui.tsx'
-import { normalizeReport, type Report } from './exploration.ts'
+import { metrics, normalizeReport, type Report } from './exploration.ts'
 type Config = { configured: boolean; host?: string; opnsenseVmid?: number }
 type Metric = { cpu: number | null; mem: number | null; maxmem: number | null; name: string }
-type Inventory = Metric & {
+export type Inventory = Metric & {
+  requestedVmid?: number | null
   storage?: Report['storage']
   guests: (Metric & { id: number; kind: string; firewall: boolean; active: boolean; status: string })[]
 }
@@ -28,6 +31,8 @@ async function request(path: string) {
 }
 export function SSH({ explore }: { explore: (report: Report) => void }) {
   const { go } = useUI()
+  const shared = !!useContext(UserContext)
+  const result = useRef<HTMLElement>(null)
   const offline =
     location.protocol === 'file:' || document.querySelector('meta[name="pivert-offline"]') !== null
   const [config, setConfig] = useState<Config>()
@@ -41,7 +46,8 @@ export function SSH({ explore }: { explore: (report: Report) => void }) {
     try {
       const c = await request('status')
       setConfig(c)
-      if (sync && c.configured) setData(await request('inventory'))
+      if (sync && c.configured)
+        setData({ ...(await request('inventory')), requestedVmid: c.opnsenseVmid })
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -49,8 +55,23 @@ export function SSH({ explore }: { explore: (report: Report) => void }) {
     }
   }
   useEffect(() => {
-    if (!offline) void load()
-  }, [offline])
+    if (!offline && !shared) void load()
+  }, [offline, shared])
+  useEffect(() => {
+    if (data) result.current?.scrollIntoView({ block: 'nearest' })
+  }, [data])
+  if (shared)
+    return (
+      <>
+        <Heading title={tr('Connexion SSH')} />
+        <Notice>
+          {l(
+            'Les accès SSH personnels sont désactivés en mode équipe. Ouvre Pivert sur ton poste avec Start.cmd ou pnpm start.',
+            'Personal SSH access is disabled in team mode. Start Pivert on your computer with Start.cmd or pnpm start.',
+          )}
+        </Notice>
+      </>
+    )
   if (offline)
     return (
       <>
@@ -69,71 +90,54 @@ export function SSH({ explore }: { explore: (report: Report) => void }) {
     )
   return (
     <>
-      <Heading title={tr('Connexion SSH')} subtitle={tr('Inventaire réel séparé de la simulation.')}>
-        <button className="primary" disabled={loading} onClick={() => load(config?.configured)}>
-          <RefreshCw size={16} />
-          {loading
-            ? tr('Vérification…')
-            : config?.configured
-              ? tr('Lire l’inventaire')
-              : tr('Relire la configuration')}
-        </button>
-      </Heading>
-      {error && <Notice error>{error}</Notice>}
-      {!data && (
-        <button className="option panel" onClick={() => go('explore')}>
-          {tr('Pas de clé dédiée ? Explorer un relevé sans connexion permanente →')}
-        </button>
-      )}
-      <section className="panel ssh-config">
-        <div className="identity">
-          <KeyRound size={25} />
-          <div>
-            <h2>{config?.configured ? config.host : tr('Hôte indépendant')}</h2>
-            <p>
-              {config?.configured ? 'OPNsense · VM ' + config.opnsenseVmid : tr('Aucun accès SSH actif')}
-            </p>
-          </div>
-          <span className="tag teal">
-            <ShieldCheck size={14} />
-            {tr('Lecture seule')}
-          </span>
-        </div>
-        {!config?.configured && (
-          <ol className="setup">
-            <li>
-              {tr(
-                'Prépare une clé dédiée, autorisée uniquement à consulter l’inventaire, et vérifie l’empreinte de l’hôte. Le guide SSH du README décrit les droits nécessaires.',
-              )}
-            </li>
-            <li>
-              {tr('Copie')} <code>host.example.json</code> {tr('vers')} <code>host.local.json</code>{' '}
-              {tr(
-                'à la racine du projet. Renseigne l’adresse, le port, l’utilisateur, les chemins locaux de la clé et des empreintes, puis l’ID de la VM OPNsense.',
-              )}
-            </li>
-            <li>
-              {tr(
-                'Relis la configuration ici, puis clique sur « Lire l’inventaire ». La clé reste côté serveur.',
-              )}
-            </li>
-          </ol>
+      <Heading
+        title={tr('Connexion SSH')}
+        subtitle={l(
+          'Consulte les VM, conteneurs et stockages d’un nœud Proxmox sans le modifier.',
+          'Read VMs, containers and storage on a single Proxmox node without changing it.',
         )}
-        <p>{tr('Seule commande distante prévue')}</p>
-        <code>/usr/bin/pvesh get /cluster/resources --output-format json</code>
-      </section>
+      >
+        <span className="tag teal">
+          <ShieldCheck size={14} />
+          {tr('Lecture seule')}
+        </span>
+      </Heading>
+      <SshAccess onRead={setData} />
+      {error && <Notice error>{error}</Notice>}
+      {config?.configured && (
+        <div className="identity">
+          <KeyRound size={22} />
+          <div>
+            <h2>{config.host}</h2>
+            <p>host.local.json · OPNsense · VM {config.opnsenseVmid}</p>
+          </div>
+          <button className="secondary" disabled={loading} onClick={() => void load(true)}>
+            <RefreshCw size={16} />
+            {l('Lire via le fichier', 'Read via file')}
+          </button>
+        </div>
+      )}
       {data && (
         <>
-          <section className="panel">
+          <section ref={result} className="panel">
             <div className="panel-head">
               <h2>
                 {data.name} · {data.guests.length} instances
               </h2>
               <button
                 className="secondary"
-                onClick={() =>
-                  explore({ ...normalizeReport(data.name, data.guests), storage: data.storage })
-                }
+                onClick={() => {
+                  try {
+                    const guests = data.guests.map((item) => ({ ...item, metrics: metrics(item) }))
+                    explore({
+                      ...normalizeReport(data.name, guests),
+                      metrics: metrics(data),
+                      storage: data.storage,
+                    })
+                  } catch (reason) {
+                    setError((reason as Error).message)
+                  }
+                }}
               >
                 {tr('Explorer ces instances')}
               </button>
@@ -174,16 +178,29 @@ export function SSH({ explore }: { explore: (report: Report) => void }) {
               </table>
             </div>
           </section>
-          {!data.guests.some((i) => i.firewall) && (
+          {data.requestedVmid != null && !data.guests.some((item) => item.firewall) && (
             <Notice>{tr('La VM OPNsense configurée n’a pas été trouvée.')}</Notice>
           )}
         </>
       )}
-      <Notice>
-        {tr(
-          'Les paramètres réseau et le contenu d’OPNsense ne sont pas lus. En choisissant « Explorer ces instances », tu copies les noms, types, identifiants et capacités disponibles dans la carte en mémoire jusqu’au rechargement.',
-        )}
-      </Notice>
+      {!data && (
+        <div className="split">
+          <button className="link" onClick={() => go('explore')}>
+            {tr('Pas de clé dédiée ? Explorer un relevé sans connexion permanente →')}
+          </button>
+          {!config?.configured && <small>{tr('Aucun accès SSH actif')}</small>}
+          <button disabled={loading} className="link" onClick={() => void load()}>
+            {l('Relire host.local.json', 'Reload host.local.json')}
+          </button>
+        </div>
+      )}
+      {data && (
+        <Notice>
+          {tr(
+            'Les paramètres réseau et le contenu d’OPNsense ne sont pas lus. En choisissant « Explorer ces instances », tu copies les noms, types, identifiants et capacités disponibles dans la carte en mémoire jusqu’au rechargement.',
+          )}
+        </Notice>
+      )}
     </>
   )
 }

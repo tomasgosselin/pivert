@@ -49,6 +49,7 @@ for (const pkg of ['jose', 'fflate', 'nodemailer', 'yaml']) {
     if (existsSync(path)) copy(path)
   }
 }
+execFileSync(process.execPath, ['scripts/ssh-runtime.mjs', stage], { stdio: 'inherit' })
 for (const path of execFileSync('git', ['ls-files', 'server', 'src', 'docs'], { encoding: 'utf8' })
   .trim()
   .split('\n')) {

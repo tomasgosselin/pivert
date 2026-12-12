@@ -21,6 +21,8 @@ Le ZIP portable se construit [avec le script Windows](#développement). Si tu as
 3. Si ton poste dispose déjà d’un accès administrateur OpenSSH par clé et d’une empreinte vérifiée, tu peux aussi ouvrir **Inventory.cmd** et saisir ton alias SSH. Dépose le fichier `inventory-pve-*.json` obtenu dans **Importer un relevé**. Le script s’exécute une fois. Le site ne conserve pas cet accès.
 4. Consulte **Stockages** et **Pare-feu hôte**. Les trois pages utilisent le même relevé en mémoire. Les pages de simulation restent indépendantes. Le bouton **EN** en haut de page passe le site en anglais. Le bouton **FR** rétablit le français.
 
+Pour lire régulièrement les instances d’un nœud, ouvre **Administration → [Connexion SSH](#inventaire-ssh-facultatif)** dans l’onglet du lanceur. Tu peux choisir une clé de l’agent Windows, en générer une dans un coffre chiffré ou en utiliser une seule fois.
+
 Le site écoute sur l’interface locale du PC, par défaut sur [127.0.0.1:4310](http://127.0.0.1:4310/#explore). Le lanceur choisit un port local libre si ce port est occupé. Rien à installer sur Proxmox. Le site ne s’ouvre pas aux autres appareils du LAN.
 
 ### English quick start
@@ -28,6 +30,8 @@ Le site écoute sur l’interface locale du PC, par défaut sur [127.0.0.1:4310]
 To build Pivert from source, install Node.js 24 and pnpm 11, then follow the [build instructions](#fichier-autonome-et-lancement-depuis-les-sources). The portable Windows package can be built with [scripts/portable.ps1](scripts/portable.ps1).
 
 Extract **Pivert-Windows-x64.zip** on your admin PC, run **Start.cmd** and select **EN**. The server listens on loopback only. Keep its window open and press Ctrl+C to stop it. No software needs to be installed on the Proxmox node.
+
+For a single-node read-only inventory, open **SSH connection** in the launcher tab. Use the local OpenSSH agent, generate a dedicated key in the encrypted vault, or supply a one-time key. Paste the Ed25519 host fingerprint from the trusted Proxmox console. Restrict a dedicated public key to the inventory command before connecting. Keep the private launch link to yourself. Reopen it from the terminal after a page reload.
 
 In **Discovery**, choose **Import report**. Review the script in the Proxmox terminal tab, run it once in a trusted root session, then paste the JSON and draw the map. Alternatively, **Inventory.cmd** uses an existing, verified SSH alias with public key authentication. Drop its JSON file into the import dialog. Keep the report private. Save the map to **My fleet** to keep it after reloading. The server stores projects in SQLite. The standalone file stores them in this browser.
 
@@ -137,7 +141,31 @@ La simulation ne vérifie ni les équipements physiques ni l’ordre réel des r
 
 ## Inventaire SSH facultatif
 
-Le connecteur est désactivé tant que `host.local.json` est absent. Le serveur local lancé avec `Start.cmd` ou `pnpm start` le prend en charge. La page **Connexion SSH** lit l’état de la configuration locale. Une connexion distante a lieu uniquement après un clic sur **Lire l’inventaire**.
+Lance `Start.cmd` ou `pnpm start` en mode personnel. Dans l’onglet ouvert par le lanceur, choisis **Administration → Connexion SSH**. Le lien privé affiché dans le terminal autorise l’accès aux fonctions SSH du poste. Garde-le confidentiel, y compris sur les captures d’écran. Le navigateur retire ce lien de la barre d’adresse. Après un rechargement, rouvre le lien du terminal. Il expire à l’arrêt du serveur. Ces fonctions sont désactivées en mode équipe et dans le fichier HTML autonome.
+
+1. Renseigne le nom DNS ou l’IPv4, le port SSH et le compte Linux du nœud. Le VMID d’OPNsense est facultatif.
+2. Depuis une **console Proxmox de confiance**, relève l’empreinte publique de l’hôte avec [ssh-keygen](https://man.openbsd.org/ssh-keygen.1). Colle la ligne complète ou son champ `SHA256:…` dans le formulaire.
+
+   ```sh
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
+   ```
+
+3. Choisis l’identité. Le bouton **Lister les clés de l’agent** consulte l’agent local à ta demande. Si tu génères une clé, autorise sa partie publique sur le serveur avant la première lecture.
+4. Clique sur **Lire l’inventaire**. Le connecteur exige une clé hôte Ed25519 et vérifie son empreinte avant de proposer l’identité choisie. Il n’essaie aucune autre clé. Si tu conserves le profil, Pivert le mémorise uniquement après une lecture réussie. Chaque couple hôte et port possède un profil. En cas de rotation de la clé hôte, vérifie d’abord le changement sur la console puis utilise **Oublier cet hôte** pour saisir la nouvelle empreinte.
+
+### Choisir une identité
+
+| Mode | Fonctionnement |
+| --- | --- |
+| **Agent SSH** | L’[agent OpenSSH de Windows](https://learn.microsoft.com/fr-fr/windows-server/administration/openssh/openssh_keymanagement) ou celui de `SSH_AUTH_SOCK` sous Linux et macOS effectue la signature. Pivert ne reçoit pas la clé privée. La conservation des clés dépend de l’agent. |
+| **Coffre** | Choisis une phrase secrète unique de 14 à 512 caractères. **Générer une clé Ed25519** crée la clé sur le poste, sans fichier privé intermédiaire. **Importer une clé** accepte une clé privée OpenSSH Ed25519, ECDSA ou RSA d’au moins 2 048 bits, avec sa phrase si nécessaire. L’import ne change pas le fichier d’origine. |
+| **Usage unique** | Colle une clé privée pour une seule lecture. Pivert ne l’enregistre pas et ne crée aucun profil. Attention à l’historique du presse-papiers lors d’un collage. |
+
+Le coffre se verrouille après 10 minutes sans utilisation de ses clés ou à ta demande avec **Verrouiller**. Le déverrouillage est lié à l’onglet. La phrase du coffre et les phrases d’import ne sont pas sauvegardées. Une clé importée est protégée ensuite par la seule phrase du coffre. Une phrase perdue est irrécupérable. Prévois un accès de secours indépendant et retire les anciennes clés publiques côté Proxmox lors d’une révocation.
+
+Le fichier `~/.pivert/ssh.sqlite` (ou `PIVERT_DATA_DIR/ssh.sqlite`) est séparé des projets. Le serveur local chiffre les clés et leurs noms avec [AES-256-GCM](https://nodejs.org/api/crypto.html) avant écriture. La clé de chiffrement est dérivée par [scrypt](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt) avec un sel aléatoire de 16 octets, N = 131 072, r = 8, p = 1. Chaque modification utilise un nouveau nonce de 12 octets. Les profils mémorisés restent lisibles localement et contiennent l’hôte, le port, le compte, le VMID éventuel, la méthode et les empreintes publiques. Pour sauvegarder le coffre, arrête Pivert puis protège une copie du fichier. La sauvegarde des projets l’exclut.
+
+### Portée de la lecture
 
 La commande distante du connecteur web est fixe. Le bouton **Explorer ces instances** permet de copier en mémoire dans la carte les noms, types, VMID et métriques des stockages disponibles. Ce mode limité ne collecte ni configuration réseau, ni affectation des disques, ni pare-feu.
 
@@ -149,7 +177,7 @@ Proxmox fournit cette liste de ressources y compris pour un hôte indépendant. 
 
 ### Préparer l’accès
 
-- Utilise un compte de service et une clé OpenSSH dédiés. Conserve la clé privée et les empreintes **hors du dépôt**. Contrôle l’empreinte publique de l’hôte par un canal de confiance avant de l’ajouter au fichier `known_hosts` dédié. Pour un port particulier, utilise l’entrée `[hôte]:port` correspondante.
+- Utilise un compte de service et une clé OpenSSH dédiés. Dans **Autoriser une clé dédiée sur Proxmox**, Pivert propose une ligne restreinte pour le fichier `authorized_keys` du compte saisi. Vérifie la commande et les permissions avant de l’ajouter. Une clé déjà autorisée sans restriction conserve ses autres droits.
 - [pvesh](https://github.com/proxmox/pve-docs/blob/master/pvesh.adoc) nécessite des droits root. Restreins la clé côté serveur à la seule commande d’inventaire, sans terminal ni redirection. Si tu délègues avec sudo, l’autorisation doit être limitée au chemin exact et aux arguments ci-dessus. Évite de déléguer tout `pvesh` ou un shell.
 - Exemple d’options [OpenSSH pour une clé dédiée](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT) avec cette délégation déjà en place, à adapter aux chemins du serveur. Aucun fichier de l’hôte n’est modifié par Pivert.
 
@@ -157,7 +185,12 @@ Proxmox fournit cette liste de ressources y compris pour un hôte indépendant. 
 restrict,command="/usr/bin/sudo -n /usr/bin/pvesh get /cluster/resources --output-format json" ssh-ed25519 CLE_PUBLIQUE_DEDIEE
 ```
 
+### Compatibilité avec la configuration par fichier
+
+Le connecteur historique reste indépendant. Ouvre **Lire via le fichier** si tu as déjà configuré `host.local.json`.
+
 - Copie [host.example.json](host.example.json) vers `host.local.json` à la racine et remplace les exemples. `host` est un nom DNS ou une IPv4. `port` et `opnsenseVmid` sont numériques. `identityFile` et `knownHostsFile` sont des chemins absolus sur le poste qui exécute Node.js. Le fichier est exclu de Git.
+- Conserve les clés et les empreintes hors du dépôt. Vérifie l’empreinte de l’hôte par un canal de confiance avant de l’ajouter à `known_hosts`. Pour un port particulier, utilise l’entrée `[hôte]:port`.
 - Le serveur utilise le client OpenSSH local, avec contrôle strict des empreintes et authentification par clé uniquement. Il ignore les alias du fichier SSH et refuse les invites interactives. Pour une clé protégée par phrase secrète, charge-la préalablement dans l’agent local accessible au processus. L’agent n’est pas transféré.
 - Le navigateur ne fournit ni hôte, ni chemin, ni commande. Le connecteur SSH se limite à la lecture. Les requêtes d’inventaire sont limitées à une à la fois, à 15 secondes et à 2 Mio de sortie.
 
@@ -174,7 +207,7 @@ pnpm test:browser
 python3 -B tests/collector_test.py
 ```
 
-`pnpm dev` lance uniquement l’interface Vite. Les tests Node couvrent les plans, les collisions, les modifications de règles, la ligne de commande SSH, les contrôles HTTP, les jetons signés de test, le renouvellement, les refus et les flux interrompus. Le test Playwright utilise Chrome installé, un profil éphémère, une boucle locale, un fournisseur OpenAI simulé et un connecteur SSH désactivé. Il n’utilise aucun compte réel. Choisis un autre navigateur compatible avec la variable `PVE_MANAGER_BROWSER`, par exemple `msedge`. Les captures sont dans `.reports/`.
+`pnpm dev` lance uniquement l’interface Vite. Les tests Node et Playwright couvrent notamment les profils, les refus d’accès, les signatures SSH, le verrouillage et l’intégrité du coffre. Les tests SSH utilisent des clés jetables, un agent isolé et un serveur SSH en boucle locale. Les tests navigateur utilisent Chrome installé avec un profil éphémère et un fournisseur OpenAI simulé. Choisis un autre navigateur compatible avec la variable `PVE_MANAGER_BROWSER`, par exemple `msedge`. Les captures sont dans `.reports/`.
 
 - [src/model.ts](src/model.ts) contient l’inventaire fictif, les validations et le calcul des changements.
 - [src/catalog.ts](src/catalog.ts) décrit les modèles proposés.
@@ -183,7 +216,8 @@ python3 -B tests/collector_test.py
 - [src/assistant.tsx](src/assistant.tsx) affiche le panneau et l’aperçu avant envoi.
 - [server/assistant.mjs](server/assistant.mjs) gère les sessions locales et le contrôle des requêtes.
 - [server/openai.mjs](server/openai.mjs) gère OAuth, la vérification d’identité, les modèles et les réponses en flux.
-- [server/inventory.mjs](server/inventory.mjs) lance la seule commande d’inventaire autorisée depuis l’interface web.
+- [server/inventory.mjs](server/inventory.mjs) normalise le relevé et prend en charge le connecteur par fichier.
+- [server/ssh.mjs](server/ssh.mjs) utilise l’agent, le [coffre local](server/ssh-vault.mjs) ou une clé à usage unique.
 - [server/app.mjs](server/app.mjs) expose le serveur local et son API.
 - [scripts/standalone.mjs](scripts/standalone.mjs) produit la démo autonome après compilation.
 

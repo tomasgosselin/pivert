@@ -6,6 +6,7 @@ import { readNotifications } from './monitor.mjs'
 import { readProfiles } from './pve.mjs'
 import { makeServer } from './app.mjs'
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 
 const verify = process.argv.includes('--check')
@@ -13,7 +14,11 @@ const launch = process.argv.includes('--open')
 const port = verify ? 0 : Number(process.env.PVE_MANAGER_PORT || 4310)
 const access = verify ? {} : serverConfig()
 const localAI = !verify && process.env.PIVERT_LOCAL_AI === 'yes'
+// A loopback listener may be reachable by other OS accounts. Give the
+// launching user the SSH capability in a URL fragment, never a query parameter.
+const sshToken = !verify && !access.users ? randomBytes(32).toString('base64url') : undefined
 const server = makeServer({
+  sshToken,
   localAI,
   models: verify ? [] : readModels(localAI),
   ...access,
@@ -32,7 +37,8 @@ server.once('error', (error) => {
 })
 server.once('listening', async () => {
   const base = 'http://' + host + ':' + server.address().port
-  const url = (access.publicOrigin ?? base) + '/#explore'
+  const url = (access.publicOrigin ?? base) + '/#explore' + (sshToken ? '?ssh=' + sshToken : '')
+  if (sshToken) console.log('Lien privé de lancement · Keep this local link private')
   console.log('Pivert · ' + url)
   if (verify) {
     try {

@@ -2,16 +2,13 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { resourceStores } from '../src/host.ts'
+import { inventoryCommand, resourceStores } from '../src/host.ts'
 
 const run = promisify(execFile)
 const configURL = new URL('../host.local.json', import.meta.url)
-export const command = '/usr/bin/pvesh get /cluster/resources --output-format json'
+export const command = inventoryCommand
 
-export function parseConfig(c) {
-  function safeFile(s) {
-    return typeof s === 'string' && isAbsolute(s) && !/[\x00-\x1f"%$`]/.test(s) && !/^[\\/]{2}/.test(s)
-  }
+export function parseEndpoint(c) {
   if (
     !c ||
     typeof c.host !== 'string' ||
@@ -21,15 +18,22 @@ export function parseConfig(c) {
     !Number.isInteger(c.port) ||
     c.port < 1 ||
     c.port > 65535 ||
-    !safeFile(c.identityFile) ||
-    !safeFile(c.knownHostsFile) ||
-    !Number.isInteger(c.opnsenseVmid) ||
-    c.opnsenseVmid < 100 ||
-    c.opnsenseVmid > 999999999
+    (c.opnsenseVmid !== null &&
+      (!Number.isInteger(c.opnsenseVmid) || c.opnsenseVmid < 100 || c.opnsenseVmid > 999999999))
   )
     throw new Error('Configuration SSH invalide')
-  const { host, user, port, identityFile, knownHostsFile, opnsenseVmid } = c
-  return { host, user, port, identityFile, knownHostsFile, opnsenseVmid }
+  const { host, user, port, opnsenseVmid } = c
+  return { host, user, port, opnsenseVmid }
+}
+export function parseConfig(c) {
+  function safeFile(s) {
+    return typeof s === 'string' && isAbsolute(s) && !/[\x00-\x1f"%$`]/.test(s) && !/^[\\/]{2}/.test(s)
+  }
+  const endpoint = parseEndpoint(c)
+  const { identityFile, knownHostsFile } = c
+  if (!safeFile(identityFile) || !safeFile(knownHostsFile) || endpoint.opnsenseVmid === null)
+    throw new Error('Configuration SSH invalide')
+  return { ...endpoint, identityFile, knownHostsFile }
 }
 export async function localConfig() {
   try {
@@ -40,7 +44,7 @@ export async function localConfig() {
   }
 }
 
-// The browser cannot supply a host, file path, option or command.
+// The legacy file connector accepts configuration only from host.local.json.
 export function sshArgs(config) {
   const c = parseConfig(config)
   const known = c.knownHostsFile.replaceAll('\\', '/')

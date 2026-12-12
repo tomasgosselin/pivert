@@ -186,7 +186,7 @@ export function parseReport(text: string): Report {
     return { ...report, metrics: metrics(nodes[0]), storage: resourceStores(parsed, report.name) }
   }
   throw new Error(
-    tr('Format non reconnu. Utilise le relevé Pivert ou le JSON de pvesh get /cluster/resources.'),
+    tr('Format non reconnu. Utilise le relevé PiVErt ou le JSON de pvesh get /cluster/resources.'),
   )
 }
 export const segmentKey = (s: Segment) => s.bridge + ':' + (s.tag ?? 'untagged')

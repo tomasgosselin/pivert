@@ -49,7 +49,7 @@ test('Sessions sécurisées et isolation des clients, y compris anciennes versio
     })
   const a = add('A'),
     b = add('B')
-  const password = 'Pivert password test only'
+  const password = 'PiVErt password test only'
   const otp = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
   const users = accounts({
     groups: { east: { clients: ['A'] } },

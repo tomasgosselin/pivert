@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 
 if (!['linux', 'darwin'].includes(process.platform)) throw new Error('Use portable.ps1 on Windows')
 const root = mkdtempSync(join(tmpdir(), 'pivert-'))
-const stage = join(root, 'Pivert')
+const stage = join(root, 'PiVErt')
 mkdirSync(stage)
 const copy = (from, to = from) => cpSync(from, join(stage, to), { recursive: true, dereference: true })
 for (const file of [
@@ -23,7 +23,7 @@ for (const file of [
   'dist/assets',
   'dist/index.html',
   'dist/pivert.svg',
-  'dist/Pivert.html',
+  'dist/PiVErt.html',
   'LICENSE',
   'README.md',
   'CHANGELOG.md',
@@ -74,7 +74,7 @@ for (const name of ['node', 'Start.command']) chmodSync(join(stage, name), 0o755
 execFileSync(join(stage, 'node'), ['server/index.mjs', '--check'], { cwd: stage, stdio: 'inherit' })
 const archive = resolve(
   'dist',
-  'Pivert-' + (process.platform === 'darwin' ? 'macOS' : 'Linux') + '-' + process.arch + '.tar.gz',
+  'PiVErt-' + (process.platform === 'darwin' ? 'macOS' : 'Linux') + '-' + process.arch + '.tar.gz',
 )
-execFileSync('tar', ['-czf', archive, '-C', root, 'Pivert'])
+execFileSync('tar', ['-czf', archive, '-C', root, 'PiVErt'])
 console.log(createHash('sha256').update(readFileSync(archive)).digest('hex'), archive)

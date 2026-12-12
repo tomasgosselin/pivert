@@ -1,4 +1,4 @@
-# Retrouver les versions de Pivert
+# Retrouver les versions de PiVErt
 
 Chaque jalon renvoie au commit qui contient son code et son numéro dans `package.json`. Le [journal](../CHANGELOG.md) décrit les changements. Les tags annotés restent locaux tant qu’une publication n’a pas été décidée. Les liens fonctionnent avec les commits de [la branche de développement](https://github.com/tomasgosselin/pivert/commits/codex/roadmap) sans nécessiter de tag distant.
 
@@ -16,7 +16,7 @@ Chaque jalon renvoie au commit qui contient son code et son numéro dans `packag
 | v1.9.0 | [2c1200d0dc](https://github.com/tomasgosselin/pivert/commit/2c1200d0dc0aff776272a084b2f5898d6be6fe399b152d8687cd7bce5fb551fb) | Adressage IPv4 et IPv6, IPAM et lecture OPNsense |
 | v2.0.0-rc.1 | [5aa4029a8e](https://github.com/tomasgosselin/pivert/commit/5aa4029a8e008ef893a4e0a2399926c43b671046e2b1e04c1e1c5376262ebd58) | Prévisualisation et confirmation des tâches Proxmox |
 | v2.1.0-rc.1 | [ecdfb6f1e2](https://github.com/tomasgosselin/pivert/commit/ecdfb6f1e2b031d541f278b4eae2cedc962af4cc09a4b30f33495f1d8284d38d) | Analyses facultatives locales ou distantes |
-| v2.2.0-rc.1 | [9c45216f9a](https://github.com/tomasgosselin/pivert/commit/9c45216f9a6ba6c28d2503e576fda932252753558665fe67e257bb2f2aae1cfc) | API, CLI, sauvegarde de Pivert et intégrations |
+| v2.2.0-rc.1 | [9c45216f9a](https://github.com/tomasgosselin/pivert/commit/9c45216f9a6ba6c28d2503e576fda932252753558665fe67e257bb2f2aae1cfc) | API, CLI, sauvegarde de PiVErt et intégrations |
 | v2.3.0-rc.1 | [72549c4546](https://github.com/tomasgosselin/pivert/commit/72549c4546858906c4c6ff3d58599424a7ae63ba8964531a26b89c423d271ccf) | Paquets multiplateformes et automatisation de la publication |
 | v2.3.0-rc.2 | [d837d3c7f6](https://github.com/tomasgosselin/pivert/commit/d837d3c7f6f184cd530e2dab102426385dc388122fd450b44ffe2ea21cbafa88) | Cartes inter-hôtes, démo, audit, compatibilité, LDAPS et OpenID Connect |
 

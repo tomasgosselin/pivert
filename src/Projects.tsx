@@ -407,8 +407,8 @@ export default function Projects({ library, board }: { library: Library; board: 
                   <h3>{l('Ta première carte', 'Your first map')}</h3>
                   <p>
                     {l(
-                      'Enregistre la carte ouverte ou importe un projet Pivert.',
-                      'Save the open map or import a Pivert project.',
+                      'Enregistre la carte ouverte ou importe un projet PiVErt.',
+                      'Save the open map or import a PiVErt project.',
                     )}
                   </p>
                   <button className="secondary" onClick={() => go('explore')}>

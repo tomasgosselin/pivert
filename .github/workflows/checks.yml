@@ -1,4 +1,4 @@
-name: Pivert
+name: PiVErt
 on: [push, pull_request]
 permissions:
   contents: read
@@ -19,8 +19,8 @@ jobs:
       - run: pnpm test:browser
       - uses: actions/upload-artifact@v6
         with:
-          name: Pivert-offline
-          path: dist/Pivert.html
+          name: PiVErt-offline
+          path: dist/PiVErt.html
   container:
     runs-on: ubuntu-latest
     steps:
@@ -40,8 +40,8 @@ jobs:
       - run: ./scripts/portable.ps1
       - uses: actions/upload-artifact@v6
         with:
-          name: Pivert-Windows-x64
-          path: dist/Pivert-Windows-x64.zip
+          name: PiVErt-Windows-x64
+          path: dist/PiVErt-Windows-x64.zip
   unix:
     strategy:
       matrix:
@@ -58,8 +58,8 @@ jobs:
       - run: node scripts/portable.mjs
       - uses: actions/upload-artifact@v6
         with:
-          name: Pivert-${{ matrix.os }}
-          path: dist/Pivert-*.tar.gz
+          name: PiVErt-${{ matrix.os }}
+          path: dist/PiVErt-*.tar.gz
           if-no-files-found: error
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -83,7 +83,7 @@ jobs:
           merge-multiple: true
       - name: Hash portable artifacts
         working-directory: packages
-        run: sha256sum Pivert* > SHA256SUMS
+        run: sha256sum PiVErt* > SHA256SUMS
       - uses: actions/attest@v4
         with:
           subject-path: packages/*

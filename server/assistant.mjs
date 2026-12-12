@@ -132,7 +132,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
         ['state', 'code', 'client_id', 'error'].some((k) => params.getAll(k).length > 1)
       )
         return json(400, {
-          error: 'Retour invalide ou expiré. Reviens dans Pivert pour recommencer.',
+          error: 'Retour invalide ou expiré. Reviens dans PiVErt pour recommencer.',
         })
       s.pending = null
       s.verifying = true
@@ -188,7 +188,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
       return res.end(
         '<!doctype html><html lang="' +
           (en ? 'en' : 'fr') +
-          '"><meta charset="utf-8"><title>Pivert</title><body style="background:#10141b;color:#f6f7fa;font:17px system-ui;padding:10vw"><h1>Pivert</h1><p>' +
+          '"><meta charset="utf-8"><title>PiVErt</title><body style="background:#10141b;color:#f6f7fa;font:17px system-ui;padding:10vw"><h1>PiVErt</h1><p>' +
           (en
             ? success
               ? 'ChatGPT account connected.'
@@ -197,8 +197,8 @@ export function makeAssistant({ provider = openAI(), registration = registration
               ? 'Compte ChatGPT connecté.'
               : 'Connexion non terminée.') +
           (en
-            ? ' You can close this tab and return to Pivert.'
-            : ' Tu peux fermer cet onglet et revenir dans Pivert.') +
+            ? ' You can close this tab and return to PiVErt.'
+            : ' Tu peux fermer cet onglet et revenir dans PiVErt.') +
           '</p><script nonce="' +
           nonce +
           '">window.close()</script></body></html>',

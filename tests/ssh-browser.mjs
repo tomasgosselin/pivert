@@ -54,7 +54,7 @@ try {
   await fill('Confirmer la phrase', password)
   await click('Créer le coffre')
   await click('Générer une clé Ed25519')
-  await fill('Nom de la clé', 'Pivert LAN')
+  await fill('Nom de la clé', 'PiVErt LAN')
   await click('Générer la clé')
   const restricted = page.locator('.ssh-pin details > .ssh-copy code').first()
   const line = await restricted.innerText()

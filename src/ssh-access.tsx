@@ -453,8 +453,8 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
             <>
               <p>
                 {l(
-                  'L’agent OpenSSH de ce poste signe la connexion. Pivert utilise uniquement la clé choisie et ne reçoit jamais sa partie privée.',
-                  'The OpenSSH agent on this computer signs the connection. Pivert uses only the chosen key and never receives its private part.',
+                  'L’agent OpenSSH de ce poste signe la connexion. PiVErt utilise uniquement la clé choisie et ne reçoit jamais sa partie privée.',
+                  'The OpenSSH agent on this computer signs the connection. PiVErt uses only the chosen key and never receives its private part.',
                 )}
               </p>
               <button type="button" className="secondary" onClick={() => void run('agent')}>
@@ -495,8 +495,8 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
                       'The vault is locked. The passphrase stays on this computer.',
                     )
                   : l(
-                      'Crée ton coffre local chiffré, puis génère ou importe une clé. Garde ta phrase secrète en lieu sûr. Pivert ne peut pas la récupérer.',
-                      'Create an encrypted local vault, then generate or import a key. Keep your passphrase safe. Pivert cannot recover it.',
+                      'Crée ton coffre local chiffré, puis génère ou importe une clé. Garde ta phrase secrète en lieu sûr. PiVErt ne peut pas la récupérer.',
+                      'Create an encrypted local vault, then generate or import a key. Keep your passphrase safe. PiVErt cannot recover it.',
                     )}
               </p>
               <label>
@@ -534,8 +534,8 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
             <>
               <p>
                 {l(
-                  'La clé est utilisée pour une seule lecture. Pivert ne sauvegarde ni la clé ni le profil.',
-                  'Use a key for a single read. Pivert saves neither the key nor the profile.',
+                  'La clé est utilisée pour une seule lecture. PiVErt ne sauvegarde ni la clé ni le profil.',
+                  'Use a key for a single read. PiVErt saves neither the key nor the profile.',
                 )}
               </p>
               <PrivateInput form="ssh-connect" />
@@ -601,7 +601,7 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
               >
                 <label>
                   {l('Nom de la clé', 'Key name')}
-                  <input name="name" required maxLength={64} placeholder="Pivert LAN" />
+                  <input name="name" required maxLength={64} placeholder="PiVErt LAN" />
                 </label>
                 {adding === 'import' ? (
                   <PrivateInput />

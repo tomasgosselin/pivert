@@ -16,7 +16,7 @@ jobs:
       - run: npm install --global pnpm@11.25.0
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
-      - run: mkdir public-demo && cp dist/Pivert.html public-demo/index.html
+      - run: mkdir public-demo && cp dist/PiVErt.html public-demo/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public-demo

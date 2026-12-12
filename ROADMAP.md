@@ -1,4 +1,4 @@
-# Feuille de route de Pivert
+# Feuille de route de PiVErt
 
 Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecteur testé avec un service simulé reste à valider sur le matériel cible. Voir [les commits de chaque version](docs/versions.md), [le journal des versions](CHANGELOG.md) et [le guide de contribution](CONTRIBUTING.md).
 
@@ -168,7 +168,7 @@ Les connecteurs sont validés avec des réponses de test. L’IPAM est déclarat
 - [x] Calendrier des sauvegardes
 - [x] Estimation de l'espace de stockage nécessaire
 - [x] Suivi des tests de restauration
-- [x] Sauvegarde de la configuration de Pivert
+- [x] Sauvegarde de la configuration de PiVErt
 
 ## 🧠 Intelligence artificielle avancée
 
@@ -185,7 +185,7 @@ Les connecteurs sont validés avec des réponses de test. L’IPAM est déclarat
 
 ## 🔌 Intégrations et extensibilité
 
-- [x] API REST propre à Pivert
+- [x] API REST propre à PiVErt
 - [x] Système d'extensions communautaires
 - [x] Catalogue d'applications communautaire
 - [x] Intégration Ansible

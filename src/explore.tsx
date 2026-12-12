@@ -164,7 +164,7 @@ export function ImportReport({
         <>
           <p>
             {tr(
-              'Lis le script, puis exécute-le dans ta session d’administration sur l’hôte. Copie uniquement le JSON affiché. Aucune clé à confier à Pivert.',
+              'Lis le script, puis exécute-le dans ta session d’administration sur l’hôte. Copie uniquement le JSON affiché. Aucune clé à confier à PiVErt.',
             )}
           </p>
           <div className="split">
@@ -206,7 +206,7 @@ export function ImportReport({
       >
         <FileJson size={23} />
         <b>{tr('Déposer ou choisir le fichier JSON')}</b>
-        <small>{tr('Relevé Pivert ou liste /cluster/resources · 2 Mio max.')}</small>
+        <small>{tr('Relevé PiVErt ou liste /cluster/resources · 2 Mio max.')}</small>
         <input
           type="file"
           accept=".json,application/json"
@@ -596,7 +596,7 @@ export function Exploration({
                           ? tr('Le nom de la VM ') +
                             candidate[0].id +
                             tr(' suggère ce rôle. Confirme-le pour la placer à part.')
-                          : tr('Pivert ne se connecte à aucun système invité.')}
+                          : tr('PiVErt ne se connecte à aucun système invité.')}
                       </p>
                     </div>
                     <button className="secondary" onClick={chooseRole}>
@@ -912,7 +912,7 @@ export function Exploration({
           </label>
           <p>
             {tr(
-              'Ce choix indique le rôle sur le schéma. Les interfaces de cette VM seront exclues du classement des applications. Pivert ne lit aucune règle OPNsense.',
+              'Ce choix indique le rôle sur le schéma. Les interfaces de cette VM seront exclues du classement des applications. PiVErt ne lit aucune règle OPNsense.',
             )}
           </p>
         </Shell>

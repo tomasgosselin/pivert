@@ -20,7 +20,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { Notice, Shell, useUI } from './ui.tsx'
+import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
 import { ask, failure, useChatGPT } from './chatgpt.ts'
 import { language, l } from './locale.ts'
 import {
@@ -70,7 +70,7 @@ function SignIn({ auth }: { auth: ReturnType<typeof useChatGPT> }) {
         <p>
           {tr('Tu peux examiner la carte et les données filtrées ici. Pour discuter, lance')}{' '}
           <code>Start.cmd</code> {l('sous Windows ou', 'on Windows or')} <code>pnpm start</code>{' '}
-          {tr('sur ton poste et ouvre Pivert dans ton navigateur.')}
+          {tr('sur ton poste et ouvre PiVErt dans ton navigateur.')}
         </p>
       </div>
     )
@@ -132,7 +132,7 @@ function SignIn({ auth }: { auth: ReturnType<typeof useChatGPT> }) {
         <summary>{tr('Confidentialité et connexion')}</summary>
         <p>
           {tr(
-            'OpenAI vérifie ton identité. Pivert affiche ton adresse vérifiée et garde les jetons en mémoire sur ce poste. Seuls l’identifiant d’installation, l’inscription du dernier compte, une empreinte de son identifiant et l’état de l’accueil sont conservés sur disque.',
+            'OpenAI vérifie ton identité. PiVErt affiche ton adresse vérifiée et garde les jetons en mémoire sur ce poste. Seuls l’identifiant d’installation, l’inscription du dernier compte, une empreinte de son identifiant et l’état de l’accueil sont conservés sur disque.',
           )}
         </p>
         <p>
@@ -260,7 +260,7 @@ export function Assistant({ open, close, source, update }: Props) {
     : [
         [
           tr('Comment commencer ?'),
-          tr('Comment réaliser un inventaire de mon hôte Proxmox sans donner de clé SSH à Pivert ?'),
+          tr('Comment réaliser un inventaire de mon hôte Proxmox sans donner de clé SSH à PiVErt ?'),
         ],
       ]
 
@@ -399,7 +399,7 @@ export function Assistant({ open, close, source, update }: Props) {
       ref={ref}
       id="assistant"
       className="assistant"
-      aria-label={tr('Assistant Pivert')}
+      aria-label={tr('Assistant PiVErt')}
       onCancel={(e) => {
         e.preventDefault()
         close()
@@ -415,7 +415,9 @@ export function Assistant({ open, close, source, update }: Props) {
           </div>
           <div>
             <h2>Assistant</h2>
-            <small>Pivert</small>
+            <small>
+              <Wordmark />
+            </small>
           </div>
           <span className="spacer" />
           <button

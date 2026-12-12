@@ -32,5 +32,5 @@ accounts(data)
 const tmp = path + '.' + randomBytes(8).toString('hex') + '.tmp'
 writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
 renameSync(tmp, path)
-console.log('Pivert · ' + name + ' · ' + role + '\nPassword · ' + password)
+console.log('PiVErt · ' + name + ' · ' + role + '\nPassword · ' + password)
 if (otp) console.log('TOTP · SHA1 · 6 digits · 30 s · ' + otp)

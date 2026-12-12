@@ -19,7 +19,7 @@ Ajoute un bloc `operations` au profil voulu dans `connections.json`. Les valeurs
 }
 ```
 
-Le profil d’inventaire doit pouvoir lire les ressources et la configuration courante. Choisis **Mon parc → Outils → Opérations Proxmox → Préparer une opération**. La prévisualisation lit le nœud, l’état de l’invité et son empreinte de configuration. Pour une création, Pivert vérifie le VMID, le type d’image et la capacité estimée. Les vérifications de droits, de compatibilité et de stockage définitives appartiennent à Proxmox.
+Le profil d’inventaire doit pouvoir lire les ressources et la configuration courante. Choisis **Mon parc → Outils → Opérations Proxmox → Préparer une opération**. La prévisualisation lit le nœud, l’état de l’invité et son empreinte de configuration. Pour une création, PiVErt vérifie le VMID, le type d’image et la capacité estimée. Les vérifications de droits, de compatibilité et de stockage définitives appartiennent à Proxmox.
 
 - Les créations utilisent des volumes déjà présents dans les stockages indiqués. Un CT est non privilégié et arrêté. Une VM est préparée avec un lecteur ISO. Les cartes réseau et les accès de l’invité doivent être préparés séparément.
 - Un déploiement du catalogue est un clone complet d’un modèle préinstallé par l’administrateur. Contrôle les identités, les clés et le réseau du clone avant de le démarrer. Les migrations proposées sont à froid.
@@ -28,7 +28,7 @@ Le profil d’inventaire doit pouvoir lire les ressources et la configuration co
 
 ## Modèles, images et compatibilité
 
-Gère la liste autorisée de chaque profil dans `connections.json`. Déclare les ISO et les archives LXC dans `images`, les modèles dans `catalog` et les stockages de destination dans `stores`. Retirer une référence puis redémarrer le service la retire de Pivert sans effacer le volume Proxmox. Dans **Outils → Modèles et images**, lance **Vérifier sur le nœud** pour contrôler les références. Un résultat inconnu indique par exemple des permissions de lecture insuffisantes. Pivert ne charge et ne supprime aucun fichier sur les stockages.
+Gère la liste autorisée de chaque profil dans `connections.json`. Déclare les ISO et les archives LXC dans `images`, les modèles dans `catalog` et les stockages de destination dans `stores`. Retirer une référence puis redémarrer le service la retire de PiVErt sans effacer le volume Proxmox. Dans **Outils → Modèles et images**, lance **Vérifier sur le nœud** pour contrôler les références. Un résultat inconnu indique par exemple des permissions de lecture insuffisantes. PiVErt ne charge et ne supprime aucun fichier sur les stockages.
 
 La création vérifie la disponibilité de l’image, sa taille, le type de contenu du stockage, l’espace libre, les cœurs et la mémoire libre. L’identifiant, la taille et la date de l’image si disponible sont revalidés lors de la confirmation. Il ne s’agit pas d’une authentification cryptographique de son contenu. La migration à froid vérifie les ressources CPU et RAM et la présence des bridges actifs sur le nœud cible. Les stockages partagés, les périphériques physiques et les contraintes de CPU restent à contrôler. Les données manquantes bloquent la préparation lorsqu’elles sont nécessaires à ces contrôles. Voir les [attributs des volumes](https://github.com/proxmox/pve-storage/blob/master/src/PVE/API2/Storage/Content.pm) et [l’état des stockages](https://github.com/proxmox/pve-storage/blob/master/src/PVE/API2/Storage/Status.pm).
 

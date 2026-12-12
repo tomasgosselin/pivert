@@ -1,4 +1,4 @@
-# Intégrations et outils de Pivert
+# Intégrations et outils de PiVErt
 
 ## Ligne de commande
 
@@ -33,7 +33,7 @@ Une adresse d'automatisation exige un nom d'invité unique et une seule réserva
 
 ## Sources facultatives
 
-Copie uniquement les entrées utiles de [l’exemple](../integrations.example.json) dans `integrations.json` sous le dossier de données. Vérifie les URL et place les secrets dans les variables indiquées. Pour chaque service, sélectionne **Mon parc → Connexions et alertes → Intégrations** puis son nom. Pivert effectue un GET vers l’URL complète configurée sans suivre de redirection et limite l’aperçu à 200 lignes de la première réponse. Aucun appel n’est déclenché par l’import d’un projet.
+Copie uniquement les entrées utiles de [l’exemple](../integrations.example.json) dans `integrations.json` sous le dossier de données. Vérifie les URL et place les secrets dans les variables indiquées. Pour chaque service, sélectionne **Mon parc → Connexions et alertes → Intégrations** puis son nom. PiVErt effectue un GET vers l’URL complète configurée sans suivre de redirection et limite l’aperçu à 200 lignes de la première réponse. Aucun appel n’est déclenché par l’import d’un projet.
 
 | Type | Champs affichés |
 | --- | --- |

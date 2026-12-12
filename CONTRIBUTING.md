@@ -1,4 +1,4 @@
-# Contribuer à Pivert
+# Contribuer à PiVErt
 
 Commence par [la feuille de route](ROADMAP.md). Décris le problème avec des données fictives, crée une branche par sujet et garde les commits utilisables séparément. Documente les changements de format et accompagne-les de tests de compatibilité. Les contributions sont distribuées sous la licence AGPL-3.0-only du projet.
 

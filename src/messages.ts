@@ -30,7 +30,7 @@ const english: Record<string, string> = {
   'Ouvrir l’inventaire SSH en lecture seule': 'Open read-only SSH inventory',
   'Explorer un relevé ou dessiner une carte': 'Explore a report or draw a map',
   'Exporter la simulation en JSON': 'Export simulation as JSON',
-  'Prendre en main Pivert': 'Getting started with Pivert',
+  'Prendre en main PiVErt': 'Getting started with PiVErt',
   'Un hôte · Une VM OPNsense': 'One host · One OPNsense VM',
   'La démo et l’exploration sont séparées. Les changements sur les cartes restent locaux.':
     'The demo and Discovery use separate data. Map changes stay local.',
@@ -288,8 +288,8 @@ const english: Record<string, string> = {
   'Depuis le dossier du projet, remplace': 'From the project folder, replace',
   'par ton alias SSH ou ton compte d’administration. La commande utilise ta clé locale, affiche les lectures et écrit un fichier JSON sur ton poste.':
     'with your SSH alias or admin account. The command uses your local key, displays each read and writes a JSON file on your computer.',
-  'Lis le script, puis exécute-le dans ta session d’administration sur l’hôte. Copie uniquement le JSON affiché. Aucune clé à confier à Pivert.':
-    'Inspect the script, then run it in your admin session on the host. Copy only the JSON output. Pivert does not need your key.',
+  'Lis le script, puis exécute-le dans ta session d’administration sur l’hôte. Copie uniquement le JSON affiché. Aucune clé à confier à PiVErt.':
+    'Inspect the script, then run it in your admin session on the host. Copy only the JSON output. PiVErt does not need your key.',
   'Copie automatique indisponible. Sélectionne le script ci-dessous.':
     'Automatic copy unavailable. Select the script below.',
   'Script copié': 'Script copied',
@@ -300,8 +300,8 @@ const english: Record<string, string> = {
   'avec les droits root. Il lit aussi les règles via iptables-save, ip6tables-save et nft -j list ruleset. Seuls les comptes de règles et les politiques par défaut sont exportés avec les options Proxmox, les noms, les cartes, les disques et les stockages. Utilise une session d’administration de confiance.':
     'as root. It also reads rules via iptables-save, ip6tables-save and nft -j list ruleset. Only rule counts and default policies are exported alongside Proxmox settings, names, interfaces, disks and storage. Use a trusted admin session.',
   'Déposer ou choisir le fichier JSON': 'Drop or select the JSON file',
-  'Relevé Pivert ou liste /cluster/resources · 2 Mio max.':
-    'Pivert report or /cluster/resources list · 2 MiB max.',
+  'Relevé PiVErt ou liste /cluster/resources · 2 Mio max.':
+    'PiVErt report or /cluster/resources list · 2 MiB max.',
   'Fichier du relevé': 'Report file',
   'Ou coller le JSON': 'Or paste JSON',
   'Colle ici la sortie de la commande…': 'Paste the command output here…',
@@ -349,7 +349,7 @@ const english: Record<string, string> = {
   'Le nom de la VM ': 'The name of VM ',
   ' suggère ce rôle. Confirme-le pour la placer à part.':
     ' suggests this role. Confirm to keep it separate.',
-  'Pivert ne se connecte à aucun système invité.': 'Pivert does not connect to guest systems.',
+  'PiVErt ne se connecte à aucun système invité.': 'PiVErt does not connect to guest systems.',
   'Identifier la VM': 'Identify VM',
   'Par quel réseau veux-tu commencer ?': 'Which network would you like to start with?',
   'Ajoute une zone pour chaque couple bridge et VLAN, puis importe ton relevé.':
@@ -403,8 +403,8 @@ const english: Record<string, string> = {
   'Machine virtuelle': 'Virtual machine',
   'Choisir…': 'Choose…',
   'Aucune VM OPNsense identifiée': 'No OPNsense VM identified',
-  'Ce choix indique le rôle sur le schéma. Les interfaces de cette VM seront exclues du classement des applications. Pivert ne lit aucune règle OPNsense.':
-    'This sets the role on the map and excludes this VM’s interfaces from application assignments. Pivert does not read OPNsense rules.',
+  'Ce choix indique le rôle sur le schéma. Les interfaces de cette VM seront exclues du classement des applications. PiVErt ne lit aucune règle OPNsense.':
+    'This sets the role on the map and excludes this VM’s interfaces from application assignments. PiVErt does not read OPNsense rules.',
   'Raccordement inconnu': 'Unknown connection',
   'Raccordement relevé': 'Observed connection',
   'Choisis la zone souhaitée. Le relevé reste intact.':
@@ -422,8 +422,8 @@ const english: Record<string, string> = {
     'Invalid JSON. Paste only the command output.',
   'Un relevé d’un seul nœud Proxmox est attendu.': 'Expected a report from one Proxmox node.',
   'Le relevé contient plusieurs hôtes.': 'The report contains multiple hosts.',
-  'Format non reconnu. Utilise le relevé Pivert ou le JSON de pvesh get /cluster/resources.':
-    'Unknown format. Use a Pivert report or the JSON from pvesh get /cluster/resources.',
+  'Format non reconnu. Utilise le relevé PiVErt ou le JSON de pvesh get /cluster/resources.':
+    'Unknown format. Use a PiVErt report or the JSON from pvesh get /cluster/resources.',
   'sans tag': 'untagged',
   'Configuration non lue': 'Configuration not read',
   'Aucune carte déclarée': 'No interface declared',
@@ -443,8 +443,7 @@ const english: Record<string, string> = {
   'Version hors ligne': 'Offline version',
   'Tu peux examiner la carte et les données filtrées ici. Pour discuter, lance':
     'You can inspect the map and filtered data here. To chat, run',
-  'sur ton poste et ouvre Pivert dans ton navigateur.':
-    'locally and open Pivert in your browser.',
+  'sur ton poste et ouvre PiVErt dans ton navigateur.': 'locally and open PiVErt in your browser.',
   'Connexion en cours': 'Signing in',
   'Termine la connexion dans l’onglet ChatGPT, puis reviens ici.':
     'Finish signing in on the ChatGPT tab, then return here.',
@@ -458,8 +457,8 @@ const english: Record<string, string> = {
   'Continuer avec ChatGPT': 'Continue with ChatGPT',
   'Utiliser un autre compte': 'Use another account',
   'Confidentialité et connexion': 'Privacy and sign-in',
-  'OpenAI vérifie ton identité. Pivert affiche ton adresse vérifiée et garde les jetons en mémoire sur ce poste. Seuls l’identifiant d’installation, l’inscription du dernier compte, une empreinte de son identifiant et l’état de l’accueil sont conservés sur disque.':
-    'OpenAI verifies your identity. Pivert displays your verified email address and keeps tokens in memory on this computer. Only the installation ID, last client registration, account identifier hash and welcome status are saved to disk.',
+  'OpenAI vérifie ton identité. PiVErt affiche ton adresse vérifiée et garde les jetons en mémoire sur ce poste. Seuls l’identifiant d’installation, l’inscription du dernier compte, une empreinte de son identifiant et l’état de l’accueil sont conservés sur disque.':
+    'OpenAI verifies your identity. PiVErt displays your verified email address and keeps tokens in memory on this computer. Only the installation ID, last client registration, account identifier hash and welcome status are saved to disk.',
   'Chaque envoi à OpenAI consomme ton forfait ou tes crédits autorisés. Tu peux te déconnecter ici et gérer l’accès dans ChatGPT.':
     'Requests use your ChatGPT plan or approved credits. You can sign out here and manage access in ChatGPT.',
   'Proposition de schéma': 'Map proposal',
@@ -478,13 +477,13 @@ const english: Record<string, string> = {
   'Quels accès simulés méritent une vérification avant un déploiement ?':
     'Which simulated permissions should I review before deploying?',
   'Comment commencer ?': 'How do I get started?',
-  'Comment réaliser un inventaire de mon hôte Proxmox sans donner de clé SSH à Pivert ?':
-    'How can I collect a Proxmox inventory without giving Pivert an SSH key?',
+  'Comment réaliser un inventaire de mon hôte Proxmox sans donner de clé SSH à PiVErt ?':
+    'How can I collect a Proxmox inventory without giving PiVErt an SSH key?',
   '\n\nProposition non applicable à cette carte. Aucune modification.':
     '\n\nThis proposal cannot be applied to this map. Nothing changed.',
   'Réponse arrêtée. Ta question reste modifiable.':
     'Response stopped. You can still edit your question.',
-  'Assistant Pivert': 'Pivert assistant',
+  'Assistant PiVErt': 'PiVErt assistant',
   'Nouvelle discussion': 'New chat',
   'Fermer l’assistant': 'Close assistant',
   'Compte ChatGPT connecté': 'ChatGPT account connected',
@@ -542,12 +541,12 @@ const english: Record<string, string> = {
   'Réponse vide.': 'Empty response.',
   'Réponse interrompue.': 'Response interrupted.',
   'Adresse de connexion invalide.': 'Invalid sign-in URL.',
-  'Déconnexion locale terminée. Révocation non confirmée. Déconnecte aussi Pivert dans les paramètres ChatGPT.':
-    'Signed out locally. Revocation could not be confirmed. Disconnect Pivert in ChatGPT settings too.',
+  'Déconnexion locale terminée. Révocation non confirmée. Déconnecte aussi PiVErt dans les paramètres ChatGPT.':
+    'Signed out locally. Revocation could not be confirmed. Disconnect PiVErt in ChatGPT settings too.',
   'Session ChatGPT expirée ou invalide. Reconnecte ton compte.':
     'ChatGPT session expired or invalid. Sign in again.',
-  'Limite d’utilisation atteinte. Vérifie le plafond de Pivert dans ChatGPT.':
-    'Usage limit reached. Check the Pivert limit in ChatGPT.',
+  'Limite d’utilisation atteinte. Vérifie le plafond de PiVErt dans ChatGPT.':
+    'Usage limit reached. Check the PiVErt limit in ChatGPT.',
   'Accès refusé pour ce compte ou cet espace de travail. Vérifie les autorisations dans ChatGPT.':
     'Access denied for this account or workspace. Check permissions in ChatGPT.',
   'Cette requête a été refusée. Vérifie le modèle choisi et réduis le contexte.':
@@ -571,8 +570,8 @@ const english: Record<string, string> = {
   'Requête invalide.': 'Invalid request.',
   'Vérifie la question, le modèle et la carte à partager.':
     'Check the question, selected model and shared map.',
-  'Retour invalide ou expiré. Reviens dans Pivert pour recommencer.':
-    'Invalid or expired callback. Return to Pivert and try again.',
+  'Retour invalide ou expiré. Reviens dans PiVErt pour recommencer.':
+    'Invalid or expired callback. Return to PiVErt and try again.',
   'Autorisation refusée ou annulée.': 'Authorization denied or canceled.',
   'Connexion annulée.': 'Connection canceled.',
   'Compte ChatGPT connecté.': 'ChatGPT account connected.',

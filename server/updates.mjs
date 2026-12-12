@@ -17,5 +17,5 @@ export async function checkUpdates() {
   if (!res.ok) return
   const latest = (await res.json()).tag_name
   if (isNewer(latest, version))
-    console.log('Pivert · ' + latest + ' · https://github.com/tomasgosselin/pivert/releases/latest')
+    console.log('PiVErt · ' + latest + ' · https://github.com/tomasgosselin/pivert/releases/latest')
 }

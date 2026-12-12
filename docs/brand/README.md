@@ -1,8 +1,14 @@
-# Identité visuelle de Pivert
+# Identité visuelle de PiVErt
 
-![Pivert — Your infrastructure, mapped.](banner.png)
+![PiVErt — Your Proxmox VE network, mapped.](banner.png)
 
-Le pic vert porte trois nœuds reliés sur son aile. La bannière reprend leur disposition sur la grille de la cartographie.
+Dans **PiVErt**, les trois majuscules forment **PVE**, les initiales de Proxmox Virtual Environment. Le nom se prononce « pivert ». Le pic vert porte trois nœuds reliés sur son aile. La bannière reprend leur disposition sur la grille de la cartographie.
+
+## Présentation du dépôt
+
+PiVErt maps Proxmox VE networks across hosts. Find VMs and LXC containers by VLAN, track configuration changes, and export diagrams and reports. Self-hosted, with an offline demo.
+
+La description anglaise figure aussi dans le champ `description` de [package.json](../../package.json). Le nom technique `pivert` reste celui du dépôt, de la commande et du service.
 
 | Fichier | Format | Usage |
 | --- | --- | --- |
@@ -22,7 +28,7 @@ Le pic vert porte trois nœuds reliés sur son aile. La bannière reprend leur d
 | Corail | `#FF5C4E` | Crête |
 | Ambre | `#FFBF53` | Bec |
 
-Le nom s’écrit **Pivert**. Il utilise Inter variable, en graisse 760 avec un espacement de −0,035 em. La signature anglaise *Your infrastructure, mapped.* utilise Inter en graisse 460. Pour les petits formats, utilise le symbole seul.
+Le nom s’écrit **PiVErt**, en Inter variable de graisse 760 avec un espacement de −0,035 em. Les lettres **P**, **V** et **E** apparaissent en émeraude sur fond sombre et en vert forêt sur fond clair. La signature anglaise *Your Proxmox VE network, mapped.* utilise Inter en graisse 460. Pour les petits formats, utilise le symbole seul.
 
 ## Régénérer les visuels
 

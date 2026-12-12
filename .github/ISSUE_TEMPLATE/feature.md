@@ -14,4 +14,4 @@ Avec une infrastructure fictive, décrire les étapes et la manière de vérifie
 
 ## Compatibilité
 
-Préciser le mode de Pivert et les versions concernées.
+Préciser le mode de PiVErt et les versions concernées.

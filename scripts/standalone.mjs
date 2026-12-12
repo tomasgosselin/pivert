@@ -45,7 +45,7 @@ const notices = await Promise.all(
   ].map(async (name) => name + '\n' + (await readFile(resolve('node_modules', name), 'utf8'))),
 )
 notices.unshift(
-  'Pivert · AGPL-3.0-only · https://github.com/tomasgosselin/pivert\n' +
+  'PiVErt · AGPL-3.0-only · https://github.com/tomasgosselin/pivert\n' +
     (await readFile(resolve('LICENSE'), 'utf8')),
 )
 const standalone = html
@@ -64,5 +64,5 @@ const standalone = html
       notices.join('\n\n').replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
       '</template></body>',
   )
-await writeFile(resolve('dist/Pivert.html'), standalone)
-console.log('Démo hors ligne · dist/Pivert.html')
+await writeFile(resolve('dist/PiVErt.html'), standalone)
+console.log('Démo hors ligne · dist/PiVErt.html')

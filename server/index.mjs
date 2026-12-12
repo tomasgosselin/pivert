@@ -39,11 +39,11 @@ server.once('listening', async () => {
   const base = 'http://' + host + ':' + server.address().port
   const url = (access.publicOrigin ?? base) + '/#explore' + (sshToken ? '?ssh=' + sshToken : '')
   if (sshToken) console.log('Lien privé de lancement · Keep this local link private')
-  console.log('Pivert · ' + url)
+  console.log('PiVErt · ' + url)
   if (verify) {
     try {
       const page = await (await fetch(base)).text()
-      if (!page.includes('Pivert')) throw new Error('Missing production build')
+      if (!page.includes('PiVErt')) throw new Error('Missing production build')
       const assets = [...page.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1])
       if (!assets.some((a) => a.endsWith('.js'))) throw new Error('No bundled application')
       for (const path of [...assets, '/api/status', '/api/assistant/session']) {
@@ -75,7 +75,7 @@ server.once('listening', async () => {
   }
 })
 if (!verify && process.env.PIVERT_CHECK_UPDATES === 'yes') {
-  const check = () => checkUpdates().catch(() => console.warn('Pivert · GitHub unavailable'))
+  const check = () => checkUpdates().catch(() => console.warn('PiVErt · GitHub unavailable'))
   void check()
   setInterval(check, 86400000).unref()
 }

@@ -1,4 +1,4 @@
-"""Relevé Pivert pour un seul nœud. Lecture locale, sans écriture ni accès aux invités."""
+"""Relevé PiVErt pour un seul nœud. Lecture locale, sans écriture ni accès aux invités."""
 import json
 import re
 import subprocess

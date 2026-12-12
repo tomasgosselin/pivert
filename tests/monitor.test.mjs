@@ -120,6 +120,7 @@ test('Franchissements, dédoublonnage, reprise, maintenance et récapitulatifs s
   assert.throws(() => settings({ thresholds: { cpu: -1 } }))
   assert.deepEqual(payload({ type: 'discord' }, '@everyone').allowed_mentions.parse, [])
   assert.equal(payload({ type: 'teams' }, 'text').attachments[0].content.type, 'AdaptiveCard')
+  assert.equal(payload({ type: 'webhook' }, 'text').source, 'Pivert')
 })
 import { forecast, chart } from '../src/timeline.ts'
 test('Projection après 24 h et débits sans valeur négative après remise à zéro', () => {

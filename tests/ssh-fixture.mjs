@@ -10,7 +10,7 @@ import { fingerprint, localAgent } from '../server/ssh-keys.mjs'
 import { openProjects } from '../server/projects.mjs'
 
 // A real SSH handshake and a private, disposable agent socket. Never use
-// SSH_AUTH_SOCK, the Windows service or an existing Pivert data directory.
+// SSH_AUTH_SOCK, the Windows service or an existing PiVErt data directory.
 export async function fixture({ idleMs, app = makeServer } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'pivert-ssh-'))
   const socket =

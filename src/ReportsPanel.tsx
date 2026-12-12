@@ -38,7 +38,7 @@ async function png(p: Project) {
 export default function Reports({ projects, close }: { projects: Project[]; close: () => void }) {
   const [id, pick] = useState(projects[0].id)
   const [title, rename] = useState(
-    l('Dossier technique', 'Technical report') + ' · ' + (projects[0].meta?.client || 'Pivert'),
+    l('Dossier technique', 'Technical report') + ' · ' + (projects[0].meta?.client || 'PiVErt'),
   )
   const [logo, brand] = useState('')
   const [error, warn] = useState(false)

@@ -14,7 +14,7 @@ async function run() {
     await mkdir('.reports', { recursive: true })
     for (const base of [
       'http://127.0.0.1:' + server.address().port + '/',
-      pathToFileURL(resolve('dist/Pivert.html')).href,
+      pathToFileURL(resolve('dist/PiVErt.html')).href,
     ]) {
       const page = await browser.newPage({ viewport: { width: 1366, height: 900 } })
       page.setDefaultTimeout(5000)

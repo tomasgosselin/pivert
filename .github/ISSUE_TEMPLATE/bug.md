@@ -6,7 +6,7 @@ labels: bug
 
 ## Environnement
 
-Version de Pivert, système, navigateur, mode de lancement et langue.
+Version de PiVErt, système, navigateur, mode de lancement et langue.
 
 ## Étapes pour reproduire
 

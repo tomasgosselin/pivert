@@ -1,6 +1,6 @@
 # Conserver et retrouver une cartographie
 
-Dans **Exploration**, importe un relevé ou dessine une carte. Clique sur **Enregistrer**. Nomme le projet, indique le nombre de versions à conserver (30 par défaut, de 1 à 1 000), puis choisis si Pivert doit aussi enregistrer tes modifications après une seconde d’inactivité. Un nouveau relevé détache la carte du projet ouvert pour éviter de remplacer le mauvais hôte.
+Dans **Exploration**, importe un relevé ou dessine une carte. Clique sur **Enregistrer**. Nomme le projet, indique le nombre de versions à conserver (30 par défaut, de 1 à 1 000), puis choisis si PiVErt doit aussi enregistrer tes modifications après une seconde d’inactivité. Un nouveau relevé détache la carte du projet ouvert pour éviter de remplacer le mauvais hôte.
 
 **Mon parc** donne accès aux projets même après la fermeture du navigateur. Les cartes non enregistrées restent temporaires. La simulation de déploiement garde son propre historique.
 
@@ -11,7 +11,7 @@ Dans **Exploration**, importe un relevé ou dessine une carte. Clique sur **Enre
 
 La copie reprend les adresses, les réglages d’audit, le relevé d’infrastructure et les tests de restauration de la révision choisie. Elle démarre à la première révision avec un nouvel UUID et la sauvegarde automatique désactivée. Vérifie le champ client avant de l’enregistrer.
 
-Une collecte qui ne peut pas lire les interfaces d'un invité conserve ses affectations manuelles dans le champ facultatif `board.pendingMoves`. La carte indique toujours que les interfaces sont inconnues. L'affectation est reprise si le VMID, le type, le nom et l'interface correspondent lors du prochain relevé complet. Une interface effectivement supprimée perd son affectation. Les versions antérieures de Pivert ignorent ce champ et ne le conservent pas lors d'un nouvel enregistrement.
+Une collecte qui ne peut pas lire les interfaces d'un invité conserve ses affectations manuelles dans le champ facultatif `board.pendingMoves`. La carte indique toujours que les interfaces sont inconnues. L'affectation est reprise si le VMID, le type, le nom et l'interface correspondent lors du prochain relevé complet. Une interface effectivement supprimée perd son affectation. Les versions antérieures de PiVErt ignorent ce champ et ne le conservent pas lors d'un nouvel enregistrement.
 
 ## Regrouper plusieurs hôtes
 
@@ -25,7 +25,7 @@ Sur le serveur, copie [connections.example.json](../connections.example.json) ve
 
 Le champ `tokenEnv` désigne la variable d’environnement du processus Node contenant la valeur complète `utilisateur@realm!nom-du-jeton=secret`. Utilise un jeton de lecture dédié sur le périmètre à inventorier. Ne place aucune valeur secrète dans le fichier, le dépôt ou le navigateur. Fournis un chemin absolu dans `caFile` pour ton autorité privée au format PEM si nécessaire. Le certificat doit correspondre au nom DNS configuré.
 
-Redémarre Pivert et clique sur **Mon parc → Connexions et alertes → Connexions Proxmox → Actualiser le relevé**. Le serveur lit les [ressources du cluster](https://github.com/proxmox/pve-manager/blob/master/PVE/API2/Cluster.pm), les options de filtrage et les configurations courantes des invités. Il enregistre une version par lecture réussie en préservant les affectations manuelles pour les mêmes interfaces des mêmes invités. Une configuration inaccessible reste inconnue.
+Redémarre PiVErt et clique sur **Mon parc → Connexions et alertes → Connexions Proxmox → Actualiser le relevé**. Le serveur lit les [ressources du cluster](https://github.com/proxmox/pve-manager/blob/master/PVE/API2/Cluster.pm), les options de filtrage et les configurations courantes des invités. Il enregistre une version par lecture réussie en préservant les affectations manuelles pour les mêmes interfaces des mêmes invités. Une configuration inaccessible reste inconnue.
 
 `everyMinutes` vaut 0 pour la lecture manuelle. De 1 à 10 080, le serveur effectue une lecture au démarrage puis à intervalle régulier tant qu’il tourne. Les lectures simultanées d’un profil sont exclues. Une panne conserve le dernier relevé. Une modification de droits peut changer les ressources visibles. Vérifie les droits avant de conclure à une suppression. Le réglage `keep` initialise la rétention. Désactive la planification avant de supprimer définitivement un projet synchronisé.
 
@@ -48,7 +48,7 @@ Les estimations de saturation reposent sur une régression linéaire de 3 à 120
 Copie [notifications.example.json](../notifications.example.json) dans le dossier de données sous le nom `notifications.json`, puis redémarre le serveur. Les seuils en pourcentage s’appliquent aux collectes REST. Chaque volume est évalué séparément. Le journal garde les 500 événements les plus récents. Les incidents identiques sont dédoublonnés pendant l’exécution du processus. Un échec de lecture ne prouve pas une panne de l’hôte. Vérifie aussi les droits et le certificat.
 
 - Les périodes de maintenance prennent la forme `{"from":"2027-01-02T09:00:00Z","until":"2027-01-02T11:00:00Z"}`, avec un champ `id` facultatif pour limiter le silence à un profil. Les événements restent visibles dans le journal.
-- Dans `reports`, indique `["daily","weekly"]` pour activer les synthèses à la première vérification puis toutes les 24 h et tous les 7 jours. Pivert doit rester en marche.
+- Dans `reports`, indique `["daily","weekly"]` pour activer les synthèses à la première vérification puis toutes les 24 h et tous les 7 jours. PiVErt doit rester en marche.
 - `channels` est une liste vide par défaut. Chaque canal activé reçoit les événements et les synthèses, y compris les noms de projets et certains identifiants. Ajoute `ids` avec une liste d’UUID pour réserver un canal à des projets précis. Sans cette liste, le canal couvre tout le parc.
 
 Un canal avec `"ids":[]` ne reçoit rien. Utilise `ids` au pluriel. Une valeur nulle, une chaîne ou une liste contenant un UUID invalide bloque la configuration. L'absence de `ids` conserve la diffusion à tout le parc.
@@ -127,7 +127,7 @@ Copie [models.example.json](../models.example.json) vers `models.json` dans le d
 
 Après redémarrage, ouvre **Mon parc → Analyse IA**. Sélectionne jusqu’à 12 projets, choisis l’objectif et vérifie le JSON avant envoi. Les noms, adresses et identifiants sont exclus. Les métriques, relations, types et VLAN peuvent révéler la structure de ton infrastructure. Le modèle reçoit la dernière révision et les types de changements depuis la précédente. Le résultat est du texte sans outil d’exécution.
 
-Pour limiter l’IA à la machine locale, définis `PIVERT_LOCAL_AI=yes`. Pivert refuse les services externes, les modèles marqués cloud et la connexion ChatGPT. Utilise un modèle réellement installé localement et désactive la connectivité externe du service d’inférence pour une exécution isolée. Cette option ne désactive pas les autres intégrations du serveur.
+Pour limiter l’IA à la machine locale, définis `PIVERT_LOCAL_AI=yes`. PiVErt refuse les services externes, les modèles marqués cloud et la connexion ChatGPT. Utilise un modèle réellement installé localement et désactive la connectivité externe du service d’inférence pour une exécution isolée. Cette option ne désactive pas les autres intégrations du serveur.
 
 ## Automatisation
 
@@ -145,12 +145,12 @@ Le bouton **Audit** d’un projet permet de sélectionner les VLAN autorisés, l
 
 ## Essai sans serveur
 
-Ouvre `dist/Pivert.html` puis **Mon parc** dans une bibliothèque vide. **Charger le parc fictif** crée en une transaction trois hôtes et deux clients avec quatorze jours d’historique dans ce navigateur. Les adresses, compteurs, dates de sauvegarde et changements sont fictifs. Aucun appel réseau n’est nécessaire. Les fonctions de serveur sont accessibles en démarrant Pivert séparément.
+Ouvre `dist/PiVErt.html` puis **Mon parc** dans une bibliothèque vide. **Charger le parc fictif** crée en une transaction trois hôtes et deux clients avec quatorze jours d’historique dans ce navigateur. Les adresses, compteurs, dates de sauvegarde et changements sont fictifs. Aucun appel réseau n’est nécessaire. Les fonctions de serveur sont accessibles en démarrant PiVErt séparément.
 
 **Interconnexions** rapproche uniquement les ports dont le bridge et le VLAN sont connus dans un même périmètre client, site, datacenter et cluster. Sélectionne un segment pour retrouver ses hôtes, VM, conteneurs et interfaces. Clique sur un hôte pour ouvrir sa carte. Une correspondance ne valide pas le câblage ni les trunks. Le filtrage par site ou client agit aussi sur la carte.
 
 ## Emplacement
 
-Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.
+Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête PiVErt et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.
 
 Avec le fichier HTML autonome ou Vite, IndexedDB est propre au navigateur et à l’origine du site. La disponibilité sous `file://` dépend du navigateur. Exporter une copie permet de changer de poste ou de navigateur. Les imports de simples relevés restent disponibles dans Exploration.

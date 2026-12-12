@@ -1,10 +1,10 @@
-# Pivert en équipe
+# PiVErt en équipe
 
-Le mode personnel reste lié à `127.0.0.1`. Le mode serveur attend une origine HTTPS exacte sans barre finale, un reverse proxy qui termine TLS et un fichier de comptes dans le dossier de données. Le serveur lit ces paramètres au démarrage. Sans origine, Pivert refuse un réglage d’écoute réseau.
+Le mode personnel reste lié à `127.0.0.1`. Le mode serveur attend une origine HTTPS exacte sans barre finale, un reverse proxy qui termine TLS et un fichier de comptes dans le dossier de données. Le serveur lit ces paramètres au démarrage. Sans origine, PiVErt refuse un réglage d’écoute réseau.
 
 ## Mise à jour de la bibliothèque
 
-Arrête les instances de Pivert qui utilisent le même dossier de données. Avant la première ouverture avec cette version, conserve une copie protégée du dossier ou utilise la [commande de sauvegarde](integrations.md). Le premier accès à la bibliothèque migre automatiquement son schéma SQLite en version 3. Les révisions sont conservées. Pour revenir à une ancienne version du logiciel, restaure la sauvegarde correspondante dans un dossier séparé.
+Arrête les instances de PiVErt qui utilisent le même dossier de données. Avant la première ouverture avec cette version, conserve une copie protégée du dossier ou utilise la [commande de sauvegarde](integrations.md). Le premier accès à la bibliothèque migre automatiquement son schéma SQLite en version 3. Les révisions sont conservées. Pour revenir à une ancienne version du logiciel, restaure la sauvegarde correspondante dans un dossier séparé.
 
 Mets à jour le serveur et l’interface ensemble puis recharge les onglets ouverts. Les anciens clients ignorent les affectations en attente et utilisent un autre format d’aperçu IA. Vérifie les profils, les canaux de notification et les jetons avant le redémarrage.
 
@@ -65,7 +65,7 @@ Définis `PIVERT_LDAP_URL=ldaps://annuaire.example.net:636` dans le service. L�
 {"name":"marie","role":"reader","clients":["Atelier"],"ldap":"CN=Marie,OU=Staff,DC=example,DC=net"}
 ```
 
-Dans Pivert, Marie saisit `marie` et son mot de passe d’annuaire. Un bind individuel est tenté sur une connexion courte. La fermeture est demandée même en cas d’échec. La désactivation d’un compte dans l’annuaire interdit une nouvelle connexion mais ne révoque pas une session Pivert existante. Redémarre le service pour invalider toutes les sessions. Les groupes et périmètres dans Pivert sont explicitement définis dans `users.json`.
+Dans PiVErt, Marie saisit `marie` et son mot de passe d’annuaire. Un bind individuel est tenté sur une connexion courte. La fermeture est demandée même en cas d’échec. La désactivation d’un compte dans l’annuaire interdit une nouvelle connexion mais ne révoque pas une session PiVErt existante. Redémarre le service pour invalider toutes les sessions. Les groupes et périmètres dans PiVErt sont explicitement définis dans `users.json`.
 
 ## Connexion unique OpenID Connect
 
@@ -75,7 +75,7 @@ Crée un client confidentiel dédié, avec le flux [Authorization Code](https://
 {"name":"noa","role":"editor","clients":["Atelier"],"oidc":{"issuer":"https://id.example.net/realms/equipe","sub":"identifiant-stable-du-compte"}}
 ```
 
-Associe chaque compte à la paire exacte `iss` et `sub` du fournisseur pour ce client. Un utilisateur inconnu est refusé. Le bouton **Connexion unique** apparaît si au moins un compte utilise ce mode. La validation de la signature, de l’émetteur, de l’audience, de l’état et du nonce s’appuie sur [openid-client](https://github.com/panva/openid-client). Chaque tentative dure cinq minutes au maximum. Pivert ne conserve aucun jeton du fournisseur. La déconnexion ferme la session Pivert. Sur un poste partagé, déconnecte-toi aussi du fournisseur. Évite la journalisation des paramètres de l’URL de retour dans le proxy.
+Associe chaque compte à la paire exacte `iss` et `sub` du fournisseur pour ce client. Un utilisateur inconnu est refusé. Le bouton **Connexion unique** apparaît si au moins un compte utilise ce mode. La validation de la signature, de l’émetteur, de l’audience, de l’état et du nonce s’appuie sur [openid-client](https://github.com/panva/openid-client). Chaque tentative dure cinq minutes au maximum. PiVErt ne conserve aucun jeton du fournisseur. La déconnexion ferme la session PiVErt. Sur un poste partagé, déconnecte-toi aussi du fournisseur. Évite la journalisation des paramètres de l’URL de retour dans le proxy.
 
 Une seule méthode de connexion est admise par compte. Pour Docker Compose, déclare les variables nécessaires dans une surcharge privée du service. Conserve un compte local de secours avec TOTP et vérifie d’abord les connexions avec un rôle de lecture. Les essais automatisés utilisent un annuaire simulé et un fournisseur OIDC simulé avec des signatures de test.
 

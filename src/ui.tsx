@@ -20,6 +20,14 @@ import {
 } from 'simple-icons'
 import { type Lab, type Zone, type Instance, type Draft } from './model.ts'
 
+export function Wordmark() {
+  return (
+    <span className="wordmark" role="img" aria-label="PiVErt">
+      <span>P</span>i<span>VE</span>rt
+    </span>
+  )
+}
+
 export const pages = {
   get projects() {
     return tr('Mon parc')

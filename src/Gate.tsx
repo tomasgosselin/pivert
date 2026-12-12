@@ -2,7 +2,7 @@ import { useEffect, useState, createContext, type ReactNode } from 'react'
 import { l } from './locale.ts'
 import { api } from './library.ts'
 import { capabilities, offline } from './runtime.ts'
-import { Notice } from './ui.tsx'
+import { Notice, Wordmark } from './ui.tsx'
 
 type Session = {
   sso?: boolean
@@ -72,7 +72,9 @@ export function Gate({ children }: { children: ReactNode }) {
           }
         }}
       >
-        <h1>Pivert</h1>
+        <h1>
+          <Wordmark />
+        </h1>
         {session?.sso && (
           <button
             type="button"

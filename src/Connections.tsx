@@ -55,8 +55,8 @@ export function Connections({ reload }: { reload: () => void }) {
       {!rows.length && (
         <p>
           {l(
-            'Ajoute un profil dans le fichier connections.json du serveur, puis redémarre Pivert. Voir docs/parc.md.',
-            'Add a profile to connections.json on the server and restart Pivert. See docs/parc.md.',
+            'Ajoute un profil dans le fichier connections.json du serveur, puis redémarre PiVErt. Voir docs/parc.md.',
+            'Add a profile to connections.json on the server and restart PiVErt. See docs/parc.md.',
           )}
         </p>
       )}

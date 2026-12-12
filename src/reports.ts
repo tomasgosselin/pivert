@@ -240,7 +240,7 @@ export function diagram(p: Project) {
     height +
     '"><rect width="100%" height="100%" fill="white"/>'
   let draw =
-    '<mxfile><diagram name="Pivert"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+    '<mxfile><diagram name="PiVErt"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
   let mermaid = 'flowchart LR\n'
   nodes.forEach(({ label, parent, depth }, i) => {
     const x = 20 + depth * 140,

@@ -45,7 +45,10 @@ async function test() {
     }
     const confirm = () => click('Appliquer à la démo')
     const checkBrand = async () => {
-      assert.equal(await page.title(), 'Pivert')
+      assert.equal(await page.title(), 'PiVErt')
+      const wordmark = page.locator('.brand .wordmark')
+      assert.equal(await wordmark.textContent(), 'PiVErt')
+      assert.equal((await wordmark.locator('span').allTextContents()).join(''), 'PVE')
       await page.locator('.brand img').evaluate((logo) => logo.decode())
     }
     await page.goto(base)
@@ -329,7 +332,7 @@ async function test() {
     page.on('request', (req) => {
       if (/^https?:/.test(req.url())) external.push(req.url())
     })
-    await page.goto(pathToFileURL(resolve('dist/Pivert.html')).href)
+    await page.goto(pathToFileURL(resolve('dist/PiVErt.html')).href)
     await page.getByText('Topologie réseau', { exact: true }).waitFor()
     await checkBrand()
     assert.match(
@@ -346,7 +349,7 @@ async function test() {
     await confirm()
     await button('nginx-01').click()
     await modal.getByLabel('Fermer').click()
-    await page.goto(pathToFileURL(resolve('dist/Pivert.html')).href + '#ssh')
+    await page.goto(pathToFileURL(resolve('dist/PiVErt.html')).href + '#ssh')
     await page.getByText(/entièrement hors ligne/).waitFor()
     await button('Explorer un relevé hors ligne').click()
     await button('Importer un relevé').click()

@@ -122,8 +122,8 @@ export function sshMessage(code: string) {
   return (
     messages[code] ??
     l(
-      'Vérifie le serveur local et l’accès au dossier de données Pivert.',
-      'Check the local server and access to the Pivert data directory.',
+      'Vérifie le serveur local et l’accès au dossier de données PiVErt.',
+      'Check the local server and access to the PiVErt data directory.',
     )
   )
 }

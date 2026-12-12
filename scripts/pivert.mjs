@@ -91,6 +91,6 @@ async function cli() {
   }
 }
 cli().catch(() => {
-  console.error('Pivert · ' + usage)
+  console.error('PiVErt · ' + usage)
   process.exitCode = 1
 })

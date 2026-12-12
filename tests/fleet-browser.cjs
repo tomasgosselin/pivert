@@ -56,7 +56,7 @@ async function run() {
         'Parc mobile',
       )
     }
-    await page.goto(pathToFileURL(resolve('dist/Pivert.html')).href + '#projects')
+    await page.goto(pathToFileURL(resolve('dist/PiVErt.html')).href + '#projects')
     await button('Charger le parc fictif').click()
     const articles = page.locator('article.pv-row')
     await articles.nth(2).waitFor()
@@ -64,6 +64,14 @@ async function run() {
     await articles.nth(2).waitFor()
     await page.evaluate(() => document.fonts.ready)
     await photo('fleet')
+    await button('Versions · 14', articles.filter({ hasText: 'Démo · Services web' })).click()
+    const change = dialog
+      .getByRole('row')
+      .filter({ hasText: 'CT 102 · portail · net0' })
+      .filter({ hasText: 'VLAN' })
+    await change.waitFor()
+    assert.deepEqual((await change.locator('td').allTextContents()).slice(1), ['VLAN', '20', '10'])
+    await button('Fermer', dialog).click()
     await button('Interconnexions').click()
     await page.locator('.pv-host').nth(1).waitFor()
     await page.getByLabel('Segment commun').selectOption({ index: 1 })
@@ -77,7 +85,7 @@ async function run() {
     await page.locator('.pv-host').first().click()
     await page.getByText(/Démo · Services web · r14/).waitFor()
     await page.setViewportSize({ width: 1440, height: 940 })
-    await page.goto(pathToFileURL(resolve('dist/Pivert.html')).href + '#projects')
+    await page.goto(pathToFileURL(resolve('dist/PiVErt.html')).href + '#projects')
     await button('Versions · 14').first().click()
     await dialog.getByLabel('Indicateur').selectOption('cpu')
     await dialog.getByLabel('Référence').selectOption('1')

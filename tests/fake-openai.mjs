@@ -29,7 +29,7 @@ export async function fakeOpenAI() {
       assert.ok(params.get('scope').includes('chatgpt.tokens.use.direct'))
       assert.ok(params.get('ext_agent_host_id').startsWith('urn:uuid:'))
       if (client === 'dynamic_agent_client') {
-        assert.equal(params.get('agent_name_hint'), 'Pivert')
+        assert.equal(params.get('agent_name_hint'), 'PiVErt')
         redirect.searchParams.set('client_id', 'oaiapp_fixture')
       } else {
         assert.equal(client, 'oaiapp_fixture')

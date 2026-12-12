@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { SshError, requireValue } from './ssh-keys.mjs'
 
 const derive = promisify(scrypt)
+// The v1 format includes the original spelling, independent of the display name.
 const context = Buffer.from('Pivert SSH vault v1 · scrypt 131072/8/1 · AES-256-GCM')
 const publicPart = ({ name, type, fingerprint, publicKey }) => ({ name, type, fingerprint, publicKey })
 
@@ -83,7 +84,7 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
     }
   }
   function update(row, entries) {
-    // Refuse to overwrite a newer revision from a second Pivert process.
+    // Refuse to overwrite a newer revision from a second PiVErt process.
     const result = db
       .prepare('UPDATE vault SET payload=? WHERE id=1 AND payload=?')
       .run(seal(key, entries), row.payload)

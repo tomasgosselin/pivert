@@ -38,6 +38,7 @@ import {
   AppContext,
   Shell,
   Logo,
+  Wordmark,
   PlanList,
   exportLab,
   Notice,
@@ -122,7 +123,7 @@ function Sidebar({ page, close, map }: { page: Page; close: () => void; map?: Bo
     <aside>
       <div className="brand">
         <img src="/pivert.svg" alt="" width="39" height="39" />
-        <span>Pivert</span>
+        <Wordmark />
         <button className="mobile icon-btn" aria-label={tr('Masquer le menu')} onClick={close}>
           <X size={18} />
         </button>
@@ -350,7 +351,7 @@ function Dialogs({ popup: p, board }: { popup: Popup; board: Board }) {
       )
     case 'guide':
       return (
-        <Shell title={tr('Prendre en main Pivert')} kicker={tr('Un hôte · Une VM OPNsense')}>
+        <Shell title={tr('Prendre en main PiVErt')} kicker={tr('Un hôte · Une VM OPNsense')}>
           <Notice>
             {tr(
               'La démo et l’exploration sont séparées. Les changements sur les cartes restent locaux.',

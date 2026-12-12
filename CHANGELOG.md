@@ -1,7 +1,8 @@
-# Journal des versions de Pivert
+# Journal des versions de PiVErt
 
 ## En préparation
 
+- Le nom s’écrit désormais **PiVErt**. Les majuscules reprennent les initiales de Proxmox VE. L’interface, la documentation et les nouvelles distributions adoptent cette graphie. Le dossier de données, les formats des projets et la commande `pivert` restent inchangés.
 - En équipe, un profil en conflit avec le client enregistré suspend la synchronisation. Les données globales du cluster et de PBS restent réservées aux administrateurs, y compris dans les anciennes révisions. Les éditeurs préservent ces champs.
 - Vérification de l’aperçu IA avant envoi, du périmètre des notifications et de la longueur des jetons configurés. Le mode IA locale désactive aussi la connexion ChatGPT dans l’interface.
 - Migration automatique du schéma de la bibliothèque SQLite en version 3. Le serveur filtre les projets avant leur lecture et réutilise les mesures compatibles. Sauvegarder la bibliothèque avant la mise à jour et actualiser les navigateurs avec le serveur.

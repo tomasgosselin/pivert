@@ -305,6 +305,16 @@ aside {
   font-weight: 760;
   color: var(--fg);
 }
+.wordmark {
+  white-space: nowrap;
+  text-transform: none;
+  font-weight: 760;
+  letter-spacing: -0.035em;
+  color: var(--fg);
+}
+.wordmark > span {
+  color: var(--accent);
+}
 .brand .mobile {
   margin-left: auto;
 }

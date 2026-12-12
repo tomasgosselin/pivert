@@ -16,7 +16,7 @@ if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) {
     throw 'Unexpected Node.js archive checksum. Check .reports/node-dist.zip against nodejs.org.'
 }
 $work = Join-Path $cache ('portable-' + [guid]::NewGuid().ToString('N'))
-$stage = Join-Path $work 'Pivert'
+$stage = Join-Path $work 'PiVErt'
 $null = New-Item -ItemType Directory -Path $stage
 $runtime = [System.IO.Compression.ZipFile]::OpenRead($zip)
 try {
@@ -32,8 +32,8 @@ if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'node.exe')).Statu
 }
 $files = @(
     'Start.cmd','Inventory.cmd','README.md','LICENSE','host.example.json',
-    'docs/brand/banner.png',
-    'dist/index.html','dist/pivert.svg','dist/Pivert.html',
+    'docs/brand/banner.png','docs/interconnexions.png',
+    'dist/index.html','dist/pivert.svg','dist/PiVErt.html',
     'docs/parc.md','docs/versions.md','CHANGELOG.md','ROADMAP.md',
     'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
     'src/compliance.ts','src/ipam.ts','src/infra.ts','src/reports.ts','src/timeline.ts',
@@ -90,7 +90,7 @@ foreach ($name in $licenses) {
 }
 & (Join-Path $stage 'node.exe') (Join-Path $stage 'server/index.mjs') --check
 if ($LASTEXITCODE -ne 0) { throw 'Local startup check failed.' }
-$release = 'Pivert-Windows-x64.zip'
+$release = 'PiVErt-Windows-x64.zip'
 $archive = Join-Path $work $release
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 Copy-Item -LiteralPath $archive -Destination (Join-Path $root "dist/$release") -Force

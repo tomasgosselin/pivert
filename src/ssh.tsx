@@ -64,8 +64,8 @@ export default function SSH({ explore }: { explore: (report: Report) => void }) 
         <Heading title={tr('Connexion SSH')} />
         <Notice>
           {l(
-            'Les accès SSH personnels sont désactivés en mode équipe. Ouvre Pivert sur ton poste avec Start.cmd ou pnpm start.',
-            'Personal SSH access is disabled in team mode. Start Pivert on your computer with Start.cmd or pnpm start.',
+            'Les accès SSH personnels sont désactivés en mode équipe. Ouvre PiVErt sur ton poste avec Start.cmd ou pnpm start.',
+            'Personal SSH access is disabled in team mode. Start PiVErt on your computer with Start.cmd or pnpm start.',
           )}
         </Notice>
       </>

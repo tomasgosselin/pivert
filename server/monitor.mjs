@@ -64,6 +64,7 @@ export function payload(c, text) {
         ],
       }
     default:
+      // Existing webhook consumers use this identifier for routing.
       return { source: 'Pivert', text }
   }
 }
@@ -83,7 +84,7 @@ export async function deliver(c, text, project) {
     await transport.sendMail({
       from: c.from,
       to: c.to,
-      subject: 'Pivert · Infrastructure',
+      subject: 'PiVErt · Infrastructure',
       text,
       attachments:
         project && c.attachReport === true
@@ -149,7 +150,7 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
     try {
       store().log({ id, kind, text, at: now() })
     } catch {
-      console.warn('Pivert · event storage unavailable')
+      console.warn('PiVErt · event storage unavailable')
     }
   }
   function publish(id, kind, text, project) {
@@ -158,7 +159,7 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
       for (const c of config.channels) {
         if (Object.hasOwn(c, 'ids') && (!Array.isArray(c.ids) || !c.ids.includes(id))) continue
         void Promise.resolve()
-          .then(() => send(c, 'Pivert · ' + kind + ' · ' + text, project))
+          .then(() => send(c, 'PiVErt · ' + kind + ' · ' + text, project))
           .catch(() => log(id, 'delivery', c.type))
       }
   }
@@ -206,7 +207,7 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
           try {
             digest()
           } catch {
-            console.warn('Pivert · digest unavailable')
+            console.warn('PiVErt · digest unavailable')
           }
         }, 60000).unref()
     },

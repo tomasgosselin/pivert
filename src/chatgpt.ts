@@ -160,7 +160,7 @@ export function useChatGPT(open: boolean) {
       if (result.revoked === false)
         setError(
           tr(
-            'Déconnexion locale terminée. Révocation non confirmée. Déconnecte aussi Pivert dans les paramètres ChatGPT.',
+            'Déconnexion locale terminée. Révocation non confirmée. Déconnecte aussi PiVErt dans les paramètres ChatGPT.',
           ),
         )
       if (action === 'logout') setSession(undefined)

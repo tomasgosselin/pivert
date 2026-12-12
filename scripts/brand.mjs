@@ -65,12 +65,13 @@ try {
         color: #f2faf7; font: 760 8.6vw/1 Inter; letter-spacing: -.035em; }
       body > svg:first-child { width: ${avatar ? 70 : 16}vw; margin-left: ${avatar ? 17 : 7}vw }
       div { margin-left: 2.4vw; z-index: 1; }
+      span { color: #25df99 }
       small { display: block; margin: 1.2vw 0 0 .45vw; color: #c1d9d4;
-        font: 460 2.45vw/1.2 Inter; letter-spacing: -.038em }
+        font: 460 2.15vw/1.2 Inter; letter-spacing: -.028em }
       .network { position: absolute; width: 40vw; top: 50%; right: 0;
         transform: translateY(-50%);
         mask-image: linear-gradient(90deg, transparent, black 30%); }
-    </style>${mark}${avatar ? '' : '<div>Pivert<small>Your infrastructure, mapped.</small></div>' + network}`)
+    </style>${mark}${avatar ? '' : '<div><span>P</span>i<span>VE</span>rt<small>Your Proxmox VE network, mapped.</small></div>' + network}`)
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({ path: dir + '/' + name + '.png' })
   }

@@ -97,10 +97,13 @@ async function test() {
     await click('Close')
     await button('Français').click()
     await page.reload()
+    // Loading the document can finish before the session request mounts the UI.
+    await page.locator('html[data-theme]').waitFor({ state: 'attached' })
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
     await button('Activer le thème clair').click()
     await page.reload()
     await button('Activer le thème sombre').waitFor()
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light')
     await snap('theme-clair')
     await button('Activer le thème sombre').click()
     for (const width of [1280, 1024, 768, 390, 320]) {

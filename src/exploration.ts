@@ -17,7 +17,43 @@ export type Adapter = {
   trunk: boolean
   firewall: boolean | null
 }
+export type Metrics = Partial<
+  Record<
+    'cpu' | 'maxcpu' | 'mem' | 'maxmem' | 'disk' | 'maxdisk' | 'netin' | 'netout' | 'uptime',
+    number
+  >
+> & { status?: string; hastate?: string }
+export function metrics(raw: unknown): Metrics | undefined {
+  if (!object(raw)) return
+  const out: Metrics = {}
+  for (const key of [
+    'maxcpu',
+    'mem',
+    'maxmem',
+    'disk',
+    'maxdisk',
+    'netin',
+    'netout',
+    'uptime',
+    'cpu',
+  ] as const) {
+    const value = raw[key]
+    if (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      value <= Number.MAX_SAFE_INTEGER
+    )
+      out[key] = value
+  }
+  for (const key of ['status', 'hastate'] as const) {
+    const value = raw[key]
+    if (typeof value === 'string' && /^[a-z_-]{1,32}$/.test(value)) out[key] = value
+  }
+  return Object.keys(out).length ? out : undefined
+}
 export type Guest = {
+  metrics?: Metrics
   id: number
   kind: 'VM' | 'CT'
   name: string
@@ -25,7 +61,13 @@ export type Guest = {
   disks?: Disk[]
   unprivileged: boolean | null
 }
-export type Report = { name: string; guests: Guest[]; storage?: Store[]; firewall?: Firewall }
+export type Report = {
+  metrics?: Metrics
+  name: string
+  guests: Guest[]
+  storage?: Store[]
+  firewall?: Firewall
+}
 export type Segment = { bridge: string; tag: number | null }
 export type Lane = Segment & { name: string }
 export type Board = {
@@ -94,6 +136,7 @@ export function normalizeReport(name: unknown, rows: unknown): Report {
     return {
       kind: r.kind,
       id: r.id,
+      ...(metrics(r.metrics) ? { metrics: metrics(r.metrics) } : {}),
       name: label(r.name),
       ports: ports(r.ports),
       disks: diskLinks(r.disks),
@@ -117,6 +160,7 @@ export function parseReport(text: string): Report {
   )
     return {
       ...normalizeReport(parsed.name, parsed.guests),
+      metrics: metrics(parsed.metrics),
       storage: stores(parsed.storage),
       firewall: filterSummary(parsed.firewall),
     }
@@ -134,10 +178,15 @@ export function parseReport(text: string): Report {
       )
       .map((r) => {
         if (r.node !== name) throw new Error(tr('Le relevé contient plusieurs hôtes.'))
-        return { id: r.vmid, kind: r.type === 'lxc' ? 'CT' : 'VM', name: r.name || r.id }
+        return {
+          metrics: metrics(r),
+          id: r.vmid,
+          kind: r.type === 'lxc' ? 'CT' : 'VM',
+          name: r.name || r.id,
+        }
       })
     const report = normalizeReport(name, guests)
-    return { ...report, storage: resourceStores(parsed, report.name) }
+    return { ...report, metrics: metrics(nodes[0]), storage: resourceStores(parsed, report.name) }
   }
   throw new Error(
     tr('Format non reconnu. Utilise le relevé Pivert ou le JSON de pvesh get /cluster/resources.'),

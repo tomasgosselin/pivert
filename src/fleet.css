@@ -1,3 +1,90 @@
+.pv-fields,
+.pv-filters,
+.pv-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.pv-filters {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 25%);
+}
+.pv-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.pv-stats section {
+  padding: 17px 19px;
+}
+.pv-stats small,
+.pv-path b,
+.pv-path button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.pv-stats b {
+  display: block;
+  margin-top: 8px;
+  font-size: clamp(16px, 1.35vw, 22px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+.pv-stats svg,
+.pv-path svg,
+.pv-matches summary {
+  color: var(--orange-text);
+}
+.pv-connections {
+  padding: 18px 22px;
+}
+.pv-stack summary {
+  font-weight: 550;
+  cursor: pointer;
+}
+.pv-connections p {
+  margin: 8px 0;
+}
+.pv-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 15px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.pv-path > div {
+  display: grid;
+  gap: 10px;
+  border-left: 1px solid var(--connector);
+  padding-left: 22px;
+}
+.pv-path button {
+  background: var(--surface-low);
+  border-radius: 8px;
+  padding: 8px;
+  position: relative;
+}
+.pv-path button:before {
+  content: '';
+  position: absolute;
+  left: -22px;
+  width: 22px;
+  border-top: 1px solid var(--connector);
+}
+@media (max-width: 980px) {
+  .pv-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 580px) {
+  .pv-fields,
+  .pv-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pv-stats section {
+    padding: 12px;
+  }
+}
 .pv-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

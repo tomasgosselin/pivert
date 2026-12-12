@@ -1,3 +1,6 @@
+import { FleetStats } from './FleetStats.tsx'
+import { fields } from './projects.ts'
+import { fieldNames, matchProjects } from './fleet.ts'
 import { useState, useEffect, useRef } from 'react'
 import {
   Archive,
@@ -41,7 +44,8 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
         : {
             id: crypto.randomUUID(),
             board,
-            name: board.report.name,
+            meta: active?.meta,
+            name: active?.name ?? board.report.name,
             rev: 0,
             saved: 0,
             keep: 30,
@@ -124,6 +128,18 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
             onChange={(e) => edit({ ...draft, name: e.target.value })}
           />
         </label>
+        <div className="pv-fields">
+          {fields.map((key) => (
+            <label key={key}>
+              {fieldNames()[key]}
+              <input
+                maxLength={100}
+                value={draft.meta?.[key] ?? ''}
+                onChange={(e) => edit({ ...draft, meta: { ...draft.meta, [key]: e.target.value } })}
+              />
+            </label>
+          ))}
+        </div>
         <label>
           {l('Versions à conserver', 'Versions to keep')}
           <input
@@ -242,6 +258,10 @@ export function Projects({ library, board }: { library: Library; board: Board })
   const [history, show] = useState<Project>()
   const [error, warn] = useState('')
   const [loading, wait] = useState(true)
+  const [query, search] = useState('')
+  const [client, filter] = useState('')
+  const found = matchProjects(projects, query, client)
+  const clients = [...new Set(projects.map((p) => p.meta?.client).filter(Boolean))].sort()
   const picker = useRef<HTMLInputElement>(null)
   useEffect(() => {
     let live = true
@@ -330,11 +350,39 @@ export function Projects({ library, board }: { library: Library; board: Board })
         </button>
       </Heading>
       {error && <Notice error>{error}</Notice>}
+      {!!projects.length && (
+        <>
+          <div className="pv-filters">
+            <input
+              type="search"
+              aria-label={l('Rechercher dans le parc', 'Search fleet')}
+              placeholder={l('Hôte, instance, VMID, site, étiquette…', 'Host, guest, VMID, site, tag…')}
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+            <select
+              aria-label={l('Filtrer par client', 'Filter by customer')}
+              value={client}
+              onChange={(e) => filter(e.target.value)}
+            >
+              <option value="">{l('Tous les clients', 'All customers')}</option>
+              {clients.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          {found.length ? (
+            <FleetStats projects={found.map((row) => row.p)} open={open} />
+          ) : (
+            <Notice>{l('Aucun résultat.', 'No results.')}</Notice>
+          )}
+        </>
+      )}
       <section className="panel pv-list">
         <div className="split">
           <h2>
             <Archive size={18} />
-            {l('Projets', 'Projects')} · {projects.length}
+            {l('Projets', 'Projects')} · {found.length}
           </h2>
           <button className="icon-btn" aria-label={l('Actualiser', 'Refresh')} onClick={library.reload}>
             <RefreshCw size={16} />
@@ -355,11 +403,24 @@ export function Projects({ library, board }: { library: Library; board: Board })
             </button>
           </div>
         )}
-        {projects.map((p) => (
+        {found.map(({ p, matches }) => (
           <article key={p.id} className="pv-row">
             <Server size={20} />
             <div className="pv-title">
+              {p.meta && <small>{Object.values(p.meta).join(' / ')}</small>}
               <h3>{p.name}</h3>
+              {!!matches.length && (
+                <details className="pv-matches" open={matches.length < 6}>
+                  <summary>
+                    {matches.length} {l('résultat(s)', 'match(es)')}
+                  </summary>
+                  {matches.map((g) => (
+                    <small key={g.id}>
+                      {g.kind} {g.id} · {g.name}
+                    </small>
+                  ))}
+                </details>
+              )}
               <small>
                 {p.board.report.name} · {p.board.report.guests.length} instances · {stamp(p.saved)}
               </small>

@@ -23,16 +23,16 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 🏢 Gestion multi-infrastructures
 
-- [ ] Gestion de plusieurs hôtes Proxmox indépendants
+- [x] Gestion de plusieurs hôtes Proxmox indépendants
 - [ ] Gestion des clusters Proxmox
-- [ ] Gestion de plusieurs datacenters
-- [ ] Gestion de plusieurs sites géographiques
-- [ ] Gestion multi-clients pour les prestataires informatiques
-- [ ] Regroupement des infrastructures par dossiers et étiquettes
-- [ ] Tableau de bord consolidé
-- [ ] Recherche globale des VM et conteneurs
+- [x] Gestion de plusieurs datacenters
+- [x] Gestion de plusieurs sites géographiques
+- [x] Gestion multi-clients pour les prestataires informatiques
+- [x] Regroupement des infrastructures par dossiers et étiquettes
+- [x] Tableau de bord consolidé
+- [x] Recherche globale des VM et conteneurs
 - [ ] Cartographie inter-hôtes
-- [ ] Visualisation des ressources disponibles sur l'ensemble du parc
+- [x] Visualisation des ressources disponibles sur l'ensemble du parc
 
 ## 📸 Historisation et suivi des changements
 

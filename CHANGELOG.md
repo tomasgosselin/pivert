@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 1.2.0
+
+- Recherche multi-hôtes, organisation du parc, synthèse des capacités et vue des segments communs. Les imports pvesh conservent les métriques disponibles.
+
 ## 1.1.0
 
 - Bibliothèque de projets et versions dans SQLite ou IndexedDB. Sauvegarde automatique facultative, export d’une version et restauration sous une nouvelle identité.

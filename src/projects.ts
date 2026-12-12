@@ -1,5 +1,6 @@
 import { l } from './locale.ts'
 import {
+  metrics,
   normalizeReport,
   placements,
   segmentKey,
@@ -11,7 +12,15 @@ import { stores, filterSummary } from './host.ts'
 
 export const projectFormat = 'pivert-project-v1'
 export const projectLimit = 8 * 1024 * 1024
+export const fields = ['client', 'site', 'dc', 'cluster', 'folder', 'tags'] as const
+export type Meta = Partial<Record<(typeof fields)[number], string>>
+export function cleanMeta(raw: Meta = {}) {
+  const out: Meta = {}
+  for (const field of fields) if (raw[field]?.trim()) out[field] = caption(raw[field])
+  return out
+}
 export type Project = {
+  meta?: Meta
   id: string
   rev: number
   saved: number
@@ -39,6 +48,7 @@ export function caption(v: unknown) {
 export function cleanBoard(b: Board): Board {
   ensure(b?.report && Array.isArray(b.lanes) && b.lanes.length <= 10000)
   const report = normalizeReport(b.report.name, b.report.guests)
+  report.metrics = metrics(b.report.metrics)
   report.storage = stores(b.report.storage)
   report.firewall = filterSummary(b.report.firewall)
   const segments = new Set<string>()
@@ -75,6 +85,7 @@ export function normalizeProject(p: Project): Project {
     rev: p.rev,
     saved: p.saved,
     name: caption(p.name),
+    meta: cleanMeta(p.meta),
     auto: p.auto === true,
     keep: p.keep,
     board: cleanBoard(p.board),

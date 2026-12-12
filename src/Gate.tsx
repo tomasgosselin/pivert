@@ -40,7 +40,9 @@ export function Gate({ children }: { children: ReactNode }) {
             </button>
           )}
         </div>
-        <UserContext.Provider value={session.user}>{children}</UserContext.Provider>
+        <UserContext.Provider key={session.user.name} value={session.user}>
+          {children}
+        </UserContext.Provider>
       </>
     )
   return (

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, useContext } from 'react'
+import { UserContext } from './Gate.tsx'
 import { coverage } from './infra.ts'
 import type { Project } from './projects.ts'
 import { size } from './FleetStats.tsx'
@@ -7,6 +8,7 @@ import { Shell, Notice } from './ui.tsx'
 import { saveProject } from './library.ts'
 
 export function Cluster({ p, reload }: { p: Project; reload: () => void }) {
+  const user = useContext(UserContext)
   const [show, toggle] = useState(false)
   const [vmid, select] = useState(p.board.report.guests[0]?.id)
   const [error, warn] = useState(false)
@@ -146,7 +148,7 @@ export function Cluster({ p, reload }: { p: Project; reload: () => void }) {
                 'Record a completed test. This action never starts a restore.',
               )}
             </p>
-            {vmid && (
+            {user?.role !== 'reader' && vmid && (
               <div className="actions">
                 <select aria-label="VMID" value={vmid} onChange={(e) => select(Number(e.target.value))}>
                   {p.board.report.guests.map((g) => (

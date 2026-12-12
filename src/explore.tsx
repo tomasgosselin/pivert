@@ -532,7 +532,11 @@ export function Exploration({
           <Workflow size={16} />
           {tr('Nouvelle carte')}
         </button>
-        <button className="secondary" disabled={library.busy} onClick={() => library.showSave()}>
+        <button
+          className="secondary"
+          disabled={library.busy || !library.writable}
+          onClick={() => library.showSave()}
+        >
           <Save size={16} />
           {l('Enregistrer', 'Save')}
           {library.dirty ? ' *' : ''}

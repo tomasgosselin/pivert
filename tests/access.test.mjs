@@ -84,6 +84,13 @@ test('Sessions sécurisées et isolation des clients, y compris anciennes versio
     [a.id],
   )
   assert.equal((await get('projects/' + b.id + '/1')).status, 404)
+  const transferred = db.save({ ...b, meta: { client: 'A' } })
+  assert.deepEqual(
+    (await get('projects/' + b.id)).data.map((p) => p.rev),
+    [transferred.rev],
+  )
+  assert.equal((await get('projects/' + b.id + '/1')).status, 404)
+  assert.equal((await get('projects/' + b.id + '/2')).status, 200)
   assert.equal((await get('notifications')).status, 403)
   assert.equal((await send('projects', 'POST', a, cookie)).status, 403)
   assert.equal((await send('projects/' + a.id + '/1', 'DELETE', undefined, cookie)).status, 403)
@@ -91,6 +98,7 @@ test('Sessions sécurisées et isolation des clients, y compris anciennes versio
   assert.equal((await send('projects', 'GET', undefined, '', headers)).status, 401)
   headers['x-pivert-proxy'] = proxyToken
   assert.equal((await send('projects', 'POST', b, '', headers)).status, 403)
+  assert.equal((await send('projects', 'POST', { ...a, keep: 1 }, '', headers)).status, 403)
   assert.equal((await send('projects', 'POST', a, '', headers)).status, 200)
   assert.equal((await send('session/logout', 'POST', {}, cookie)).status, 200)
   assert.equal((await get('projects')).status, 401)

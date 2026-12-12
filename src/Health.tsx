@@ -33,7 +33,7 @@ export function Notifications({ reload }: { reload: () => void }) {
     const timer = setInterval(() => {
       if (!document.hidden) {
         void fetchEvents()
-        reload()
+        if (!document.querySelector('dialog[open]')) reload()
       }
     }, 30000)
     return () => {

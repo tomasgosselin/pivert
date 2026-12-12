@@ -71,11 +71,14 @@ export function openProjects(path) {
         )
         .all()
         .map(read),
-    revisions: (id) =>
-      db
-        .prepare('SELECT point FROM versions WHERE id=? ORDER BY rev DESC')
+    revisions: (id, can) => {
+      const fields = can ? "point,json_extract(data,'$.meta.client') AS client" : 'point'
+      return db
+        .prepare('SELECT ' + fields + ' FROM versions WHERE id=? ORDER BY rev DESC')
         .all(id)
-        .map((row) => JSON.parse(row.point)),
+        .filter((row) => !can || can({ id, meta: { client: row.client } }))
+        .map((row) => JSON.parse(row.point))
+    },
     get: (id, rev) =>
       read(db.prepare('SELECT data FROM versions WHERE id=? AND rev=?').get(id, rev ?? head(id))),
     save: (p) =>
@@ -126,7 +129,7 @@ export async function projectsAPI(req, json, db, access) {
   if (req.method === 'GET') {
     if (!id) return json(200, db.all().filter(access.can))
     if (!access.can(db.get(id))) return missing()
-    if (!rev) return json(200, db.revisions(id))
+    if (!rev) return json(200, db.revisions(id, access.role === 'admin' ? undefined : access.can))
     const p = db.get(id, Number(rev))
     return p && access.can(p) ? json(200, p) : missing()
   }
@@ -144,6 +147,7 @@ export async function projectsAPI(req, json, db, access) {
       (!old ||
         !access.can(old) ||
         !access.can(p) ||
+        old.keep !== p.keep ||
         old.meta?.client !== p.meta?.client ||
         old.board.report.name !== p.board.report.name)
     )

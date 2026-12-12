@@ -37,15 +37,20 @@ export const stamp = (n: number) =>
 const problem = (e: unknown) =>
   e instanceof Error ? e.message : l('Stockage indisponible.', 'Storage unavailable.')
 export function useLibrary(board: Board, update: (b: Board) => void, notify: (message: string) => void) {
+  const user = useContext(UserContext)
+  const admin = !user || user.role === 'admin'
   const [linked, link] = useState<Project>()
   const [draft, edit] = useState<Project>()
   const [busy, working] = useState(false)
   const [error, warn] = useState('')
   const [serial, refresh] = useState(0)
   const active = linked?.board.report === board.report ? linked : undefined
+  const [archived, archive] = useState(false)
+  const writable = admin || (user?.role === 'editor' && !!active && !archived)
   const saving = useRef(false)
   const reload = () => refresh((n) => n + 1)
-  function attach(project: Project) {
+  function attach(project: Project, historic = false) {
+    archive(historic)
     link(project)
     update(project.board)
   }
@@ -85,10 +90,10 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
     }
   }
   useEffect(() => {
-    if (!active?.auto || busy || draft || error || active.board === board) return
+    if (!writable || !active?.auto || busy || draft || error || active.board === board) return
     const handle = setTimeout(() => void commit({ ...active, board }, true), 1000)
     return () => clearTimeout(handle)
-  }, [active, board, busy, error, draft])
+  }, [active, board, busy, error, draft, writable])
   useEffect(() => {
     if (!active || active.board === board) return
     const protect = (e: BeforeUnloadEvent) => {
@@ -111,7 +116,7 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
       onClose={close}
       footer={
         <>
-          {draft.rev > 0 && (
+          {admin && draft.rev > 0 && (
             <button className="secondary" disabled={busy} onClick={() => showSave(true)}>
               {l('Créer une copie', 'Save a copy')}
             </button>
@@ -147,6 +152,7 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
               {fieldNames()[key]}
               <input
                 maxLength={100}
+                disabled={!admin && key === 'client'}
                 value={draft.meta?.[key] ?? ''}
                 onChange={(e) => edit({ ...draft, meta: { ...draft.meta, [key]: e.target.value } })}
               />
@@ -160,6 +166,7 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
             type="number"
             min={1}
             max={1000}
+            disabled={!admin}
             value={draft.keep || ''}
             onChange={(e) => edit({ ...draft, keep: Number(e.target.value) })}
           />
@@ -198,6 +205,7 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
   return {
     dialog,
     showSave,
+    writable,
     active,
     attach,
     serial,
@@ -219,6 +227,8 @@ function History({
   close: () => void
   open: (p: Project) => void
 }) {
+  const user = useContext(UserContext)
+  const admin = !user || user.role === 'admin'
   const [rows, set] = useState<Point[]>([])
   const [error, warn] = useState('')
   useEffect(() => {
@@ -231,10 +241,15 @@ function History({
       {error && <Notice error>{error}</Notice>}
       {rows.length > 0 && <Comparison rows={rows} id={project.id} />}
       <p>
-        {l(
-          'Ouvrir une version antérieure crée une copie indépendante.',
-          'Opening an older version creates an independent copy.',
-        )}
+        {!admin
+          ? l(
+              'Les anciennes versions sont consultables en lecture seule.',
+              'Older revisions are read-only.',
+            )
+          : l(
+              'Ouvrir une version antérieure crée une copie indépendante.',
+              'Opening an older version creates an independent copy.',
+            )}
       </p>
       {rows.map((v) => (
         <button
@@ -246,13 +261,15 @@ function History({
               open(
                 v.rev === project.rev
                   ? p
-                  : await saveProject({
-                      ...p,
-                      id: crypto.randomUUID(),
-                      rev: 0,
-                      name: p.name.slice(0, 86) + ' · r' + v.rev,
-                      auto: false,
-                    }),
+                  : !admin
+                    ? { ...p, auto: false, rev: v.rev }
+                    : await saveProject({
+                        ...p,
+                        id: crypto.randomUUID(),
+                        rev: 0,
+                        name: p.name.slice(0, 86) + ' · r' + v.rev,
+                        auto: false,
+                      }),
               )
             } catch (e) {
               warn(problem(e))
@@ -305,7 +322,7 @@ export function Projects({ library, board }: { library: Library; board: Board })
       !confirm(l('Remplacer la carte non enregistrée ?', 'Replace unsaved map?'))
     )
       return
-    library.attach(p)
+    library.attach(p, !!history && !admin && history.id === p.id && history.rev !== p.rev)
     go('explore')
   }
   async function load(file?: File) {
@@ -391,7 +408,7 @@ export function Projects({ library, board }: { library: Library; board: Board })
         </button>
         <button
           className="primary"
-          disabled={library.busy || user?.role === 'reader' || (!admin && !library.active)}
+          disabled={library.busy || !library.writable}
           onClick={() => library.showSave()}
         >
           <Save size={15} />
@@ -527,6 +544,7 @@ export function Projects({ library, board }: { library: Library; board: Board })
               </button>
               <button
                 className="icon-btn"
+                disabled={user?.role === 'reader'}
                 title={l('Ajouter un relevé', 'Append report')}
                 aria-label={l('Ajouter un relevé', 'Append report')}
                 onClick={() => {

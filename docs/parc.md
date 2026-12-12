@@ -9,6 +9,10 @@ Dans **Exploration**, importe un relevé ou dessine une carte. Clique sur **Enre
 - La corbeille supprime toutes les versions du projet après confirmation. La limite de rétention s’applique à chaque enregistrement.
 - En cas de conflit entre deux onglets, choisis **Créer une copie** si ton rôle le permet. Un éditeur peut exporter le relevé de comparaison avant de recharger le projet actualisé.
 
+La copie reprend les adresses, les réglages d’audit, le relevé d’infrastructure et les tests de restauration de la révision choisie. Elle démarre à la première révision avec un nouvel UUID et la sauvegarde automatique désactivée. Vérifie le champ client avant de l’enregistrer.
+
+Une collecte qui ne peut pas lire les interfaces d'un invité conserve ses affectations manuelles dans le champ facultatif `board.pendingMoves`. La carte indique toujours que les interfaces sont inconnues. L'affectation est reprise si le VMID, le type, le nom et l'interface correspondent lors du prochain relevé complet. Une interface effectivement supprimée perd son affectation. Les versions antérieures de Pivert ignorent ce champ et ne le conservent pas lors d'un nouvel enregistrement.
+
 ## Regrouper plusieurs hôtes
 
 Renseigne client, site, datacenter, cluster, dossier et étiquettes dans la fenêtre d’enregistrement. La recherche combine plusieurs mots, par exemple `Bruxelles postgres 104`. Le sélecteur client filtre aussi les totaux. En mode personnel, ces champs organisent les cartes. En [mode équipe](serveur.md), le champ client détermine aussi les droits des comptes autorisés par client. Seul un administrateur peut le modifier. Les droits accordés par UUID restent attachés au projet.
@@ -25,6 +29,8 @@ Redémarre Pivert et clique sur **Mon parc → Connexions et alertes → Connexi
 
 `everyMinutes` vaut 0 pour la lecture manuelle. De 1 à 10 080, le serveur effectue une lecture au démarrage puis à intervalle régulier tant qu’il tourne. Les lectures simultanées d’un profil sont exclues. Une panne conserve le dernier relevé. Une modification de droits peut changer les ressources visibles. Vérifie les droits avant de conclure à une suppression. Le réglage `keep` initialise la rétention. Désactive la planification avant de supprimer définitivement un projet synchronisé.
 
+Si un profil déclare un client différent du projet existant, la synchronisation se bloque et conserve la dernière révision. Après un transfert volontaire, vérifie les deux clients, les droits par UUID et les destinataires des rapports. Aligne le profil et le projet avant de redémarrer.
+
 ## Comparer deux relevés
 
 Dans **Mon parc**, la flèche vers le haut ajoute un relevé JSON du même nœud à un projet existant. Les identifiants VMID, noms et types doivent toujours correspondre pour conserver les affectations manuelles. Les imports de projet restent indépendants.
@@ -33,13 +39,19 @@ Ouvre **Versions**. Sélectionne une date de référence puis la version à comp
 
 ## Supervision
 
-La liste des projets affiche les dernières mesures. Si **Mon parc** reste ouvert, le navigateur relit le serveur toutes les 30 secondes. La fréquence de collecte effective dépend du profil. Les séries se trouvent dans **Versions**. Les débits agrègent les compteurs d’invités entre deux relevés. Un redémarrage ou une migration peut les perturber. Les estimations de saturation reposent sur une régression linéaire de 3 à 120 mesures couvrant au moins 24 h. Une évolution de capacité rend la projection moins fiable. Un faible usage instantané mérite d’être vérifié sur la durée avant tout redimensionnement.
+La liste affiche les dernières mesures du nœud. Déplie les jauges pour lire les mesures de ses invités. Quand un administrateur laisse **Mon parc** visible sans dialogue ouvert, le navigateur vérifie les révisions toutes les 30 secondes. Si rien n’a changé, il conserve les résumés déjà reçus. La fréquence de collecte effective dépend du profil.
+
+Les séries se trouvent dans **Versions**. Le calcul du débit exige les mêmes couples type et VMID, des compteurs connus et une durée positive. Les anciennes mesures sans liste d’identifiants, les changements de population et les baisses de compteur agrégé donnent un débit inconnu. Un redémarrage individuel ou la réutilisation d’un VMID peut encore fausser le total.
+
+Les estimations de saturation reposent sur une régression linéaire de 3 à 120 mesures couvrant au moins 24 h. Une évolution de capacité rend la projection moins fiable. Un faible usage instantané mérite d’être vérifié sur la durée avant tout redimensionnement.
 
 Copie [notifications.example.json](../notifications.example.json) dans le dossier de données sous le nom `notifications.json`, puis redémarre le serveur. Les seuils en pourcentage s’appliquent aux collectes REST. Chaque volume est évalué séparément. Le journal garde les 500 événements les plus récents. Les incidents identiques sont dédoublonnés pendant l’exécution du processus. Un échec de lecture ne prouve pas une panne de l’hôte. Vérifie aussi les droits et le certificat.
 
 - Les périodes de maintenance prennent la forme `{"from":"2027-01-02T09:00:00Z","until":"2027-01-02T11:00:00Z"}`, avec un champ `id` facultatif pour limiter le silence à un profil. Les événements restent visibles dans le journal.
 - Dans `reports`, indique `["daily","weekly"]` pour activer les synthèses à la première vérification puis toutes les 24 h et tous les 7 jours. Pivert doit rester en marche.
 - `channels` est une liste vide par défaut. Chaque canal activé reçoit les événements et les synthèses, y compris les noms de projets et certains identifiants. Ajoute `ids` avec une liste d’UUID pour réserver un canal à des projets précis. Sans cette liste, le canal couvre tout le parc.
+
+Un canal avec `"ids":[]` ne reçoit rien. Utilise `ids` au pluriel. Une valeur nulle, une chaîne ou une liste contenant un UUID invalide bloque la configuration. L'absence de `ids` conserve la diffusion à tout le parc.
 
 Exemples de canaux à sélectionner selon tes besoins. Les valeurs des variables d’environnement restent sur le serveur.
 
@@ -55,9 +67,13 @@ Exemples de canaux à sélectionner selon tes besoins. Les valeurs des variables
 
 Les webhooks attendent une URL HTTPS. Le canal Teams utilise une carte adaptative. Le canal SMTP demande TLS. Teste sur un destinataire de laboratoire avant de configurer des alertes de production.
 
+Un état absent ou inconnu ne clôt pas un incident ouvert. Un rétablissement exige une nouvelle observation favorable. Un incident sur une ressource retirée du périmètre peut donc rester en mémoire jusqu’au redémarrage du service.
+
 ### Prometheus et Grafana
 
 Définis `PIVERT_METRICS_TOKEN` avec un secret aléatoire d’au moins 24 caractères. Le point `GET /metrics` exige `Authorization: Bearer …`. Utilise la cible `127.0.0.1:4310` sur le poste local avec `authorization.credentials_file` dans Prometheus. Les séries portent l’UUID du projet. Importe [le tableau de bord Grafana](grafana.json) et sélectionne ta source Prometheus.
+
+Le serveur réutilise les mesures enregistrées compatibles avec ses règles d’audit et recalcule les anciennes au besoin. Le jeton Prometheus donne accès aux métriques de tout le parc. Les limites par client de l’interface ne s’appliquent pas à cette collecte.
 
 ## Dossier technique
 
@@ -67,7 +83,11 @@ Le dossier ZIP contient une page HTML autonome, un classeur Excel, des CSV et le
 
 Pour joindre le dossier d’un projet aux synthèses quotidiennes ou hebdomadaires, ajoute explicitement `"attachReport":true` à un canal e-mail. Vérifie sa liste `ids` et ses destinataires. Le dossier contient les noms et la topologie interne.
 
+La version serveur prépare le ZIP en arrière-plan dans le navigateur. Fermer la fenêtre des rapports pendant cette opération annule la création. Le fichier autonome calcule le ZIP directement dans la page. Pour un grand parc, l’interface peut prendre quelques instants à répondre.
+
 ## Cluster et Proxmox Backup Server
+
+Les informations globales décrites ici sont réservées aux administrateurs et au mode personnel. Les lecteurs et éditeurs conservent les [informations locales du projet](serveur.md#données-dun-cluster-partagé) et le journal des tests de restauration. Les pièces jointes périodiques utilisent aussi cette vue limitée.
 
 Après une collecte REST, ouvre **Cluster et sauvegardes**. Le serveur lit l’état du cluster, le quorum, les politiques de sauvegarde, la version du nœud et le nombre de mises à jour déjà en cache. Les états HA disponibles figurent à côté des invités dans les mesures. Le champ facultatif `"auditUsers":true` conserve aussi les identifiants des comptes et les entrées ACL visibles dans les versions. Ces données ne suffisent pas à déterminer tous les droits effectifs.
 

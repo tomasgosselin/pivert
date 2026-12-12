@@ -10,8 +10,19 @@ export function automationFiles(projects: Project[]) {
   for (const p of projects) {
     const report = p.board.report
     const addresses = p.addresses ?? []
+    // Omit ambiguous targets. The source order must never choose a machine.
+    const unique = new Map<string, string | null>()
+    for (const a of addresses) {
+      if (a.kind !== 'reserved' && a.kind !== 'device') continue
+      unique.set(a.name, unique.has(a.name) ? null : a.start)
+    }
+    const seen = new Set<string>()
+    for (const g of report.guests) {
+      if (seen.has(g.name)) unique.delete(g.name)
+      seen.add(g.name)
+    }
     const guests = report.guests.map((g) => {
-      const address = addresses.find((a) => a.name === g.name && a.kind !== 'dhcp')?.start ?? null
+      const address = unique.get(g.name) ?? null
       if (address)
         hosts['pve_' + p.id.replaceAll('-', '_') + '_' + g.id] = {
           ansible_host: address,

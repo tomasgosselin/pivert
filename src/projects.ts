@@ -51,8 +51,18 @@ export function mergeReport(previous: Project | null, report: Report) {
     const same = (g: Guest) => before.get(g.id)?.kind === g.kind && before.get(g.id)?.name === g.name
     if (old.gateway === null || report.guests.some((g) => same(g) && g.id === old.gateway))
       board.gateway = old.gateway
+    const targets = { ...old.pendingMoves, ...old.moves }
+    const unread = new Set(
+      report.guests.filter((g) => same(g) && g.ports === null).map((g) => String(g.id)),
+    )
+    for (const [k, v] of Object.entries(targets)) {
+      if (unread.has(k.split('/')[0]) && !k.endsWith('/?')) {
+        board.pendingMoves ??= {}
+        board.pendingMoves[k] = v
+      }
+    }
     for (const p of placements({ ...board, gateway: null })) {
-      if (same(p.guest) && Object.hasOwn(old.moves, p.key)) board.moves[p.key] = old.moves[p.key]
+      if (same(p.guest) && Object.hasOwn(targets, p.key)) board.moves[p.key] = targets[p.key]
     }
   }
   return board
@@ -100,6 +110,16 @@ export function cleanBoard(b: Board): Board {
   for (const [key, value] of Object.entries(b.moves)) {
     ensure(keys.has(key) && (value === '' || segments.has(value)))
     board.moves[key] = value
+  }
+  if (b.pendingMoves !== undefined) {
+    ensure(b.pendingMoves && typeof b.pendingMoves === 'object' && !Array.isArray(b.pendingMoves))
+    const unread = new Set(report.guests.filter((g) => g.ports === null).map((g) => String(g.id)))
+    for (const [key, value] of Object.entries(b.pendingMoves)) {
+      ensure(/^\d{3,9}\/net\d{1,3}$/.test(key) && unread.has(key.split('/')[0]))
+      ensure(value === '' || segments.has(value))
+      board.pendingMoves ??= {}
+      board.pendingMoves[key] = value
+    }
   }
   return board
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { command, normalize, readInventory, parseConfig, sshArgs } from '../server/inventory.mjs'
 import { makeServer } from '../server/app.mjs'
+import { parseReport } from '../src/exploration.ts'
 
 const c = {
   host: 'pve.example.net',
@@ -18,6 +19,15 @@ const raw = [
   { type: 'lxc', node: 'example', vmid: 105, name: 'test', status: 'stopped' },
   { type: 'storage', node: 'example', storage: 'storage' },
 ]
+test('SSH et import JSON appliquent la même règle aux modèles', () => {
+  for (const template of [true, 1, '1', '0', false, 0]) {
+    const data = [...raw, { ...raw[1], vmid: 900, template }]
+    assert.deepEqual(
+      normalize(data, null).guests.map((g) => g.id),
+      parseReport(JSON.stringify(data)).guests.map((g) => g.id),
+    )
+  }
+})
 test('Arguments fixes, sans mot de passe ni shell local', async () => {
   const args = sshArgs(c)
   for (const arg of [

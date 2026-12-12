@@ -2,9 +2,10 @@ import { integration } from './integrations.mjs'
 import { advice } from './advice.mjs'
 import { operations } from './operations.mjs'
 import { auth, allowed } from './access.mjs'
-import { monitor, matchToken, prometheus } from './monitor.mjs'
+import { monitor, prometheus } from './monitor.mjs'
+import { validateTokens, matchToken } from './tokens.mjs'
 import { collector } from './pve.mjs'
-import { openProjects, projectsAPI } from './projects.mjs'
+import { openProjects, projectsAPI, sharedProject } from './projects.mjs'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { localConfig, readInventory } from './inventory.mjs'
@@ -43,7 +44,8 @@ export function makeServer({
 } = {}) {
   let db
   const store = () => (db ??= projectStore())
-  const security = auth({ users, publicOrigin, proxyToken, ldap, sso }, store)
+  validateTokens({ proxy: proxyToken, api: apiToken, metrics: metricsToken })
+  const security = auth({ users, publicOrigin, proxyToken, ldap, sso, localAI }, store)
   const ops = operations(profiles, !!(writes && users && publicOrigin), (id, kind, text) =>
     store().log({ id, kind, text, at: Date.now() }),
   )
@@ -75,10 +77,10 @@ export function makeServer({
     )
       return json(403, { error: 'Origine refusée.' })
     if (req.url === '/metrics' && req.method === 'GET') {
-      if (!matchToken(req.headers.authorization, metricsToken))
+      if (!matchToken(req.headers.authorization, metricsToken, 'metrics'))
         return json(403, { error: 'Accès refusé.' })
       try {
-        const data = prometheus(store().all(), pve.status())
+        const data = prometheus(store().metrics(), pve.status())
         res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' })
         return res.end(data)
       } catch {
@@ -86,12 +88,7 @@ export function makeServer({
       }
     }
     if (req.url.startsWith('/api/v1/')) {
-      if (
-        req.method !== 'GET' ||
-        !apiToken ||
-        apiToken.length < 32 ||
-        !matchToken(req.headers.authorization, apiToken)
-      )
+      if (req.method !== 'GET' || !matchToken(req.headers.authorization, apiToken, 'api'))
         return json(403, {})
       const path = req.url.match(
         /^\/api\/v1\/projects(?:\/([\da-f-]{36})(?:\/(versions)(?:\/([1-9]\d{0,9}))?)?)?$/,
@@ -100,18 +97,15 @@ export function makeServer({
       try {
         const [, id, list, rev] = path
         const db = store()
-        if (!id)
+        if (!id) return json(200, db.list({ projects: apiProjects }))
+        if (!apiProjects.includes(id)) return json(404, {})
+        if (list && !rev)
           return json(
             200,
-            db
-              .all()
-              .filter((p) => apiProjects.includes(p.id))
-              .map(({ id, name, saved, rev }) => ({ id, name, saved, rev })),
+            db.revisions(id, (p) => p.id === id),
           )
-        if (!apiProjects.includes(id)) return json(404, {})
-        if (list && !rev) return json(200, db.revisions(id))
         const project = db.get(id, rev ? Number(rev) : undefined)
-        return project ? json(200, project) : json(404, {})
+        return project ? json(200, sharedProject(project)) : json(404, {})
       } catch {
         return json(503, {})
       }
@@ -169,6 +163,7 @@ export function makeServer({
         try {
           return await projectsAPI(req, json, store(), {
             role: user.role,
+            scope: { projects: user.projects, clients: user.clients },
             can: (p) => allowed(user, p),
             log: (action) => {
               if (users) security.log(user.name, action)

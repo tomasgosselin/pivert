@@ -85,6 +85,27 @@ test('Collectes non superposées, préservation de la cible et de la dernière m
   assert.equal(db.get(profile.id).rev, 3)
   assert.equal(c.status()[0].failed, true)
 })
+test('Un profil ne réattribue pas automatiquement un projet à un client différent', async (t) => {
+  const db = openProjects(':memory:')
+  const p = config({ ...input, meta: { client: 'A' } })
+  const c = collector(
+    [p],
+    () => db,
+    () => fake,
+  )
+  t.after(() => {
+    c.close()
+    db.close()
+  })
+  assert.equal((await c.sync(p)).rev, 1)
+  const changed = db.save({ ...db.get(p.id), meta: { client: 'B' } })
+  assert.equal((await c.sync(p)).failed, true)
+  assert.equal(c.status()[0].clientConflict, true)
+  assert.deepEqual(db.get(p.id), changed)
+  p.meta.client = 'B'
+  assert.equal((await c.sync(p)).rev, 3)
+  assert.equal(c.status()[0].clientConflict, false)
+})
 test('Connecteur HTTP autorise uniquement les profils du serveur', async (t) => {
   const server = makeServer({
     profiles: [profile],

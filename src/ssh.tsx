@@ -1,7 +1,7 @@
 import { tr } from './messages.ts'
 import { l } from './locale.ts'
 import { useState, useEffect, useContext, useRef } from 'react'
-import { UserContext } from './Gate.tsx'
+import { RuntimeContext } from './Gate.tsx'
 import { SshAccess } from './ssh-access.tsx'
 import { KeyRound, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Heading, Notice, Status, useUI } from './ui.tsx'
@@ -29,12 +29,10 @@ async function request(path: string) {
   if (!res.ok) throw new Error(tr(json.error))
   return json
 }
-export function SSH({ explore }: { explore: (report: Report) => void }) {
+export default function SSH({ explore }: { explore: (report: Report) => void }) {
   const { go } = useUI()
-  const shared = !!useContext(UserContext)
+  const { team, ssh, offline } = useContext(RuntimeContext)
   const result = useRef<HTMLElement>(null)
-  const offline =
-    location.protocol === 'file:' || document.querySelector('meta[name="pivert-offline"]') !== null
   const [config, setConfig] = useState<Config>()
   const [data, setData] = useState<Inventory>()
   const [error, setError] = useState('')
@@ -55,12 +53,12 @@ export function SSH({ explore }: { explore: (report: Report) => void }) {
     }
   }
   useEffect(() => {
-    if (!offline && !shared) void load()
-  }, [offline, shared])
+    if (ssh) void load()
+  }, [ssh])
   useEffect(() => {
     if (data) result.current?.scrollIntoView({ block: 'nearest' })
   }, [data])
-  if (shared)
+  if (team)
     return (
       <>
         <Heading title={tr('Connexion SSH')} />

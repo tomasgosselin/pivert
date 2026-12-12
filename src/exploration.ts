@@ -1,6 +1,7 @@
 import { tr } from './messages.ts'
 import {
   diskLinks,
+  isTemplate,
   stores,
   resourceStores,
   filterSummary,
@@ -77,6 +78,8 @@ export type Board = {
   // undefined = question ouverte, null = aucune VM identifiée comme OPNsense.
   gateway?: number | null
   moves: Record<string, string>
+  // Manual targets for known guests whose current interfaces could not be read.
+  pendingMoves?: Record<string, string>
 }
 export const limit = 2 * 1024 * 1024
 export const validBridge = (v: unknown): v is string =>
@@ -169,13 +172,7 @@ export function parseReport(text: string): Report {
     if (nodes.length !== 1) throw new Error(tr('Un relevé d’un seul nœud Proxmox est attendu.'))
     const name = nodes[0].node
     const guests = parsed
-      .filter(
-        (r) =>
-          (r.type === 'lxc' || r.type === 'qemu') &&
-          r.template !== 1 &&
-          r.template !== '1' &&
-          r.template !== true,
-      )
+      .filter((r) => (r.type === 'lxc' || r.type === 'qemu') && !isTemplate(r.template))
       .map((r) => {
         if (r.node !== name) throw new Error(tr('Le relevé contient plusieurs hôtes.'))
         return {

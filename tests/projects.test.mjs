@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { openProjects } from '../server/projects.mjs'
 import { makeServer } from '../server/app.mjs'
 import { example } from '../src/exploration.ts'
-import { normalizeProject, importProject, projectFormat } from '../src/projects.ts'
+import { mergeReport, normalizeProject, importProject, projectFormat } from '../src/projects.ts'
 const sample = () => ({
   id: crypto.randomUUID(),
   rev: 0,
@@ -34,6 +34,30 @@ test('Import autonome, champs filtrés, identités indépendantes et refus des r
     assert.throws(() => normalizeProject({ ...project, board: { ...project.board, ...bad } }))
   }
   assert.throws(() => normalizeProject({ ...project, keep: 0 }))
+})
+test('Une interface non lue conserve sa cible sans simuler une observation', (t) => {
+  const db = openProjects(':memory:')
+  t.after(() => db.close())
+  const first = db.save({ ...sample(), keep: 1 })
+  const incomplete = structuredClone(first.board.report)
+  incomplete.guests.find((g) => g.id === 101).ports = null
+  let latest = first
+  for (let i = 0; i < 2; i++) {
+    db.save({ ...latest, board: mergeReport(latest, incomplete) })
+    latest = db.get(first.id)
+    assert.equal(latest.board.report.guests.find((g) => g.id === 101).ports, null)
+    assert.deepEqual(latest.board.moves, {})
+    assert.deepEqual(latest.board.pendingMoves, first.board.moves)
+  }
+  const restored = mergeReport(latest, first.board.report)
+  assert.deepEqual(restored.moves, first.board.moves)
+  assert.equal(restored.pendingMoves, undefined)
+  const changed = structuredClone(first.board.report)
+  changed.guests.find((g) => g.id === 101).name = 'remplacement'
+  assert.deepEqual(mergeReport(latest, changed).moves, {})
+  assert.throws(() =>
+    normalizeProject({ ...first, board: { ...first.board, pendingMoves: first.board.moves } }),
+  )
 })
 test('SQLite persiste, détecte les écritures concurrentes et limite chaque historique séparément', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pivert-'))

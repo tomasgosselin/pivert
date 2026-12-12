@@ -2,7 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Pivert",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "description": "Lecture des UUID autorisés, y compris leurs versions historiques. Les données globales de cluster et les historiques PBS sont réservés aux administrateurs et exclus de cette API."
   },
   "security": [
     {

@@ -1,14 +1,17 @@
 import { useEffect, useState, createContext, type ReactNode } from 'react'
 import { l } from './locale.ts'
-import { api, offline } from './library.ts'
+import { api } from './library.ts'
+import { capabilities, offline } from './runtime.ts'
 import { Notice } from './ui.tsx'
 
 type Session = {
   sso?: boolean
   server: boolean
+  localAI?: boolean
   user: { name: string; role: string; proxy?: boolean } | null
 }
 export const UserContext = createContext<Session['user']>(null)
+export const RuntimeContext = createContext(capabilities(true))
 export function Gate({ children }: { children: ReactNode }) {
   const [session, set] = useState<Session>()
   const [error, warn] = useState(location.hash === '#sso-failed')
@@ -26,7 +29,9 @@ export function Gate({ children }: { children: ReactNode }) {
     const timer = setInterval(() => void check(), 60000)
     return () => clearInterval(timer)
   }, [])
-  if (offline || (session && !session.server)) return children
+  const runtime = capabilities(offline, !!session?.server, !!session?.localAI)
+  if (offline || (session && !session.server))
+    return <RuntimeContext.Provider value={runtime}>{children}</RuntimeContext.Provider>
   if (session?.user)
     return (
       <>
@@ -44,8 +49,8 @@ export function Gate({ children }: { children: ReactNode }) {
             </button>
           )}
         </div>
-        <UserContext.Provider key={session.user.name} value={session.user}>
-          {children}
+        <UserContext.Provider key={session.user.name + '/' + session.user.role} value={session.user}>
+          <RuntimeContext.Provider value={runtime}>{children}</RuntimeContext.Provider>
         </UserContext.Provider>
       </>
     )

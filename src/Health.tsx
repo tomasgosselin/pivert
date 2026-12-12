@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
 import { Bell, Activity } from 'lucide-react'
-import { api } from './library.ts'
+import { api, loadDetail } from './library.ts'
+import type { Guest } from './exploration.ts'
 import { l, locale } from './locale.ts'
 import { Notice } from './ui.tsx'
-import type { Project } from './projects.ts'
+import type { Overview } from './timeline.ts'
 import { size } from './FleetStats.tsx'
-import { sample } from './timeline.ts'
 
 type Journal = {
   limits: { cpu: number; ram: number; storage: number }
@@ -75,11 +75,29 @@ export function Notifications({ reload }: { reload: () => void }) {
     </details>
   )
 }
-export function Health({ project }: { project: Project }) {
-  const s = sample(project)
+export function Health({ project }: { project: Overview }) {
+  const s = project
+  const [expanded, toggle] = useState(false)
+  const [guests, setGuests] = useState<Guest[]>()
+  const [error, warn] = useState(false)
+  useEffect(() => {
+    if (!expanded || guests) return
+    let live = true
+    warn(false)
+    loadDetail(project)
+      .then((p) => {
+        if (live) setGuests(p.board.report.guests)
+      })
+      .catch(() => {
+        if (live) warn(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [expanded, guests, project])
   const percent = (n?: number | null) => (n == null ? '—' : n.toFixed(1) + '%')
   return (
-    <details className="pv-health">
+    <details className="pv-health" onToggle={(e) => toggle(e.currentTarget.open)}>
       <summary>
         <Activity size={14} />
         {(['cpu', 'ram', 'storage'] as const).map((field, i) => (
@@ -94,27 +112,33 @@ export function Health({ project }: { project: Project }) {
         ))}
       </summary>
       <div className="pv-diff">
-        {project.board.report.guests.map((g) => (
-          <div key={g.id}>
-            <b>
-              {g.kind} {g.id} · {g.name}{' '}
-              {g.metrics?.status === 'running' &&
-              g.metrics.cpu != null &&
-              g.metrics.cpu < 0.03 &&
-              g.metrics.mem != null &&
-              g.metrics.maxmem &&
-              g.metrics.mem / g.metrics.maxmem < 0.25
-                ? ' · ' + l('Faible usage instantané', 'Low current usage')
-                : ''}
-            </b>
-            <small>
-              {g.metrics?.status ?? '?'} · CPU{' '}
-              {percent(g.metrics?.cpu != null ? 100 * g.metrics.cpu : null)} · RAM {size(g.metrics?.mem)}{' '}
-              / {size(g.metrics?.maxmem)} · ↓ {size(g.metrics?.netin)} ↑ {size(g.metrics?.netout)} · HA{' '}
-              {g.metrics?.hastate ?? '—'}
-            </small>
-          </div>
-        ))}
+        {error && (
+          <Notice error>
+            {l('Actualise le parc pour consulter les mesures.', 'Refresh the fleet to load metrics.')}
+          </Notice>
+        )}
+        {expanded &&
+          guests?.map((g) => (
+            <div key={g.id}>
+              <b>
+                {g.kind} {g.id} · {g.name}{' '}
+                {g.metrics?.status === 'running' &&
+                g.metrics.cpu != null &&
+                g.metrics.cpu < 0.03 &&
+                g.metrics.mem != null &&
+                g.metrics.maxmem &&
+                g.metrics.mem / g.metrics.maxmem < 0.25
+                  ? ' · ' + l('Faible usage instantané', 'Low current usage')
+                  : ''}
+              </b>
+              <small>
+                {g.metrics?.status ?? '?'} · CPU{' '}
+                {percent(g.metrics?.cpu != null ? 100 * g.metrics.cpu : null)} · RAM{' '}
+                {size(g.metrics?.mem)} / {size(g.metrics?.maxmem)} · ↓ {size(g.metrics?.netin)} ↑{' '}
+                {size(g.metrics?.netout)} · HA {g.metrics?.hastate ?? '—'}
+              </small>
+            </div>
+          ))}
       </div>
     </details>
   )

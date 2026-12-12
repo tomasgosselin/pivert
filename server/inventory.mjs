@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { inventoryCommand, resourceStores } from '../src/host.ts'
+import { inventoryCommand, resourceStores, isTemplate } from '../src/host.ts'
 
 const run = promisify(execFile)
 const configURL = new URL('../host.local.json', import.meta.url)
@@ -95,7 +95,13 @@ export function normalize(data, opnsenseVmid) {
   const number = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
   const label = (v) => String(v ?? '').slice(0, 100)
   const guests = data
-    .filter((r) => ['lxc', 'qemu'].includes(r.type) && r.node === node.node && Number.isInteger(r.vmid))
+    .filter(
+      (r) =>
+        ['lxc', 'qemu'].includes(r.type) &&
+        !isTemplate(r.template) &&
+        r.node === node.node &&
+        Number.isInteger(r.vmid),
+    )
     .map((r) => ({
       name: label(r.name || r.id),
       id: r.vmid,

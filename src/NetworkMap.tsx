@@ -4,9 +4,9 @@ import { consolidate } from './fleet.ts'
 import { segment, segmentKey } from './exploration.ts'
 import { l } from './locale.ts'
 import { Notice } from './ui.tsx'
-import type { Project } from './projects.ts'
+import type { Overview } from './timeline.ts'
 
-export function NetworkMap({ projects, open }: { projects: Project[]; open: (p: Project) => void }) {
+export function NetworkMap({ projects, open }: { projects: Overview[]; open: (p: Overview) => void }) {
   const { networks } = consolidate(projects)
   const [selected, select] = useState('')
   const group = networks.find((n) => n.key === selected) ?? networks[0]

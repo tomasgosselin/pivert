@@ -2,10 +2,9 @@ import { coverage } from '../src/infra.ts'
 import { dossier } from '../src/reports.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { timingSafeEqual } from 'node:crypto'
 import nodemailer from 'nodemailer'
-import { dataDir } from './projects.mjs'
-import { ensure } from '../src/projects.ts'
+import { dataDir, sharedProject } from './projects.mjs'
+import { ensure, isId } from '../src/projects.ts'
 import { sample, diff } from '../src/timeline.ts'
 
 export function settings(raw = {}) {
@@ -25,7 +24,12 @@ export function settings(raw = {}) {
   const channels = raw.channels ?? []
   ensure(
     Array.isArray(channels) &&
-      channels.every((c) => ['telegram', 'discord', 'teams', 'webhook', 'email'].includes(c.type)),
+      channels.every(
+        (c) =>
+          ['telegram', 'discord', 'teams', 'webhook', 'email'].includes(c?.type) &&
+          !Object.hasOwn(c, 'id') &&
+          (!Object.hasOwn(c, 'ids') || (Array.isArray(c.ids) && c.ids.every(isId))),
+      ),
   )
   return { limits, maintenance, channels, reports }
 }
@@ -109,25 +113,33 @@ export async function deliver(c, text, project) {
   await response.body?.cancel()
   ensure(response.ok)
 }
-export function conditions(project, limits) {
-  if (!project) return ['unavailable']
+export function conditions(project, limits, before = new Set()) {
+  if (!project) return [...new Set([...before, 'unavailable'])]
   const s = sample(project)
-  const alarms = []
-  if (project.infra?.quorate === false) alarms.push('quorum')
-  if (project.infra?.pbs && !project.infra.snapshots) alarms.push('PBS unavailable')
+  // Only an observed good value clears an incident. Missing values keep its prior state.
+  const alarms = new Set(before)
+  alarms.delete('unavailable')
+  function observe(name, problem) {
+    if (problem === true) alarms.add(name)
+    if (problem === false) alarms.delete(name)
+  }
+  const infra = project.infra
+  if (infra?.quorate != null) observe('quorum', !infra.quorate)
+  if (infra?.pbs) observe('PBS unavailable', !infra.snapshots)
   for (const row of coverage(project) ?? [])
-    if (row.stale) alarms.push('backup · ' + row.g.kind + ' ' + row.g.id)
-  for (const key of ['cpu', 'ram']) if (s[key] != null && s[key] >= limits[key]) alarms.push(key)
+    observe('backup · ' + row.g.kind + ' ' + row.g.id, row.stale)
+  for (const key of ['cpu', 'ram']) if (s[key] != null) observe(key, s[key] >= limits[key])
   for (const volume of project.board.report.storage ?? []) {
-    if (volume.active === false) alarms.push('offline · ' + volume.storage)
-    else if (volume.total && volume.used != null && (100 * volume.used) / volume.total >= limits.storage)
-      alarms.push('storage · ' + volume.storage)
+    if (volume.active != null) observe('offline · ' + volume.storage, !volume.active)
+    if (volume.active === true && volume.total && volume.used != null)
+      observe('storage · ' + volume.storage, (100 * volume.used) / volume.total >= limits.storage)
   }
   for (const g of project.board.report.guests) {
-    if (['stopped', 'paused', 'offline'].includes(g.metrics?.status))
-      alarms.push('stopped · ' + g.kind + ' ' + g.id)
+    const status = g.metrics?.status
+    if (['running', 'stopped', 'paused', 'offline'].includes(status))
+      observe('stopped · ' + g.kind + ' ' + g.id, status !== 'running')
   }
-  return alarms
+  return [...alarms]
 }
 export function monitor(store, config = settings(), send = deliver, now = Date.now) {
   const active = new Map()
@@ -144,7 +156,7 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
     log(id, kind, text)
     if (!muted(id))
       for (const c of config.channels) {
-        if (c.ids && !c.ids.includes(id)) continue
+        if (Object.hasOwn(c, 'ids') && (!Array.isArray(c.ids) || !c.ids.includes(id))) continue
         void Promise.resolve()
           .then(() => send(c, 'Pivert · ' + kind + ' · ' + text, project))
           .catch(() => log(id, 'delivery', c.type))
@@ -153,9 +165,7 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
   function update(profile, previous, p) {
     const id = profile.id
     const before = active.get(id) ?? new Set()
-    const current = new Set(conditions(p, config.limits))
-    // A failed collection cannot resolve resource alerts.
-    if (!p) for (const key of before) current.add(key)
+    const current = new Set(conditions(p, config.limits, before))
     for (const key of current) if (!before.has(key)) publish(id, 'alert', profile.name + ' · ' + key)
     for (const key of before) if (!current.has(key)) publish(id, 'resolved', profile.name + ' · ' + key)
     if (!muted(id)) active.set(id, current)
@@ -168,8 +178,9 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
     const db = store()
     for (const period of config.reports) {
       const span = period === 'daily' ? 86400000 : 604800000
-      for (const p of db.all()) {
-        if (muted(p.id) || !db.due(p.id, period, now(), span)) continue
+      for (const { id } of db.list()) {
+        if (muted(id) || !db.due(id, period, now(), span)) continue
+        const p = sharedProject(db.get(id))
         const s = sample(p)
         publish(
           p.id,
@@ -210,16 +221,9 @@ export function monitor(store, config = settings(), send = deliver, now = Date.n
     }),
   }
 }
-export function matchToken(header, token) {
-  if (!token || token.length < 24) return false
-  const a = Buffer.from(header ?? ''),
-    b = Buffer.from('Bearer ' + token)
-  return a.length === b.length && timingSafeEqual(a, b)
-}
-export function prometheus(projects, profiles) {
+export function prometheus(points, profiles) {
   const lines = []
-  for (const p of projects) {
-    const s = sample(p)
+  for (const s of points) {
     for (const key of ['guests', 'issues', 'cpu', 'ram', 'storage'])
       if (s[key] != null)
         lines.push(
@@ -227,11 +231,11 @@ export function prometheus(projects, profiles) {
             key +
             (key === 'guests' || key === 'issues' ? '' : '_percent') +
             '{project="' +
-            p.id +
+            s.id +
             '"} ' +
             s[key],
         )
-    lines.push('pivert_saved_seconds{project="' + p.id + '"} ' + p.saved / 1000)
+    lines.push('pivert_saved_seconds{project="' + s.id + '"} ' + s.saved / 1000)
   }
   for (const p of profiles)
     if (p.last) lines.push('pivert_up{project="' + p.id + '"} ' + (p.failed ? 0 : 1))

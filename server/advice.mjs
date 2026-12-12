@@ -1,3 +1,5 @@
+import { fetchJSON } from './http-json.mjs'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ensure, caption, isId } from '../src/projects.ts'
@@ -54,7 +56,7 @@ export function facts(db, ids) {
   return ids.map((id, index) => {
     const p = db.get(id)
     ensure(p)
-    const { saved, rev, ...metrics } = sample(p)
+    const { saved, rev, population, ...metrics } = sample(p)
     const old = rev > 1 ? db.get(id, rev - 1) : null
     const changes = old
       ? diff(old.board, p.board).map((c) => ({
@@ -99,47 +101,48 @@ export async function infer(model, task, lang, data, send = fetch) {
     },
     { role: 'user', content: encoded },
   ]
-  const res = await send(model.url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ model: model.model, stream: false, messages }),
-    redirect: 'error',
-    signal: AbortSignal.timeout(120000),
-  })
-  ensure(res.ok && res.body)
-  let length = 0
-  const chunks = []
-  for await (const chunk of res.body) {
-    length += chunk.length
-    ensure(length <= 512000)
-    chunks.push(chunk)
-  }
-  const reply = JSON.parse(Buffer.concat(chunks).toString())
+  const reply = await fetchJSON(
+    send,
+    model.url,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model: model.model, stream: false, messages }),
+    },
+    { timeout: 120000, maxBytes: 512000 },
+  )
   const text =
     model.provider === 'ollama' ? reply.message?.content : reply.choices?.[0]?.message?.content
   ensure(typeof text === 'string' && text.trim())
   return text.slice(0, 32000)
 }
-export async function advice(req, json, providers, store) {
+const fingerprint = (values) => createHash('sha256').update(JSON.stringify(values)).digest('base64url')
+const modelId = (p) => fingerprint([p.provider, p.name, p.url, p.model, p.keyEnv])
+export async function advice(req, json, providers, store, send = fetch) {
   try {
     if (req.method === 'GET' && req.url === '/api/advice')
       return json(
         200,
-        providers.map(({ name, model, local, url }) => ({
-          name,
-          model,
-          local,
-          origin: new URL(url).origin,
+        providers.map((p) => ({
+          id: modelId(p),
+          name: p.name,
+          model: p.model,
+          local: p.local,
+          origin: new URL(p.url).origin,
         })),
       )
     if (req.method !== 'POST') return json(404, {})
     const body = await readBody(req, 2048)
+    const provider = providers.find((p) => modelId(p) === body.model)
+    if (!provider) return json(404, {})
     const data = facts(store(), body.ids)
-    if (req.url === '/api/advice/preview') return json(200, data)
-    if (req.url !== '/api/advice/ask' || !Number.isInteger(body.model) || !providers[body.model])
-      return json(404, {})
-    ensure(body.confirm === true && data.every((p, i) => p.rev === body.revs[i]))
-    return json(200, { text: await infer(providers[body.model], body.task, body.lang, data) })
+    // Detect stale previews even if two projects have the same revision number.
+    // Authentication and administrator checks remain in app.mjs.
+    const preview = fingerprint([body.model, body.ids, data])
+    if (req.url === '/api/advice/preview') return json(200, { data, preview })
+    if (req.url !== '/api/advice/ask') return json(404, {})
+    ensure(body.confirm === true && body.preview === preview)
+    return json(200, { text: await infer(provider, body.task, body.lang, data, send) })
   } catch {
     return json(422, {})
   }

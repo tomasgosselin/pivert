@@ -15,6 +15,7 @@ async function run() {
     tokenEnv: 'PIVERT_TEST_TOKEN',
   })
   const server = makeServer({
+    localAI: true,
     profiles: [profile],
     connect: () => async (path) => {
       if (path === '/cluster/resources')
@@ -36,9 +37,11 @@ async function run() {
     const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
     page.setDefaultTimeout(7500)
     const errors = []
+    const requests = []
     page.on('pageerror', (e) => errors.push(e.message))
     let offline = true
     page.on('request', (req) => {
+      requests.push(new URL(req.url()).pathname)
       if (offline && /^https?:/.test(req.url())) errors.push('unexpected external request')
     })
     const button = (name, target = page) =>
@@ -119,6 +122,22 @@ async function run() {
     await button('Actualiser le relevé').waitFor()
     await button('Inventaires').click()
     await button('Versions · 1').waitFor()
+    assert.ok(requests.includes('/api/projects/overview'))
+    assert.ok(!requests.includes('/api/projects/' + profile.id + '/1'))
+    const mark = requests.length
+    await Promise.all([page.waitForResponse('**/api/projects/index'), button('Actualiser').click()])
+    assert.deepEqual(
+      requests.slice(mark).filter((path) => path.startsWith('/api/projects')),
+      ['/api/projects/index'],
+    )
+    await page.locator('.pv-health summary').click()
+    await page
+      .locator('.pv-health')
+      .getByText(/test-vm/)
+      .waitFor()
+    await button('Assistant').click()
+    await page.getByText('IA locale uniquement', { exact: true }).waitFor()
+    assert.ok(!requests.some((url) => url.startsWith('/api/assistant/')))
     assert.deepEqual(errors, [])
     console.log('Fleet OK · 42 offline revisions, maps, policy, IPv6, mock PVE live reporting')
   } finally {

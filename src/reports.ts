@@ -304,7 +304,7 @@ export function diagram(p: Project) {
     height,
   }
 }
-export function reportHTML(projects: Project[], title: string, logo = '') {
+export function reportHTML(projects: Project[], title: string, logo = '', data = tables(projects)) {
   const brand = /^data:image\/(png|jpeg);base64,[a-zA-Z0-9+/=]+$/.test(logo)
     ? '<img alt="" height="64" src="' + logo + '">'
     : ''
@@ -330,7 +330,7 @@ export function reportHTML(projects: Project[], title: string, logo = '') {
           '</p>',
       )
       .join('') +
-    Object.entries(tables(projects))
+    Object.entries(data)
       .map(
         ([title, rows]) =>
           '<h2>' +
@@ -350,10 +350,9 @@ export function reportHTML(projects: Project[], title: string, logo = '') {
     '</body></html>'
   )
 }
-export function dossier(projects: Project[], title: string, logo = '') {
-  const data = tables(projects)
+export function dossier(projects: Project[], title: string, logo = '', data = tables(projects)) {
   const files: Record<string, Uint8Array> = {
-    'rapport.html': strToU8(reportHTML(projects, title, logo)),
+    'rapport.html': strToU8(reportHTML(projects, title, logo, data)),
     'inventaire.xlsx': excel(data),
   }
   for (const [name, body] of Object.entries(automationFiles(projects)))

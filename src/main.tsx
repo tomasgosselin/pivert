@@ -1,7 +1,7 @@
-import { Projects, useLibrary } from './Projects.tsx'
+import { useLibrary } from './useLibrary.tsx'
 import { tr } from './messages.ts'
 import { Gate, UserContext } from './Gate.tsx'
-import { useContext, useState, useEffect, useRef, useLayoutEffect } from 'react'
+import { lazy, Suspense, useContext, useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Folders,
@@ -50,7 +50,7 @@ import { catalog } from './catalog.ts'
 import { Dashboard, InstanceList } from './dashboard.tsx'
 import { Catalog, Deploy, Details, Remove } from './deploy.tsx'
 import { Topology, Zones, Rules, ZoneForm, Access, History } from './network.tsx'
-import { SSH } from './ssh.tsx'
+import './ssh-client.ts'
 import { Exploration } from './explore.tsx'
 import { Diagnostics } from './diagnostics.tsx'
 import { language, setLanguage, l } from './locale.ts'
@@ -63,6 +63,8 @@ import './theme.css'
 import './assistant.css'
 import './fleet.css'
 
+const Projects = lazy(() => import('./Projects.tsx'))
+const SSH = lazy(() => import('./ssh.tsx'))
 const storageKey = 'pve-manager.demo.v1'
 const groups: [string, Page[]][] = [
   ['Infrastructure', ['home', 'projects', 'explore', 'instances', 'storage', 'catalog']],
@@ -641,28 +643,30 @@ function App() {
           <main>
             {library.error && <Notice error>{library.error}</Notice>}
             {library.dialog}
-            {page === 'projects' ? (
-              <Projects board={board} library={library} />
-            ) : diagnostic ? (
-              <Diagnostics storage={page === 'storage'} board={board} update={setBoard} />
-            ) : page === 'explore' ? (
-              <Exploration board={board} update={setBoard} library={library} />
-            ) : page === 'ssh' ? (
-              <SSH
-                explore={(report) => {
-                  if (
-                    board.origin !== 'example' &&
-                    board.origin !== 'drawing' &&
-                    !window.confirm(tr('Remplacer la carte et les affectations en mémoire ?'))
-                  )
-                    return
-                  setBoard(withReport(report, board, 'ssh'))
-                  go('explore')
-                }}
-              />
-            ) : View ? (
-              <View />
-            ) : null}
+            <Suspense fallback={<p role="status">…</p>}>
+              {page === 'projects' ? (
+                <Projects board={board} library={library} />
+              ) : diagnostic ? (
+                <Diagnostics storage={page === 'storage'} board={board} update={setBoard} />
+              ) : page === 'explore' ? (
+                <Exploration board={board} update={setBoard} library={library} />
+              ) : page === 'ssh' ? (
+                <SSH
+                  explore={(report) => {
+                    if (
+                      board.origin !== 'example' &&
+                      board.origin !== 'drawing' &&
+                      !window.confirm(tr('Remplacer la carte et les affectations en mémoire ?'))
+                    )
+                      return
+                    setBoard(withReport(report, board, 'ssh'))
+                    go('explore')
+                  }}
+                />
+              ) : View ? (
+                <View />
+              ) : null}
+            </Suspense>
           </main>
         </div>
         {!user && (

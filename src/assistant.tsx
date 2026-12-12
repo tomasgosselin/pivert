@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { Notice, Shell, useUI } from './ui.tsx'
-import { ask, failure, offline, useChatGPT } from './chatgpt.ts'
+import { ask, failure, useChatGPT } from './chatgpt.ts'
 import { language, l } from './locale.ts'
 import {
   maxContext,
@@ -62,7 +62,7 @@ function Usage() {
 }
 function SignIn({ auth }: { auth: ReturnType<typeof useChatGPT> }) {
   const { act, busy, pending, session, link } = auth
-  if (offline)
+  if (auth.offline)
     return (
       <div className="ai-login">
         <CloudOff size={21} />
@@ -71,6 +71,19 @@ function SignIn({ auth }: { auth: ReturnType<typeof useChatGPT> }) {
           {tr('Tu peux examiner la carte et les données filtrées ici. Pour discuter, lance')}{' '}
           <code>Start.cmd</code> {l('sous Windows ou', 'on Windows or')} <code>pnpm start</code>{' '}
           {tr('sur ton poste et ouvre Pivert dans ton navigateur.')}
+        </p>
+      </div>
+    )
+  if (!auth.chatGPT)
+    return (
+      <div className="ai-login">
+        <CloudOff size={21} />
+        <h3>{l('IA locale uniquement', 'Local AI only')}</h3>
+        <p>
+          {l(
+            'ChatGPT est désactivé sur ce serveur. Les modèles locaux sont disponibles dans Mon parc si tu en as configuré.',
+            'ChatGPT is disabled on this server. Configured local models are available in My fleet.',
+          )}
         </p>
       </div>
     )
@@ -247,9 +260,7 @@ export function Assistant({ open, close, source, update }: Props) {
     : [
         [
           tr('Comment commencer ?'),
-          tr(
-            'Comment réaliser un inventaire de mon hôte Proxmox sans donner de clé SSH à Pivert ?',
-          ),
+          tr('Comment réaliser un inventaire de mon hôte Proxmox sans donner de clé SSH à Pivert ?'),
         ],
       ]
 
@@ -477,7 +488,7 @@ export function Assistant({ open, close, source, update }: Props) {
                 </button>
               )}
               {!active && <SignIn auth={auth} />}
-              {!offline && !auth.pending && (
+              {auth.chatGPT && !auth.pending && (
                 <div className="ai-prompts">
                   {suggestions.map(([title, prompt], i) => (
                     <button key={title} onClick={() => pick(prompt)}>
@@ -529,7 +540,7 @@ export function Assistant({ open, close, source, update }: Props) {
           )}
         </div>
         <div className="ai-compose">
-          {!offline && (
+          {auth.chatGPT && (
             <div className="ai-settings">
               <label>
                 {l('Modèle', 'Model')}
@@ -593,7 +604,7 @@ export function Assistant({ open, close, source, update }: Props) {
           {turns.length > 0 && !follow && (
             <small>{tr('Le prochain message ouvrira une nouvelle discussion.')}</small>
           )}
-          {!offline && (
+          {auth.chatGPT && (
             <form onSubmit={send} className="ai-form">
               <textarea
                 ref={field}

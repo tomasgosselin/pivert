@@ -2,13 +2,13 @@ import { Boxes, Server, HardDrive, MemoryStick } from 'lucide-react'
 import { consolidate } from './fleet.ts'
 import { l, locale } from './locale.ts'
 import { gib } from './host.ts'
-import type { Project } from './projects.ts'
+import type { Overview } from './timeline.ts'
 
 export function size(bytes?: number | null) {
   if (bytes == null) return '—'
   return (bytes / gib).toLocaleString(locale(), { maximumFractionDigits: 1 }) + l(' Gio', ' GiB')
 }
-export function FleetStats({ projects }: { projects: Project[] }) {
+export function FleetStats({ projects }: { projects: Overview[] }) {
   const stats = consolidate(projects)
   const cards = [
     { label: l('Hôtes distincts', 'Unique hosts'), value: stats.hosts, icon: Server },

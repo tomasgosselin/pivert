@@ -1,8 +1,27 @@
-// Inline the local production bundle for a double-clickable, offline simulation.
+// The server loads features on demand. Build the offline variant in memory
+// so the single HTML file never depends on server chunks or network access.
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { build } from 'vite'
 
-const load = (path) => readFile(resolve('dist', path))
+const { output } = await build({
+  mode: 'standalone',
+  build: {
+    write: false,
+    modulePreload: false,
+    cssCodeSplit: false,
+    rolldownOptions: { output: { codeSplitting: false } },
+  },
+})
+const files = new Map(
+  output.map((asset) => [
+    asset.fileName,
+    Buffer.from(asset.type === 'chunk' ? asset.code : asset.source),
+  ]),
+)
+if (output.filter((asset) => asset.type === 'chunk').length !== 1)
+  throw new Error('Standalone build must be a single script')
+const load = (path) => (path === 'pivert.svg' ? readFile(resolve('public', path)) : files.get(path))
 const asset = async (path, mime) => 'data:' + mime + ';base64,' + (await load(path)).toString('base64')
 const logo = await asset('pivert.svg', 'image/svg+xml')
 const html = (await load('index.html')).toString()

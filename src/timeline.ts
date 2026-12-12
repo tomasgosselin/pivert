@@ -44,6 +44,10 @@ export function sample(p: Project) {
     rev: p.rev,
     saved: p.saved,
     guests: r.guests.length,
+    population: r.guests
+      .map((g) => g.kind + g.id)
+      .sort()
+      .join(','),
     issues: audit(p.board, p).length,
     cpu: m?.cpu != null ? 100 * m.cpu : null,
     ram: m?.maxmem && m.mem != null ? (100 * m.mem) / m.maxmem : null,
@@ -54,6 +58,42 @@ export function sample(p: Project) {
       r.guests.length > 0 && r.guests.every((g) => g.metrics?.netin != null && g.metrics.netout != null),
   }
 }
+// Keep search, VLAN maps and IPAM conflict detection usable without loading
+// the full project. An overview must never be accepted as a writable Project.
+export function overview(p: Project) {
+  const { id, rev, saved, name, meta, addresses } = p
+  const { cpu, ram, storage, issues } = sample(p)
+  const report = p.board.report
+  return {
+    id,
+    rev,
+    saved,
+    name,
+    meta,
+    addresses,
+    cpu,
+    ram,
+    storage,
+    issues,
+    cluster: p.infra ? (p.infra.cluster ?? report.name) : undefined,
+    board: {
+      report: {
+        name: report.name,
+        metrics: report.metrics,
+        storage: report.storage,
+        guests: report.guests.map(({ id, name, kind, ports, unprivileged }) => ({
+          id,
+          name,
+          kind,
+          ports,
+          unprivileged,
+        })),
+      },
+    },
+  }
+}
+export type Overview = ReturnType<typeof overview>
+
 // Require multiple observations over at least one full day. Forecast in days.
 export function forecast(data: Point[], key: 'storage' | 'ram') {
   const points = data
@@ -85,6 +125,8 @@ export function chart(rows: Point[]) {
       if (
         !r.trafficKnown ||
         !prev?.trafficKnown ||
+        !r.population ||
+        r.population !== prev.population ||
         r.guests !== prev.guests ||
         r.saved <= prev.saved ||
         r[field] < prev[field]
@@ -202,12 +244,14 @@ export function diff(a: Board, b: Board) {
     (z) => z.name + ' · ' + segmentKey(z),
     (u, v) => compare(segmentKey(v), l('Nom de zone', 'Zone name'), u.name, v.name),
   )
-  for (const k of new Set([...Object.keys(a.moves), ...Object.keys(b.moves)]))
+  const oldMoves = { ...a.pendingMoves, ...a.moves }
+  const newMoves = { ...b.pendingMoves, ...b.moves }
+  for (const k of new Set([...Object.keys(oldMoves), ...Object.keys(newMoves)]))
     compare(
       k,
       l('Affectation souhaitée', 'Desired placement'),
-      a.moves[k] ?? 'auto',
-      b.moves[k] ?? 'auto',
+      oldMoves[k] ?? 'auto',
+      newMoves[k] ?? 'auto',
     )
   return out
 }

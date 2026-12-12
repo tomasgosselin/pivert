@@ -301,6 +301,10 @@ export function collector(profiles, store, connect = connection, onEvent = () =>
       if (closed) return null
       const db = store(),
         previous = db.get(profile.id)
+      // The client is an access boundary. A sync must never transfer a project.
+      state.clientConflict =
+        !!previous && profile.meta?.client !== undefined && previous.meta?.client !== profile.meta.client
+      ensure(!state.clientConflict)
       const p = db.save({
         ...previous,
         infra,

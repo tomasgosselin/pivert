@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal, flushSync } from 'react-dom'
 import { Download, Printer } from 'lucide-react'
 import { Shell, Notice } from './ui.tsx'
 import { csv, diagram, dossier, excel, reportHTML, tables } from './reports.ts'
 import type { Project } from './projects.ts'
-import { l } from './locale.ts'
+import { l, language } from './locale.ts'
+import type { ArchiveRequest } from './report-worker.ts'
 
 function save(ext: string, data: string | Uint8Array | Blob) {
   const link = document.createElement('a')
@@ -34,7 +35,7 @@ async function png(p: Project) {
     URL.revokeObjectURL(url)
   }
 }
-export function Reports({ projects, close }: { projects: Project[]; close: () => void }) {
+export default function Reports({ projects, close }: { projects: Project[]; close: () => void }) {
   const [id, pick] = useState(projects[0].id)
   const [title, rename] = useState(
     l('Dossier technique', 'Technical report') + ' · ' + (projects[0].meta?.client || 'Pivert'),
@@ -42,7 +43,50 @@ export function Reports({ projects, close }: { projects: Project[]; close: () =>
   const [logo, brand] = useState('')
   const [error, warn] = useState(false)
   const p = projects.find((item) => item.id === id)!
-  const data = tables(projects)
+  const data = useMemo(() => {
+    let rows: ReturnType<typeof tables> | undefined
+    return () => (rows ??= tables(projects))
+  }, [projects])
+  const [printing, setPrinting] = useState(false)
+  const worker = useRef<Worker | null>(null)
+  const [packing, setPacking] = useState(false)
+  const [archiveError, setArchiveError] = useState(false)
+  useEffect(() => () => worker.current?.terminate(), [])
+  function archive() {
+    if (worker.current) return
+    setArchiveError(false)
+    const finish = (zip?: Uint8Array) => {
+      worker.current?.terminate()
+      worker.current = null
+      setPacking(false)
+      if (zip) save('zip', zip)
+      else setArchiveError(true)
+    }
+    try {
+      if (import.meta.env.MODE === 'standalone' || typeof Worker === 'undefined') {
+        finish(dossier(projects, title, logo, data()))
+        return
+      }
+      setPacking(true)
+      const task = new Worker(new URL('./report-worker.ts', import.meta.url), { type: 'module' })
+      worker.current = task
+      task.onmessage = (event: MessageEvent<Uint8Array>) => finish(event.data)
+      task.onerror = task.onmessageerror = () => finish()
+      task.postMessage({ projects, title, logo, language } satisfies ArchiveRequest)
+    } catch {
+      finish()
+    }
+  }
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true))
+    const after = () => setPrinting(false)
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => {
+      window.removeEventListener('beforeprint', before)
+      window.removeEventListener('afterprint', after)
+    }
+  }, [])
   async function logoFile(f?: File) {
     brand('')
     warn(false)
@@ -53,7 +97,6 @@ export function Reports({ projects, close }: { projects: Project[]; close: () =>
     reader.onerror = () => warn(true)
     reader.readAsDataURL(f)
   }
-  const html = reportHTML(projects, title, logo)
   return (
     <Shell
       wide
@@ -91,17 +134,20 @@ export function Reports({ projects, close }: { projects: Project[]; close: () =>
           </label>
         </div>
         <div className="actions">
-          <button className="primary" onClick={() => save('zip', dossier(projects, title, logo))}>
+          <button className="primary" onClick={archive} disabled={packing}>
             <Download size={15} />
-            {l('Dossier ZIP', 'ZIP archive')}
+            {packing ? l('Création du ZIP…', 'Creating archive…') : l('Dossier ZIP', 'ZIP archive')}
           </button>
-          <button className="secondary" onClick={() => save('xlsx', excel(data))}>
+          <button className="secondary" onClick={() => save('xlsx', excel(data()))}>
             Excel
           </button>
-          <button className="secondary" onClick={() => save('csv', csv(Object.values(data)[0]))}>
+          <button className="secondary" onClick={() => save('csv', csv(Object.values(data())[0]))}>
             CSV
           </button>
-          <button className="secondary" onClick={() => save('html', html)}>
+          <button
+            className="secondary"
+            onClick={() => save('html', reportHTML(projects, title, logo, data()))}
+          >
             HTML
           </button>
           <button className="secondary" onClick={() => window.print()}>
@@ -129,6 +175,11 @@ export function Reports({ projects, close }: { projects: Project[]; close: () =>
             PNG
           </button>
         </div>
+        {archiveError && (
+          <Notice error>
+            {l('Création du dossier ZIP impossible.', 'Could not create ZIP archive.')}
+          </Notice>
+        )}
         {error && (
           <Notice error>
             {l(
@@ -137,34 +188,36 @@ export function Reports({ projects, close }: { projects: Project[]; close: () =>
             )}
           </Notice>
         )}
-        {createPortal(
-          <div id="pv-print">
-            {logo && <img src={logo} alt="" height="64" />}
-            <h1>{title}</h1>
-            {projects.map((item) => (
-              <p key={item.id}>
-                {item.meta?.client} · {item.name} · r{item.rev} · {new Date(item.saved).toLocaleString()}
-              </p>
-            ))}
-            {Object.entries(data).map(([k, rows]) => (
-              <section key={k}>
-                <h2>{k}</h2>
-                <table>
-                  <tbody>
-                    {rows.map((r, i) => (
-                      <tr key={i}>
-                        {r.map((v, j) => (
-                          <td key={j}>{v}</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            ))}
-          </div>,
-          document.body,
-        )}
+        {printing &&
+          createPortal(
+            <div id="pv-print">
+              {logo && <img src={logo} alt="" height="64" />}
+              <h1>{title}</h1>
+              {projects.map((item) => (
+                <p key={item.id}>
+                  {item.meta?.client} · {item.name} · r{item.rev} ·{' '}
+                  {new Date(item.saved).toLocaleString()}
+                </p>
+              ))}
+              {Object.entries(data()).map(([k, rows]) => (
+                <section key={k}>
+                  <h2>{k}</h2>
+                  <table>
+                    <tbody>
+                      {rows.map((r, i) => (
+                        <tr key={i}>
+                          {r.map((v, j) => (
+                            <td key={j}>{v}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              ))}
+            </div>,
+            document.body,
+          )}
       </div>
     </Shell>
   )

@@ -57,6 +57,18 @@ test('Adresses réservées vers inventaire Ansible, Terraform et zone DNS', () =
   )
   assert.ok(JSON.parse(files['pivert.tfvars.json']).pivert_projects.lab)
 })
+test('Une passerelle ou une adresse ambiguë ne devient pas une cible par défaut', () => {
+  const project = { id: 'lab', board: example() }
+  const hosts = (addresses) =>
+    JSON.parse(automationFiles([{ ...project, addresses }])['ansible-inventory.yml']).all.hosts
+  const a = { name: 'caddy', kind: 'reserved', start: '192.0.2.2' }
+  const gateway = { ...a, kind: 'gateway', start: '192.0.2.1' }
+  assert.deepEqual(hosts([gateway]), {})
+  assert.equal(hosts([gateway, a]).pve_lab_101.ansible_host, a.start)
+  assert.deepEqual(hosts([a, { ...a, start: '192.0.2.3' }]), {})
+  project.board.report.guests[0].name = 'caddy'
+  assert.deepEqual(hosts([a]), {})
+})
 test('CLI locale, export et sauvegarde restaurable dans un autre dossier', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pv-cli-'))
   t.after(() => rmSync(dir, { recursive: true }))
@@ -79,18 +91,41 @@ import { openProjects } from '../server/projects.mjs'
 test('API v1 limitée aux UUID demandés, GET uniquement', async (t) => {
   const db = openProjects(':memory:')
   const add = () =>
-    db.save({ name: 'lab', id: crypto.randomUUID(), board: example(), rev: 0, saved: 0, keep: 30 })
+    db.save({
+      name: 'lab',
+      id: crypto.randomUUID(),
+      board: example(),
+      rev: 0,
+      saved: 0,
+      keep: 30,
+      infra: {
+        cluster: 'private-cluster',
+        nodes: [{ name: 'private-node' }],
+        users: [{ name: 'private-account' }],
+      },
+    })
   const a = add(),
     b = add(),
     apiToken = 'x'.repeat(35)
-  const server = makeServer({ apiToken, apiProjects: [a.id], projectStore: () => db })
+  const metricsToken = 'm'.repeat(24)
+  const server = makeServer({ apiToken, metricsToken, apiProjects: [a.id], projectStore: () => db })
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
   t.after(() => server.close())
   const url = 'http://127.0.0.1:' + server.address().port + '/api/v1/projects'
   const headers = { authorization: 'Bearer ' + apiToken }
+  const metrics = new URL('/metrics', url)
+  assert.equal((await fetch(metrics, { headers })).status, 403)
+  const scrape = await fetch(metrics, { headers: { authorization: 'Bearer ' + metricsToken } })
+  assert.equal(scrape.status, 200)
+  assert.match(await scrape.text(), /pivert_guests/)
   assert.equal((await fetch(url)).status, 403)
   assert.equal((await fetch(url, { headers, method: 'POST' })).status, 403)
   assert.equal((await (await fetch(url, { headers })).json()).length, 1)
   assert.equal((await fetch(url + '/' + b.id + '/versions/1', { headers })).status, 404)
   assert.equal((await (await fetch(url + '/' + a.id + '/versions/1', { headers })).json()).name, a.name)
+  for (const suffix of ['', '/versions', '/versions/1']) {
+    const res = await fetch(url + '/' + a.id + suffix, { headers })
+    assert.equal(res.status, 200)
+    assert.doesNotMatch(await res.text(), /private-|sharedIssues/)
+  }
 })

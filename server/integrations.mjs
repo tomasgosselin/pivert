@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { fetchJSON } from './http-json.mjs'
 import { readFileSync } from 'node:fs'
 import { caption, ensure } from '../src/projects.ts'
 import { dataDir } from './projects.mjs'
@@ -80,16 +81,8 @@ export async function integration(req, json, list, send = fetch) {
       ensure(secret)
       headers.authorization = (c.legacy ? 'Token ' : 'Bearer ') + secret
     }
-    const res = await send(c.url, { headers, signal: AbortSignal.timeout(12000), redirect: 'error' })
-    ensure(res.ok && res.body)
-    let length = 0
-    const parts = []
-    for await (const part of res.body) {
-      length += part.length
-      ensure(length <= 4194304)
-      parts.push(part)
-    }
-    return json(200, projectData(c, JSON.parse(Buffer.concat(parts).toString())))
+    const data = await fetchJSON(send, c.url, { headers }, { timeout: 12000, maxBytes: 4194304 })
+    return json(200, projectData(c, data))
   } catch {
     return json(502, {})
   }

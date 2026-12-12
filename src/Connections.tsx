@@ -13,6 +13,7 @@ type Profile = {
   last: number | null
   partial: number | null
   failed: boolean
+  clientConflict?: boolean
   busy: boolean
 }
 export function Connections({ reload }: { reload: () => void }) {
@@ -79,7 +80,14 @@ export function Connections({ reload }: { reload: () => void }) {
               {l('Lecture seule', 'Read only')} · {p.every ? p.every + ' min' : l('Manuel', 'Manual')}{' '}
               {p.last && ' · ' + new Date(p.last).toLocaleString(locale())}
             </small>
-            {p.failed ? (
+            {p.clientConflict ? (
+              <span className="danger">
+                {l(
+                  'Synchronisation bloquée. Vérifie le client du profil et celui du projet.',
+                  'Sync blocked. Check the customer on the profile and the project.',
+                )}
+              </span>
+            ) : p.failed ? (
               <span className="danger">{l('Dernière lecture en échec', 'Last read failed')}</span>
             ) : (
               !!p.partial && (

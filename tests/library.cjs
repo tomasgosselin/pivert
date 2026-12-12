@@ -19,6 +19,8 @@ async function run() {
       const page = await browser.newPage({ viewport: { width: 1366, height: 900 } })
       page.setDefaultTimeout(5000)
       const errors = []
+      const workers = []
+      page.on('worker', (worker) => workers.push(worker.url()))
       page.on('pageerror', (e) => errors.push(e.message))
       page.on('request', (req) => {
         if (base.startsWith('file:') && /^https?:/.test(req.url()))
@@ -49,6 +51,7 @@ async function run() {
         ['Dossier ZIP', 'zip'],
         ['Excel', 'xlsx'],
         ['CSV', 'csv'],
+        ['HTML', 'html'],
         ['Mermaid', 'mmd'],
         ['Draw.io', 'drawio'],
         ['SVG', 'svg'],
@@ -58,6 +61,17 @@ async function run() {
         assert.ok(file.suggestedFilename().endsWith('.' + ext))
         assert.equal(await file.failure(), null)
         if (ext === 'xlsx') await file.saveAs('.reports/test.xlsx')
+        if (ext === 'zip') {
+          const { readFile } = require('node:fs/promises')
+          const { unzipSync, strFromU8 } = await import('fflate')
+          const contents = unzipSync(await readFile(await file.path()))
+          assert.match(strFromU8(contents['rapport.html']), /Test Bruxelles/)
+          assert.ok(contents['inventaire.xlsx'])
+          assert.equal(
+            workers.some((url) => url.includes('report-worker')),
+            base.startsWith('http:'),
+          )
+        }
       }
       const pdf = await page.pdf({ preferCSSPageSize: true, path: '.reports/test.pdf' })
       assert.ok(pdf.length > 9000)

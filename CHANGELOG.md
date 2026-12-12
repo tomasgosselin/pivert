@@ -2,6 +2,11 @@
 
 ## En préparation
 
+- En équipe, un profil en conflit avec le client enregistré suspend la synchronisation. Les données globales du cluster et de PBS restent réservées aux administrateurs, y compris dans les anciennes révisions. Les éditeurs préservent ces champs.
+- Vérification de l’aperçu IA avant envoi, du périmètre des notifications et de la longueur des jetons configurés. Le mode IA locale désactive aussi la connexion ChatGPT dans l’interface.
+- Migration automatique du schéma de la bibliothèque SQLite en version 3. Le serveur filtre les projets avant leur lecture et réutilise les mesures compatibles. Sauvegarder la bibliothèque avant la mise à jour et actualiser les navigateurs avec le serveur.
+- Chargement progressif du parc et des outils, préparation à la demande des rapports, compression ZIP en arrière-plan sur la version serveur et compilation distincte du fichier HTML autonome.
+- Conservation des affectations après une lecture partielle, copie complète des projets, actualisation après un test de restauration et exclusion des modèles SSH. Les débits incompatibles restent inconnus. Les cibles d’automatisation ambiguës sont omises.
 - Inventaire SSH local avec sélection d’une identité de l’agent OpenSSH, génération ou import dans un coffre chiffré et clé à usage unique. Vérification stricte de l’empreinte Ed25519 du nœud. Le connecteur par fichier reste disponible.
 
 ## 2.3.0-rc.2

@@ -1,11 +1,8 @@
-import { sample, type Point } from './timeline.ts'
+import { overview, sample, type Overview, type Point } from './timeline.ts'
 import { l } from './locale.ts'
 import { advance, conflict, ensure, normalizeProject, type Project } from './projects.ts'
 
-export const offline =
-  location.protocol === 'file:' ||
-  document.querySelector('meta[name="pivert-offline"]') !== null ||
-  import.meta.env.DEV
+import { offline } from './runtime.ts'
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch('/api/' + path, {
     method,
@@ -71,12 +68,33 @@ export async function insertDemo(fleet: Project[][]) {
     }
   })
 }
-export const listProjects = async () =>
-  offline
-    ? local(false, async (heads) =>
-        (await read(heads.getAll())).map(normalizeProject).sort((a, b) => b.saved - a.saved),
+type Head = Pick<Project, 'id' | 'rev' | 'saved'>
+export async function listProjects(previous: Overview[] = []) {
+  if (offline)
+    return local(false, async (heads) =>
+      (await read(heads.getAll()))
+        .map(normalizeProject)
+        .map(overview)
+        .sort((a, b) => b.saved - a.saved),
+    )
+  if (previous.length) {
+    const heads = await api<Head[]>('projects/index')
+    const cache = new Map(previous.map((p) => [p.id, p]))
+    const changed = heads.filter((h) => {
+      const old = cache.get(h.id)
+      return old?.rev !== h.rev || old.saved !== h.saved
+    })
+    if (changed.length <= 4) {
+      const updates = await Promise.all(
+        changed.map((p) => api<Overview>('projects/' + p.id + '/overview')),
       )
-    : api<Project[]>('projects')
+      for (const p of updates) cache.set(p.id, p)
+      if (!changed.length && heads.length === previous.length) return previous
+      return heads.map((h) => cache.get(h.id)!)
+    }
+  }
+  return api<Overview[]>('projects/overview')
+}
 export const versions = async (id: string) =>
   offline
     ? local(false, async (_, history) => (await read(history.getAll(range(id)))).reverse().map(sample))
@@ -85,6 +103,17 @@ export const loadVersion = async (id: string, rev: number) =>
   offline
     ? local(false, async (_, history) => normalizeProject(await read(history.get([id, rev]))))
     : api<Project>('projects/' + id + '/' + rev)
+export async function loadDetail(head: Head) {
+  const p = await loadVersion(head.id, head.rev)
+  if (p.saved !== head.saved) throw conflict()
+  return p
+}
+export async function loadSelection(heads: Head[]) {
+  const results: Project[] = []
+  for (let i = 0; i < heads.length; i += 4)
+    results.push(...(await Promise.all(heads.slice(i, i + 4).map(loadDetail))))
+  return results
+}
 export async function saveProject(input: Project) {
   const p = normalizeProject(input)
   if (!offline) return api<Project>('projects', 'POST', p)
@@ -97,7 +126,7 @@ export async function saveProject(input: Project) {
     return next
   })
 }
-export async function removeProject(p: Project) {
+export async function removeProject(p: Pick<Project, 'id' | 'rev'>) {
   if (!offline) return api('projects/' + p.id + '/' + p.rev, 'DELETE')
   return local(true, async (heads, history) => {
     ensure(p.rev > 0)

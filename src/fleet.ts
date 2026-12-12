@@ -10,7 +10,8 @@ export const fieldNames = () => ({
   folder: l('Dossier', 'Folder'),
   tags: l('Étiquettes', 'Tags'),
 })
-export function matchProjects(projects: Project[], query: string, client: string) {
+type Host = Pick<Project, 'id' | 'name' | 'saved' | 'meta'> & { board: Pick<Project['board'], 'report'> }
+export function matchProjects<T extends Host>(projects: T[], query: string, client: string) {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const contains = (s: string) => words.every((w) => s.toLowerCase().includes(w))
   return projects.flatMap((p) => {
@@ -29,8 +30,8 @@ export function matchProjects(projects: Project[], query: string, client: string
     return contains(base) || matches.length ? [{ p, matches }] : []
   })
 }
-export function consolidate(projects: Project[]) {
-  const hosts = new Map<string, Project>()
+export function consolidate<T extends Host>(projects: T[]) {
+  const hosts = new Map<string, T>()
   // A restored copy of a node must not inflate capacity inside the same scope.
   for (const p of projects) {
     const m = p.meta
@@ -50,7 +51,7 @@ export function consolidate(projects: Project[]) {
     ram = 0,
     ramKnown = 0
   const stores = new Set<string>()
-  const networks = new Map<string, { title: string; hosts: Project[]; key: string; lane: Lane }>()
+  const networks = new Map<string, { title: string; hosts: T[]; key: string; lane: Lane }>()
   for (const p of hosts.values()) {
     const m = p.meta,
       r = p.board.report
@@ -77,7 +78,7 @@ export function consolidate(projects: Project[]) {
         key,
         lane,
         title: [...scope, lane.name].filter(Boolean).join(' / '),
-        hosts: [],
+        hosts: [] as T[],
       }
       group.hosts.push(p)
       networks.set(key, group)

@@ -2,6 +2,20 @@
 
 Le mode personnel reste lié à `127.0.0.1`. Le mode serveur attend une origine HTTPS exacte sans barre finale, un reverse proxy qui termine TLS et un fichier de comptes dans le dossier de données. Le serveur lit ces paramètres au démarrage. Sans origine, Pivert refuse un réglage d’écoute réseau.
 
+## Mise à jour de la bibliothèque
+
+Arrête les instances de Pivert qui utilisent le même dossier de données. Avant la première ouverture avec cette version, conserve une copie protégée du dossier ou utilise la [commande de sauvegarde](integrations.md). Le premier accès à la bibliothèque migre automatiquement son schéma SQLite en version 3. Les révisions sont conservées. Pour revenir à une ancienne version du logiciel, restaure la sauvegarde correspondante dans un dossier séparé.
+
+Mets à jour le serveur et l’interface ensemble puis recharge les onglets ouverts. Les anciens clients ignorent les affectations en attente et utilisent un autre format d’aperçu IA. Vérifie les profils, les canaux de notification et les jetons avant le redémarrage.
+
+| Variable facultative | Longueur minimale |
+| --- | ---: |
+| `PIVERT_PROXY_TOKEN` | 32 caractères |
+| `PIVERT_API_TOKEN` | 32 caractères |
+| `PIVERT_METRICS_TOKEN` | 24 caractères |
+
+Utilise des valeurs aléatoires distinctes en ASCII imprimable sans espace. Une valeur configurée vide, trop courte ou hors de ce jeu de caractères bloque le démarrage. Supprime les variables inutilisées. Le jeton du proxy concerne le mode équipe.
+
 ## Installation Docker Compose
 
 Depuis le dépôt, avec Docker Compose, prépare une origine et crée le premier compte sur une console privée. Le mot de passe aléatoire et le secret TOTP sont affichés une seule fois. Range-les dans des emplacements distincts. Aucune valeur par défaut n’est fournie.
@@ -34,6 +48,14 @@ Arrête l’application avant une modification de `users.json`. Le script ajoute
 | reader | Consultation et export des projets autorisés. Les modifications de dessin restent en mémoire |
 
 Pour un partage en lecture seule, crée un compte reader limité aux UUID voulus. Une autorisation par client suit le champ client du projet. Elle donne accès aux versions portant ce même client. Un compte sans périmètre et sans rôle admin ne voit aucun projet. Les exportations contiennent des données privées. Les groupes ajoutent des clients ou projets à un compte sans modifier son rôle.
+
+### Données d’un cluster partagé
+
+Les lecteurs et éditeurs voient le relevé, les métadonnées du projet dont le libellé de cluster, les adresses, la version du nœud, son nombre de mises à jour et les tests de restauration déclarés. Le serveur masque la topologie globale, les routeurs collectés, les comptes et ACL, les modèles, les tâches de sauvegarde et tout l’historique PBS. Les identifiants des invités d’un relevé modifiable ne suffisent pas à établir les droits sur un espace PBS partagé.
+
+Cette règle s’applique aussi aux versions antérieures, aux exports de ces comptes, aux données de l’API v1 et aux synthèses périodiques. Un éditeur conserve les champs masqués et le réglage de revue des comptes. Un administrateur garde la vue complète. Vérifie le contenu des exports administrateur et des copies déjà diffusées avant de les partager.
+
+Après un transfert, vérifie les accès accordés par UUID, les jetons et les destinataires. Un droit explicite par UUID couvre aussi les révisions antérieures de ce projet. Une synchronisation ne peut pas substituer un client de profil différent du client enregistré.
 
 ## LDAP et Active Directory sur TLS
 

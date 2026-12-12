@@ -279,7 +279,12 @@ function EditLane({ board, update, close, lane }: Props & Close & { lane?: Lane 
             : ''
   function apply() {
     const moves = { ...board.moves }
+    const pendingMoves = board.pendingMoves && { ...board.pendingMoves }
     if (lane) {
+      for (const [key, value] of Object.entries(pendingMoves ?? {})) {
+        if (pendingMoves && value === segmentKey(lane))
+          pendingMoves[key] = remove ? '' : segmentKey(item)
+      }
       for (const row of placements(board)) {
         if (row.lane !== lane) continue
         if (remove) moves[row.key] = ''
@@ -291,7 +296,7 @@ function EditLane({ board, update, close, lane }: Props & Close & { lane?: Lane 
       : lane
         ? board.lanes.map((z) => (z === lane ? item : z))
         : [...rest, item]
-    update({ ...board, lanes, moves })
+    update({ ...board, lanes, moves, pendingMoves })
     close()
   }
   return (
@@ -473,7 +478,7 @@ export function Exploration({
   board,
   update,
   library,
-}: Props & { library: import('./Projects.tsx').Library }) {
+}: Props & { library: import('./useLibrary.tsx').Library }) {
   const { notify } = useUI()
   const [mode, setMode] = useState<Mode>()
   const [tab, setTab] = useState<'map' | 'compare' | 'checks'>('map')

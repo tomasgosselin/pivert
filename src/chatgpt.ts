@@ -1,6 +1,7 @@
 import { tr } from './messages.ts'
 import { language } from './locale.ts'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
+import { RuntimeContext } from './Gate.tsx'
 
 export type Session = {
   connected: boolean
@@ -25,8 +26,6 @@ export function preferredModel(models: Model[]) {
     models[0]
   )
 }
-export const offline =
-  location.protocol === 'file:' || document.querySelector('meta[name="pivert-offline"]') !== null
 export const failure = (e: unknown) =>
   e instanceof Error && !(e instanceof TypeError)
     ? e.message
@@ -70,6 +69,7 @@ export async function ask(data: unknown, signal: AbortSignal, onText: (chunk: st
 }
 
 export function useChatGPT(open: boolean) {
+  const { chatGPT, offline } = useContext(RuntimeContext)
   const [session, setSession] = useState<Session>()
   const [link, setLink] = useState('')
   const [error, setError] = useState('')
@@ -78,15 +78,16 @@ export function useChatGPT(open: boolean) {
   const [model, choose] = useState('')
   const [retry, refetch] = useState(0)
   const version = session?.version
-  const active = session?.enabled
+  const active = chatGPT && session?.enabled
   const pending = session?.pending
   const sync = useCallback(async () => {
+    if (!chatGPT) return
     const s = await request<Session>('session')
     setSession(s)
     if (!s.pending) setLink('')
-  }, [])
+  }, [chatGPT])
   useEffect(() => {
-    if (offline || !open || busy) return
+    if (!chatGPT || !open || busy) return
     let stopped = false
     let timeout: number
     let retries = 0
@@ -111,7 +112,7 @@ export function useChatGPT(open: boolean) {
       stopped = true
       clearTimeout(timeout)
     }
-  }, [open, busy, retry, link])
+  }, [open, busy, retry, link, chatGPT])
 
   useEffect(() => {
     setModels([])
@@ -137,7 +138,7 @@ export function useChatGPT(open: boolean) {
   }, [version, active, sync, retry])
 
   async function act(action: 'connect' | 'logout' | 'cancel' | 'welcome', other = false) {
-    if (busy) return
+    if (!chatGPT || busy) return
     setBusy(true)
     setError('')
     setLink('')
@@ -172,7 +173,9 @@ export function useChatGPT(open: boolean) {
     }
   }
   return {
-    session,
+    session: chatGPT ? session : undefined,
+    chatGPT,
+    offline,
     models,
     model,
     choose: (slug: string) => {

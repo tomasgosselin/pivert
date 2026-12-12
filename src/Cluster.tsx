@@ -7,9 +7,17 @@ import { l, locale } from './locale.ts'
 import { Shell, Notice } from './ui.tsx'
 import { saveProject } from './library.ts'
 
-export function Cluster({ p, reload }: { p: Project; reload: () => void }) {
+export function Cluster({
+  p,
+  refresh,
+  close,
+}: {
+  close: () => void
+  p: Project
+  refresh: (saved: Project) => void
+}) {
   const user = useContext(UserContext)
-  const [show, toggle] = useState(false)
+  const restricted = !!user && user.role !== 'admin'
   const [vmid, select] = useState(p.board.report.guests[0]?.id)
   const [error, warn] = useState(false)
   const i = p.infra
@@ -32,29 +40,41 @@ export function Cluster({ p, reload }: { p: Project; reload: () => void }) {
     )
       return
     try {
-      await saveProject({
+      const saved = await saveProject({
         ...p,
         restores: [{ vmid, ok, at: Date.now() }, ...(p.restores ?? [])].slice(0, 100),
       })
-      reload()
-      toggle(false)
+      refresh(saved)
+      close()
     } catch {
       warn(true)
     }
   }
   return (
-    <>
-      <button className="link" onClick={() => toggle(true)}>
-        {l('Cluster et sauvegardes', 'Cluster and backups')} · {i.cluster ?? p.board.report.name}
-      </button>
-      {show && (
-        <Shell
-          wide
-          title={p.name}
-          kicker={l('Cluster et sauvegardes', 'Cluster and backups')}
-          onClose={() => toggle(false)}
-        >
-          <div className="pv-stack">
+    <Shell
+      wide
+      title={p.name}
+      kicker={l('Cluster et sauvegardes', 'Cluster and backups')}
+      onClose={close}
+    >
+      <div className="pv-stack">
+        {restricted ? (
+          <>
+            <h3>
+              {p.board.report.name} · {i.version ?? '?'}
+            </h3>
+            <p>
+              {l('Mises à jour en cache', 'Cached updates')} · {i.updates ?? '?'}
+            </p>
+            <Notice>
+              {l(
+                'Les données globales du cluster et de PBS sont réservées aux administrateurs.',
+                'Cluster-wide and PBS data are restricted to administrators.',
+              )}
+            </Notice>
+          </>
+        ) : (
+          <>
             <h3>
               {i.cluster ?? 'Proxmox'} · {i.version ?? '?'} · Quorum {bool(i.quorate)}
             </h3>
@@ -141,43 +161,43 @@ export function Cluster({ p, reload }: { p: Project; reload: () => void }) {
                   : l('PBS non configuré', 'PBS not configured')}
               </Notice>
             )}
-            <h3>{l('Journal des tests de restauration', 'Restore test log')}</h3>
-            <p>
-              {l(
-                'Consigne un test déjà réalisé. Cette action ne lance aucune restauration.',
-                'Record a completed test. This action never starts a restore.',
-              )}
-            </p>
-            {user?.role !== 'reader' && vmid && (
-              <div className="actions">
-                <select aria-label="VMID" value={vmid} onChange={(e) => select(Number(e.target.value))}>
-                  {p.board.report.guests.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.id} · {g.name}
-                    </option>
-                  ))}
-                </select>
-                <button className="secondary" onClick={() => record(true)}>
-                  {l('Réussi', 'Passed')}
-                </button>
-                <button className="secondary" onClick={() => record(false)}>
-                  {l('Échec', 'Failed')}
-                </button>
-              </div>
-            )}
-            {error && (
-              <Notice error>
-                {l('Actualise le projet avant de réessayer.', 'Refresh the project before retrying.')}
-              </Notice>
-            )}
-            {p.restores?.map((r, k) => (
-              <p key={k}>
-                {fmt(r.at)} · {r.vmid} · {r.ok ? l('Réussi', 'Passed') : l('Échec', 'Failed')}
-              </p>
-            ))}
+          </>
+        )}
+        <h3>{l('Journal des tests de restauration', 'Restore test log')}</h3>
+        <p>
+          {l(
+            'Consigne un test déjà réalisé. Cette action ne lance aucune restauration.',
+            'Record a completed test. This action never starts a restore.',
+          )}
+        </p>
+        {user?.role !== 'reader' && vmid && (
+          <div className="actions">
+            <select aria-label="VMID" value={vmid} onChange={(e) => select(Number(e.target.value))}>
+              {p.board.report.guests.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.id} · {g.name}
+                </option>
+              ))}
+            </select>
+            <button className="secondary" onClick={() => record(true)}>
+              {l('Réussi', 'Passed')}
+            </button>
+            <button className="secondary" onClick={() => record(false)}>
+              {l('Échec', 'Failed')}
+            </button>
           </div>
-        </Shell>
-      )}
-    </>
+        )}
+        {error && (
+          <Notice error>
+            {l('Actualise le projet avant de réessayer.', 'Refresh the project before retrying.')}
+          </Notice>
+        )}
+        {p.restores?.map((r, k) => (
+          <p key={k}>
+            {fmt(r.at)} · {r.vmid} · {r.ok ? l('Réussi', 'Passed') : l('Échec', 'Failed')}
+          </p>
+        ))}
+      </div>
+    </Shell>
   )
 }

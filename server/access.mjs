@@ -4,7 +4,7 @@ import { promisify } from 'node:util'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataDir, readBody } from './projects.mjs'
-import { matchToken } from './monitor.mjs'
+import { matchToken } from './tokens.mjs'
 import { ensure, isId } from '../src/projects.ts'
 
 const key = promisify(scrypt)
@@ -109,7 +109,7 @@ export function serverConfig(env = process.env) {
     ...providers(users, url.origin, env),
   }
 }
-export function auth({ users, proxyToken, publicOrigin, ldap, sso }, store) {
+export function auth({ users, proxyToken, publicOrigin, ldap, sso, localAI }, store) {
   ensure(!publicOrigin || users?.size)
   const sessions = new Map(),
     attempts = new Map(),
@@ -121,7 +121,7 @@ export function auth({ users, proxyToken, publicOrigin, ldap, sso }, store) {
   }
   function current(req) {
     if (!users) return admin
-    if (matchToken('Bearer ' + (req.headers['x-pivert-proxy'] ?? ''), proxyToken)) {
+    if (matchToken('Bearer ' + (req.headers['x-pivert-proxy'] ?? ''), proxyToken, 'proxy')) {
       const u = users.get(req.headers['x-pivert-user'])
       if (u?.proxy) return u
     }
@@ -138,6 +138,7 @@ export function auth({ users, proxyToken, publicOrigin, ldap, sso }, store) {
     return {
       ...(sso ? { sso: true } : {}),
       server: !!users,
+      localAI: !!localAI,
       user: user ? { name: user.name, role: user.role, proxy: user.proxy === true } : null,
     }
   }

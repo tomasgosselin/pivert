@@ -5,6 +5,15 @@ import { l } from './locale.ts'
 import { size } from './FleetStats.tsx'
 import { parseCompose } from './compose.ts'
 
+export default function ProjectTools({ server }: { server: boolean }) {
+  return (
+    <>
+      {server && <Operations />}
+      <ComposeImport />
+    </>
+  )
+}
+
 type Profile = {
   id: string
   node: string

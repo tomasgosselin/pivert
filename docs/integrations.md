@@ -19,6 +19,8 @@ Le dernier appel crée un dossier neuf avec une copie SQLite cohérente et les f
 
 Le serveur peut publier [l’API v1](openapi.json) avec un jeton distinct. Définis `PIVERT_API_TOKEN` avec au moins 32 caractères aléatoires et `PIVERT_API_PROJECTS` avec les UUID autorisés séparés par des virgules. Sans liste explicite aucun projet n’est autorisé. Envoie `Authorization: Bearer …` par HTTPS ou en boucle locale. Ces appels donnent accès à des renseignements privés et ne lancent aucune opération sur les nœuds.
 
+Les listes interrogent directement l’index des projets autorisés. Un UUID donne accès à toutes les révisions conservées pour ce projet. Les réponses excluent les données globales du cluster, les comptes et permissions et les historiques PBS. Le détail des [données partagées et des règles de configuration](serveur.md) s’applique également aux versions existantes.
+
 ## Inventaires et exports d’automatisation
 
 Le dossier ZIP de **Mon parc → Rapports** contient dans `integrations/` les fichiers suivants.
@@ -26,6 +28,8 @@ Le dossier ZIP de **Mon parc → Rapports** contient dans `integrations/` les fi
 - `ansible-inventory.yml` contient les invités avec une réservation ou une adresse d’équipement dont le nom correspond exactement au nom de l’invité. Les alias combinent UUID et VMID. Vérifie les cibles avec `ansible-inventory -i ansible-inventory.yml --list`.
 - `pivert.tfvars.json` fournit la variable `pivert_projects` pour Terraform ou OpenTofu. Chaque projet décrit le nœud et ses invités. Les valeurs sont des entrées pour tes modules.
 - `dns.zone` contient les enregistrements A et AAAA du plan IPAM, sans plages DHCP. Vérifie les domaines relatifs, la zone cible et les collisions avant import dans ton gestionnaire DNS.
+
+Une adresse d'automatisation exige un nom d'invité unique et une seule réservation ou adresse d'équipement correspondante dans le projet. Un nom ambigu ou une passerelle seule ne produit aucune cible Ansible et donne une adresse nulle pour Terraform. Les enregistrements DNS suivent les règles du plan IPAM.
 
 ## Sources facultatives
 

@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './library.ts'
 import { Notice, Shell } from './ui.tsx'
 import { l, language } from './locale.ts'
 import type { Project } from './projects.ts'
 
-type Model = { name: string; model: string; origin: string; local: boolean }
-export function Advice({ projects }: { projects: Project[] }) {
+type Model = { id: string; name: string; model: string; origin: string; local: boolean }
+type Preview = { data: unknown[]; preview: string }
+export function Advice({ projects }: { projects: Pick<Project, 'id' | 'name'>[] }) {
   const [models, set] = useState<Model[]>([])
   const [dialog, open] = useState(false)
   const [selection, pick] = useState<string[]>([])
   const [model, choose] = useState(0)
   const [task, change] = useState('compare')
-  const [input, preview] = useState<{ rev: number }[]>()
+  const [input, preview] = useState<Preview>()
+  const generation = useRef(0)
   const [busy, block] = useState(false)
   const [error, warn] = useState(false)
   const [answer, show] = useState('')
@@ -31,26 +33,31 @@ export function Advice({ projects }: { projects: Project[] }) {
   }
   if (!models.length) return null
   async function run() {
+    const request = ++generation.current
+    const scope = { ids: selection, model: models[model].id }
     block(true)
     warn(false)
     try {
-      if (!input) preview(await api('advice/preview', 'POST', { ids: selection }))
-      else {
+      if (!input) {
+        const result = await api<Preview>('advice/preview', 'POST', scope)
+        if (request === generation.current) preview(result)
+      } else {
         const reply = await api<{ text: string }>('advice/ask', 'POST', {
-          ids: selection,
-          model,
+          ...scope,
           task,
           lang: language,
-          revs: input.map((item) => item.rev),
+          preview: input.preview,
           confirm: true,
         })
-        show(reply.text)
+        if (request === generation.current) show(reply.text)
       }
     } catch {
-      warn(true)
-      preview(undefined)
+      if (request === generation.current) {
+        warn(true)
+        preview(undefined)
+      }
     } finally {
-      block(false)
+      if (request === generation.current) block(false)
     }
   }
   return (
@@ -68,7 +75,16 @@ export function Advice({ projects }: { projects: Project[] }) {
         {l('Analyse IA', 'AI analysis')}
       </button>
       {dialog && (
-        <Shell wide title={l('Analyse du parc', 'Fleet analysis')} onClose={() => open(false)}>
+        <Shell
+          wide
+          title={l('Analyse du parc', 'Fleet analysis')}
+          onClose={() => {
+            generation.current++
+            block(false)
+            warn(false)
+            open(false)
+          }}
+        >
           <div className="pv-stack">
             <div className="pv-fields">
               <label>
@@ -138,7 +154,7 @@ export function Advice({ projects }: { projects: Project[] }) {
                 </label>
               ))}
             </div>
-            {input && <pre className="pv-command">{JSON.stringify(input, null, 2)}</pre>}
+            {input && <pre className="pv-command">{JSON.stringify(input.data, null, 2)}</pre>}
             {error && (
               <Notice error>
                 {l(

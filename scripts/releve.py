@@ -139,7 +139,8 @@ def collect():
             guest["ports"] = [adapter(k, v) for k, v in cfg.items() if re.fullmatch(r"net\d+", k)]
             guest["disks"] = disks(cfg, kind)
             if kind == "lxc":
-                guest["unprivileged"] = bit(cfg.get("unprivileged"))
+                # Proxmox writes this key for unprivileged CTs only: none in a config that was read is 0.
+                guest["unprivileged"] = bit(cfg.get("unprivileged", 0))
         except (subprocess.SubprocessError, ValueError, TypeError, AttributeError):
             guest["ports"] = None
             if "--progress" in sys.argv[1:]:

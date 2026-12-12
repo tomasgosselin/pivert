@@ -137,7 +137,8 @@ function parseGuest(g, cfg) {
       if (volume) disks.push({ slot: key, storage: volume[1] })
     }
   }
-  return { ...g, ports, disks, unprivileged: g.kind === 'CT' ? flag(cfg.unprivileged) : null }
+  // Proxmox writes this key for unprivileged CTs only: none in a config that was read is 0.
+  return { ...g, ports, disks, unprivileged: g.kind === 'CT' ? flag(cfg.unprivileged ?? 0) : null }
 }
 export async function router(profile, read = request) {
   const token = process.env[profile.tokenEnv]

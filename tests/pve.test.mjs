@@ -55,6 +55,16 @@ test('PVE lecture ciblée, configurations partielles et filtrage des secrets', a
   assert.equal(report.firewall.host, true)
   assert.doesNotMatch(JSON.stringify(report), /secret|hidden|other/)
 })
+test('Un CT sans clé unprivileged est privilégié, une valeur illisible reste inconnue', async () => {
+  const state = async (cfg) => {
+    const read = (path) =>
+      path.includes('/lxc/123/config') ? { net0: 'bridge=vmbr0', ...cfg } : fake(path)
+    return (await collect(profile, read)).report.guests[0].unprivileged
+  }
+  assert.equal(await state({}), false)
+  assert.equal(await state({ unprivileged: 1 }), true)
+  assert.equal(await state({ unprivileged: 'maybe' }), null)
+})
 test('Collectes non superposées, préservation de la cible et de la dernière mesure valide', async (t) => {
   const db = openProjects(':memory:')
   let fail = false

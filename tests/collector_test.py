@@ -42,7 +42,7 @@ class CollectorTest(unittest.TestCase):
                 data = {'enable': 0, 'nftables': 1}
             elif args[2] == '/nodes/pve/lxc/100/config':
                 self.assertEqual(args[3:5], ['--current', '1'])
-                data = {'unprivileged': 0, 'net0': 'name=eth0,bridge=vmbr0,ip=dhcp,tag=10,firewall=0,hwaddr=PRIVATE',
+                data = {'net0': 'name=eth0,bridge=vmbr0,ip=dhcp,tag=10,firewall=0,hwaddr=PRIVATE',
                         'net1': 'bridge=vmbr1,trunks=50;51', 'password': 'PRIVATE',
                         'rootfs': 'nvme:PRIVATE,size=8G', 'mp1': '/PRIVATE,mp=/mnt'}
             else:
@@ -55,7 +55,7 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(len(data['guests']), 2)
         blog, router = data['guests']
         self.assertIsNone(router['ports'])
-        self.assertFalse(blog['unprivileged'])
+        self.assertIs(blog['unprivileged'], False)
         self.assertEqual(blog['ports'][0]['tag'], 10)
         self.assertIs(blog['ports'][0]['firewall'], False)
         self.assertIsNone(blog['ports'][1]['firewall'])

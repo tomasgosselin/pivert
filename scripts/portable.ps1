@@ -45,7 +45,7 @@ $files = @(
     'server/integrations.mjs','src/automation-files.ts','scripts/pivert.mjs','integrations.example.json','catalog.example.json',
     'server/advice.mjs','models.example.json',
     'server/operations.mjs',
-    'server/access.mjs',
+    'server/access.mjs','server/identity.mjs',
     'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',
     'server/projects.mjs','src/projects.ts',
@@ -73,6 +73,8 @@ foreach ($pkg in @('nodemailer','yaml','fflate')) {
         if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $target -Recurse }
     }
 }
+& (Join-Path $stage 'node.exe') (Join-Path $root 'scripts/portable-auth.mjs') $stage
+if ($LASTEXITCODE -ne 0) { throw 'Identity provider modules unavailable' }
 $assets = Join-Path $stage 'dist/assets'
 $null = New-Item -ItemType Directory -Path $assets
 Get-ChildItem -LiteralPath (Join-Path $root 'dist/assets') -File |

@@ -112,8 +112,8 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Gestion des groupes
 - [x] Permissions par rôle (RBAC)
 - [x] Permissions par infrastructure et par client
-- [ ] Authentification LDAP et Active Directory
-- [ ] Authentification SSO et OpenID Connect
+- [x] Authentification LDAP et Active Directory par LDAPS
+- [x] Authentification SSO et OpenID Connect
 - [x] Authentification à deux facteurs
 - [x] Journal des actions utilisateurs
 - [x] Partage de cartographies en lecture seule

@@ -3,11 +3,15 @@ import { l } from './locale.ts'
 import { api, offline } from './library.ts'
 import { Notice } from './ui.tsx'
 
-type Session = { server: boolean; user: { name: string; role: string; proxy?: boolean } | null }
+type Session = {
+  sso?: boolean
+  server: boolean
+  user: { name: string; role: string; proxy?: boolean } | null
+}
 export const UserContext = createContext<Session['user']>(null)
 export function Gate({ children }: { children: ReactNode }) {
   const [session, set] = useState<Session>()
-  const [error, warn] = useState(false)
+  const [error, warn] = useState(location.hash === '#sso-failed')
   const [busy, block] = useState(false)
   useEffect(() => {
     if (offline) return
@@ -15,7 +19,7 @@ export function Gate({ children }: { children: ReactNode }) {
       api<Session>('session')
         .then((s) => {
           set(s)
-          warn(false)
+          if (s.user) warn(false)
         })
         .catch(() => warn(true))
     void check()
@@ -64,6 +68,25 @@ export function Gate({ children }: { children: ReactNode }) {
         }}
       >
         <h1>Pivert</h1>
+        {session?.sso && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={async () => {
+              block(true)
+              try {
+                const response = await api<{ url: string }>('session/oidc/start', 'POST')
+                location.assign(response.url)
+              } catch {
+                block(false)
+                warn(true)
+              }
+            }}
+          >
+            {l('Connexion unique', 'Single sign-on')} · OpenID Connect
+          </button>
+        )}
         <label>
           {l('Compte', 'Account')}
           <input required name="name" autoComplete="username" />

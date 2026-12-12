@@ -27,6 +27,8 @@ export function makeServer({
   users,
   publicOrigin,
   proxyToken,
+  ldap,
+  sso,
   alerts,
   metricsToken,
   profiles = [],
@@ -38,7 +40,7 @@ export function makeServer({
 } = {}) {
   let db
   const store = () => (db ??= projectStore())
-  const security = auth({ users, publicOrigin, proxyToken }, store)
+  const security = auth({ users, publicOrigin, proxyToken, ldap, sso }, store)
   const ops = operations(profiles, !!(writes && users && publicOrigin), (id, kind, text) =>
     store().log({ id, kind, text, at: Date.now() }),
   )
@@ -59,7 +61,10 @@ export function makeServer({
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(body))
     }
-    const callback = req.method === 'GET' && req.url.startsWith('/api/assistant/callback?')
+    const oidcCallback =
+      !!sso && req.method === 'GET' && req.url.startsWith('/api/session/oidc/callback?')
+    const callback =
+      oidcCallback || (req.method === 'GET' && req.url.startsWith('/api/assistant/callback?'))
     if (
       req.headers.host !== new URL(origin).host ||
       (!callback && req.headers.origin && req.headers.origin !== origin)
@@ -109,7 +114,7 @@ export function makeServer({
     }
     const user = security.current(req)
     if (req.url.startsWith('/api/session')) {
-      if (req.headers['x-pve-request'] !== 'local') return json(403, {})
+      if (!oidcCallback && req.headers['x-pve-request'] !== 'local') return json(403, {})
       try {
         return await security.handle(req, res, json, user)
       } catch {

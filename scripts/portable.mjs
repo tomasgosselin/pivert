@@ -19,6 +19,7 @@ const stage = join(root, 'Pivert')
 mkdirSync(stage)
 const copy = (from, to = from) => cpSync(from, join(stage, to), { recursive: true, dereference: true })
 for (const file of [
+  'deploy/pivert.service',
   'dist/assets',
   'dist/index.html',
   'dist/pivert.svg',
@@ -53,6 +54,7 @@ for (const path of execFileSync('git', ['ls-files', 'server', 'src', 'docs'], { 
   .split('\n')) {
   if (/^(server\/[\w.-]+\.mjs|src\/[\w.-]+\.ts|docs\/[\w./-]+)$/.test(path)) copy(path)
 }
+execFileSync(process.execPath, ['scripts/portable-auth.mjs', stage])
 copy(process.execPath, 'node')
 const license = resolve(dirname(process.execPath), '../LICENSE')
 if (existsSync(license)) copy(license, 'NODE-LICENSE.txt')

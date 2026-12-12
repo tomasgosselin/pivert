@@ -1,3 +1,4 @@
+import { providers, expireFlow } from './identity.mjs'
 import { randomBytes, timingSafeEqual, scrypt, createHmac } from 'node:crypto'
 import { promisify } from 'node:util'
 import { readFileSync } from 'node:fs'
@@ -44,8 +45,29 @@ export function accounts({ users, groups = {} }) {
   for (const u of users) {
     ensure(typeof u.name === 'string' && /^[a-zA-Z0-9_@.-]{1,100}$/.test(u.name) && !map.has(u.name))
     ensure(['admin', 'editor', 'reader'].includes(u.role))
-    ensure(u.proxy === true || /^[a-f0-9]{32}:[a-f0-9]{128}$/.test(u.hash))
-    if (u.otp) ensure(!u.proxy && /^[A-Z2-7]{32}$/.test(u.otp))
+    ensure([u.proxy === true, u.hash, u.ldap, u.oidc].filter(Boolean).length === 1)
+    if (u.hash) ensure(typeof u.hash === 'string' && /^[a-f0-9]{32}:[a-f0-9]{128}$/.test(u.hash))
+    if (u.ldap)
+      ensure(
+        typeof u.ldap === 'string' &&
+          /^[a-zA-Z][\w.-]*=.+/.test(u.ldap) &&
+          u.ldap.length < 1024 &&
+          !/[\x00-\x1f]/.test(u.ldap),
+      )
+    if (u.oidc) {
+      ensure(
+        typeof u.oidc.issuer === 'string' &&
+          typeof u.oidc.sub === 'string' &&
+          u.oidc.sub.length > 0 &&
+          u.oidc.sub.length <= 255,
+      )
+      ensure(
+        ![...map.values()].some(
+          (entry) => entry.oidc?.issuer === u.oidc.issuer && entry.oidc.sub === u.oidc.sub,
+        ),
+      )
+    }
+    if (u.otp) ensure(!u.proxy && !u.oidc && /^[A-Z2-7]{32}$/.test(u.otp))
     const scopes = [
       u,
       ...(u.groups ?? []).map((k) => {
@@ -59,6 +81,8 @@ export function accounts({ users, groups = {} }) {
     map.set(u.name, {
       name: u.name,
       role: u.role,
+      ldap: u.ldap,
+      oidc: u.oidc,
       hash: u.hash,
       otp: u.otp,
       proxy: u.proxy === true,
@@ -78,9 +102,14 @@ export function serverConfig(env = process.env) {
   const users = accounts(
     JSON.parse(readFileSync(join(dataDir(), 'users.json'), 'utf8').replace(/^\uFEFF/, '')),
   )
-  return { publicOrigin: url.origin, users, proxyToken: env.PIVERT_PROXY_TOKEN }
+  return {
+    publicOrigin: url.origin,
+    users,
+    proxyToken: env.PIVERT_PROXY_TOKEN,
+    ...providers(users, url.origin, env),
+  }
 }
-export function auth({ users, proxyToken, publicOrigin }, store) {
+export function auth({ users, proxyToken, publicOrigin, ldap, sso }, store) {
   ensure(!publicOrigin || users?.size)
   const sessions = new Map(),
     attempts = new Map(),
@@ -107,11 +136,35 @@ export function auth({ users, proxyToken, publicOrigin }, store) {
   }
   function describe(user) {
     return {
+      ...(sso ? { sso: true } : {}),
       server: !!users,
       user: user ? { name: user.name, role: user.role, proxy: user.proxy === true } : null,
     }
   }
+  function establish(u, method) {
+    const now = Date.now()
+    for (const [k, s] of sessions) if (s.end <= now) sessions.delete(k)
+    const token = randomBytes(32).toString('hex')
+    log(u.name, method)
+    sessions.set(token, { user: u, end: now + 8 * 3600000 })
+    return cookie + '=' + token + '; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict'
+  }
   async function handle(req, res, json, user) {
+    if (users && sso && req.method === 'GET' && req.url.startsWith('/api/session/oidc/callback?')) {
+      let location = '/#sso-failed'
+      const cookies = [expireFlow]
+      try {
+        const { issuer, sub } = await sso.finish(req)
+        const account = [...users.values()].find((u) => u.oidc?.issuer === issuer && u.oidc.sub === sub)
+        ensure(account)
+        cookies.push(establish(account, 'login oidc'))
+        location = '/#projects'
+      } catch {
+        log('oidc', 'refused')
+      }
+      res.writeHead(303, { 'Set-Cookie': cookies, Location: location })
+      return res.end()
+    }
     if (req.method === 'GET' && req.url === '/api/session') return json(200, describe(user))
     if (!users || req.method !== 'POST' || req.headers.origin !== publicOrigin) return json(403, {})
     const set = (value, ttl) =>
@@ -119,6 +172,11 @@ export function auth({ users, proxyToken, publicOrigin }, store) {
         'Set-Cookie',
         cookie + '=' + value + '; Path=/; Max-Age=' + ttl + '; HttpOnly; Secure; SameSite=Strict',
       )
+    if (sso && req.url === '/api/session/oidc/start') {
+      const flow = await sso.start()
+      res.setHeader('Set-Cookie', flow.cookie)
+      return json(200, { url: flow.url })
+    }
     if (req.url === '/api/session/logout') {
       const id = req.headers.cookie
         ?.split(/;\s*/)
@@ -140,11 +198,17 @@ export function auth({ users, proxyToken, publicOrigin }, store) {
     active++
     try {
       const password =
-        typeof body?.password === 'string' && body.password.length >= 14 && body.password.length <= 512
+        typeof body?.password === 'string' &&
+        body.password.length >= (u?.ldap ? 1 : 14) &&
+        body.password.length <= 512
           ? body.password
           : ''
-      const digest = await hash(password || 'invalid password', u?.hash?.slice(0, 32) ?? '0'.repeat(32))
-      let ok = !!password && !!u && !u.proxy && timingSafeEqual(Buffer.from(digest), Buffer.from(u.hash))
+      const digest = await hash(
+        password.length >= 14 ? password : 'invalid password',
+        u?.hash?.slice(0, 32) ?? '0'.repeat(32),
+      )
+      let ok = !!password && !!u?.hash && timingSafeEqual(Buffer.from(digest), Buffer.from(u.hash))
+      if (u?.ldap && password && ldap) ok = await ldap(u.ldap, password)
       if (ok && u.otp) {
         const tick = Math.floor(now / 30000)
         const match = [tick, tick - 1, tick + 1].find((n) => totp(u.otp, n) === body.code)
@@ -156,11 +220,7 @@ export function auth({ users, proxyToken, publicOrigin }, store) {
         return json(401, {})
       }
       attempts.delete(id)
-      for (const [k, s] of sessions) if (s.end <= now) sessions.delete(k)
-      const token = randomBytes(32).toString('hex')
-      log(id, 'login')
-      sessions.set(token, { user: u, end: now + 8 * 3600000 })
-      set(token, 28800)
+      res.setHeader('Set-Cookie', establish(u, u.ldap ? 'login ldap' : 'login'))
       return json(200, describe(u))
     } finally {
       active--

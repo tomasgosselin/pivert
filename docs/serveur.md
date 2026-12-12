@@ -30,10 +30,32 @@ Arrête l’application avant une modification de `users.json`. Le script ajoute
 | Rôle | Droits |
 | --- | --- |
 | admin | Tous les projets, ajout, suppression, profils, synchronisation et journal |
-| editor | Lecture et mise à jour des projets autorisés sans changement de client ou de nœud |
+| editor | Lecture et mise à jour des projets autorisés sans changement de client, de nœud ou de durée de conservation |
 | reader | Consultation et export des projets autorisés. Les modifications de dessin restent en mémoire |
 
 Pour un partage en lecture seule, crée un compte reader limité aux UUID voulus. Une autorisation par client suit le champ client du projet. Elle donne accès aux versions portant ce même client. Un compte sans périmètre et sans rôle admin ne voit aucun projet. Les exportations contiennent des données privées. Les groupes ajoutent des clients ou projets à un compte sans modifier son rôle.
+
+## LDAP et Active Directory sur TLS
+
+Définis `PIVERT_LDAP_URL=ldaps://annuaire.example.net:636` dans le service. L’hôte doit présenter un certificat de confiance dont le nom correspond à l’URL. Au besoin, configure `NODE_EXTRA_CA_CERTS` avec une autorité privée maîtrisée avant de démarrer Node. Le connecteur [ldapts](https://github.com/ldapts/ldapts) ne propose ni LDAP en clair, ni recherche anonyme. Ajoute dans `users.json` un compte par personne. Le champ `ldap` est le nom complet de l’entrée de l’annuaire, défini par l’administrateur. Pour Active Directory, renseigne le DN exact fourni par l’annuaire.
+
+```json
+{"name":"marie","role":"reader","clients":["Atelier"],"ldap":"CN=Marie,OU=Staff,DC=example,DC=net"}
+```
+
+Dans Pivert, Marie saisit `marie` et son mot de passe d’annuaire. Un bind individuel est tenté sur une connexion courte. La fermeture est demandée même en cas d’échec. La désactivation d’un compte dans l’annuaire interdit une nouvelle connexion mais ne révoque pas une session Pivert existante. Redémarre le service pour invalider toutes les sessions. Les groupes et périmètres dans Pivert sont explicitement définis dans `users.json`.
+
+## Connexion unique OpenID Connect
+
+Crée un client confidentiel dédié, avec le flux [Authorization Code](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth) et PKCE S256. Enregistre uniquement `https://pivert.example.net/api/session/oidc/callback` en remplaçant l’origine par celle de ton service. Active le second facteur chez le fournisseur. Passe au serveur les variables `PIVERT_OIDC_ISSUER`, `PIVERT_OIDC_CLIENT_ID` et `PIVERT_OIDC_SECRET` depuis la configuration privée du service. Le fournisseur doit prendre en charge la découverte, `client_secret_basic`, les jetons RS256 et une audience unique correspondant à ce client.
+
+```json
+{"name":"noa","role":"editor","clients":["Atelier"],"oidc":{"issuer":"https://id.example.net/realms/equipe","sub":"identifiant-stable-du-compte"}}
+```
+
+Associe chaque compte à la paire exacte `iss` et `sub` du fournisseur pour ce client. Un utilisateur inconnu est refusé. Le bouton **Connexion unique** apparaît si au moins un compte utilise ce mode. La validation de la signature, de l’émetteur, de l’audience, de l’état et du nonce s’appuie sur [openid-client](https://github.com/panva/openid-client). Chaque tentative dure cinq minutes au maximum. Pivert ne conserve aucun jeton du fournisseur. La déconnexion ferme la session Pivert. Sur un poste partagé, déconnecte-toi aussi du fournisseur. Évite la journalisation des paramètres de l’URL de retour dans le proxy.
+
+Une seule méthode de connexion est admise par compte. Pour Docker Compose, déclare les variables nécessaires dans une surcharge privée du service. Conserve un compte local de secours avec TOTP et vérifie d’abord les connexions avec un rôle de lecture. Les essais automatisés utilisent un annuaire simulé et un fournisseur OIDC simulé avec des signatures de test.
 
 ## SSO délégué
 

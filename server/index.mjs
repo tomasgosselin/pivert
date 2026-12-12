@@ -1,3 +1,4 @@
+import { serverConfig } from './access.mjs'
 import { readNotifications } from './monitor.mjs'
 import { readProfiles } from './pve.mjs'
 import { makeServer } from './app.mjs'
@@ -7,19 +8,21 @@ import { join } from 'node:path'
 const verify = process.argv.includes('--check')
 const launch = process.argv.includes('--open')
 const port = verify ? 0 : Number(process.env.PVE_MANAGER_PORT || 4310)
+const access = verify ? {} : serverConfig()
 const server = makeServer({
+  ...access,
   profiles: verify ? [] : readProfiles(),
   alerts: verify ? undefined : readNotifications(),
   metricsToken: process.env.PIVERT_METRICS_TOKEN,
 })
-const host = '127.0.0.1'
+const host = access.publicOrigin && process.env.PIVERT_LISTEN === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1'
 server.once('error', (error) => {
   if (launch && error.code === 'EADDRINUSE') return server.listen(0, host)
   throw error
 })
 server.once('listening', async () => {
   const base = 'http://' + host + ':' + server.address().port
-  const url = base + '/#explore'
+  const url = (access.publicOrigin ?? base) + '/#explore'
   console.log('Pivert · ' + url)
   if (verify) {
     try {

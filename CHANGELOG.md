@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 1.8.0
+
+- [Mode serveur](docs/serveur.md) facultatif, comptes et groupes locaux, TOTP, permissions par client ou projet, journal et identité déléguée à un proxy. Dockerfile et Compose avec contrôle de construction dans la CI.
+
 ## 1.7.0
 
 - État du cluster, quorum, haute disponibilité, comptes et ACL facultatifs, inventaire et alertes PBS, calendriers et journal des tests de restauration. API testées sur réponses simulées.

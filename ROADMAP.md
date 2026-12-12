@@ -106,17 +106,17 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 👥 Gestion des utilisateurs
 
-- [ ] Mode serveur centralisé auto-hébergé
-- [ ] Authentification locale
-- [ ] Gestion multi-utilisateurs
-- [ ] Gestion des groupes
-- [ ] Permissions par rôle (RBAC)
-- [ ] Permissions par infrastructure et par client
+- [x] Mode serveur centralisé auto-hébergé
+- [x] Authentification locale
+- [x] Gestion multi-utilisateurs
+- [x] Gestion des groupes
+- [x] Permissions par rôle (RBAC)
+- [x] Permissions par infrastructure et par client
 - [ ] Authentification LDAP et Active Directory
 - [ ] Authentification SSO et OpenID Connect
-- [ ] Authentification à deux facteurs
-- [ ] Journal des actions utilisateurs
-- [ ] Partage de cartographies en lecture seule
+- [x] Authentification à deux facteurs
+- [x] Journal des actions utilisateurs
+- [x] Partage de cartographies en lecture seule
 
 ## 🌍 Gestion réseau avancée
 

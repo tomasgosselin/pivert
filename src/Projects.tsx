@@ -8,7 +8,8 @@ import { Connections } from './Connections.tsx'
 import { FleetStats } from './FleetStats.tsx'
 import { fields } from './projects.ts'
 import { fieldNames, matchProjects } from './fleet.ts'
-import { useState, useEffect, useRef } from 'react'
+import { UserContext } from './Gate.tsx'
+import { useContext, useState, useEffect, useRef } from 'react'
 import {
   Archive,
   CalendarClock,
@@ -262,6 +263,8 @@ function History({
 }
 export function Projects({ library, board }: { library: Library; board: Board }) {
   const { go, notify } = useUI()
+  const user = useContext(UserContext)
+  const admin = !user || user.role === 'admin'
   const [projects, set] = useState<Project[]>([])
   const [reports, exportSet] = useState<Project[]>()
   const [history, show] = useState<Project>()
@@ -377,11 +380,15 @@ export function Projects({ library, board }: { library: Library; board: Board })
             e.target.value = ''
           }}
         />
-        <button className="secondary" onClick={() => picker.current?.click()}>
+        <button className="secondary" disabled={!admin} onClick={() => picker.current?.click()}>
           <Upload size={15} />
           {l('Importer un projet', 'Import project')}
         </button>
-        <button className="primary" disabled={library.busy} onClick={() => library.showSave()}>
+        <button
+          className="primary"
+          disabled={library.busy || user?.role === 'reader' || (!admin && !library.active)}
+          onClick={() => library.showSave()}
+        >
           <Save size={15} />
           {l('Enregistrer la carte', 'Save map')}
         </button>
@@ -405,7 +412,7 @@ export function Projects({ library, board }: { library: Library; board: Board })
           e.target.value = ''
         }}
       />
-      {!offline && (
+      {!offline && admin && (
         <>
           <Connections reload={library.reload} />
           <Notifications reload={library.reload} />
@@ -516,6 +523,7 @@ export function Projects({ library, board }: { library: Library; board: Board })
                 <Download size={17} />
               </button>
               <button
+                disabled={!admin}
                 className="icon-btn danger"
                 title={l('Supprimer le projet', 'Delete project')}
                 aria-label={l('Supprimer le projet', 'Delete project')}

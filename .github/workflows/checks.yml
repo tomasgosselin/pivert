@@ -21,6 +21,12 @@ jobs:
         with:
           name: Pivert-offline
           path: dist/Pivert.html
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t pivert:check .
+      - run: docker run --rm pivert:check node server/index.mjs --check
   portable:
     runs-on: windows-latest
     steps:

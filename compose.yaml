@@ -1,0 +1,19 @@
+services:
+  pivert:
+    build: .
+    image: pivert:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4310:4310"
+    environment:
+      PIVERT_ORIGIN: ${PIVERT_ORIGIN:?Set the exact external HTTPS origin}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  data:

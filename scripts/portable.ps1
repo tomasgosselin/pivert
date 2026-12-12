@@ -37,6 +37,8 @@ $files = @(
     'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
     'src/infra.ts','src/reports.ts','src/timeline.ts',
     'docs/grafana.json',
+    'docs/serveur.md','scripts/account.mjs',
+    'server/access.mjs',
     'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',
     'server/projects.mjs','src/projects.ts',

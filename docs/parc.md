@@ -87,6 +87,10 @@ Le secret PBS a la forme `utilisateur@pbs!jeton:secret`. Utilise le namespace de
 
 Le journal des restaurations enregistre les résultats déclarés par l’opérateur, avec une limite de 100 tests par projet. Le contrôle automatique d’intégrité PBS est distinct de ces tests.
 
+## Travail en équipe
+
+Consulte [l’installation serveur](serveur.md) pour les comptes, les groupes, le second facteur et le partage avec un client.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

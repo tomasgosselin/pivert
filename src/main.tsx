@@ -1,6 +1,7 @@
 import { Projects, useLibrary } from './Projects.tsx'
 import { tr } from './messages.ts'
-import { useState, useEffect, useRef, useLayoutEffect } from 'react'
+import { Gate, UserContext } from './Gate.tsx'
+import { useContext, useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Folders,
@@ -416,6 +417,7 @@ function Dialogs({ popup: p, board }: { popup: Popup; board: Board }) {
   }
 }
 function App() {
+  const user = useContext(UserContext)
   const [lang, changeLang] = useState(language)
   useLayoutEffect(() => {
     setLanguage(lang)
@@ -579,16 +581,18 @@ function App() {
                 Simulation
               </button>
             )}
-            <button
-              className="ask-assistant"
-              aria-label="Assistant"
-              title="Assistant"
-              aria-expanded={assistant}
-              aria-controls="assistant"
-              onClick={() => showAssistant(!assistant)}
-            >
-              <Sparkles size={16} /> <span>Assistant</span>
-            </button>
+            {!user && (
+              <button
+                className="ask-assistant"
+                aria-label="Assistant"
+                title="Assistant"
+                aria-expanded={assistant}
+                aria-controls="assistant"
+                onClick={() => showAssistant(!assistant)}
+              >
+                <Sparkles size={16} /> <span>Assistant</span>
+              </button>
+            )}
             <button
               className="icon-btn"
               aria-label={dark ? tr('Activer le thème clair') : tr('Activer le thème sombre')}
@@ -658,12 +662,14 @@ function App() {
             ) : null}
           </main>
         </div>
-        <Assistant
-          open={assistant}
-          close={() => showAssistant(false)}
-          source={fleet ? null : (map ?? (page === 'ssh' ? null : lab))}
-          update={setBoard}
-        />
+        {!user && (
+          <Assistant
+            open={assistant}
+            close={() => showAssistant(false)}
+            source={fleet ? null : (map ?? (page === 'ssh' ? null : lab))}
+            update={setBoard}
+          />
+        )}
         {popup && <Dialogs popup={popup} board={board} />}
         {message && (
           <div className="toast" role="status">
@@ -675,4 +681,8 @@ function App() {
     </AppContext.Provider>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  <Gate>
+    <App />
+  </Gate>,
+)

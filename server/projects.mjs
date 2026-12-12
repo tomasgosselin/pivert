@@ -113,7 +113,7 @@ export async function readBody(req, limit = projectLimit) {
   }
   return JSON.parse(Buffer.concat(chunks).toString())
 }
-export async function projectsAPI(req, json, db) {
+export async function projectsAPI(req, json, db, access) {
   const [, , , id, rev, extra] = req.url.split('/')
   const missing = () => json(404, { error: 'Introuvable.' })
   const result = (p) => (p ? json(200, p) : json(409, { error: 'Version obsolète.' }))
@@ -124,11 +124,13 @@ export async function projectsAPI(req, json, db) {
   )
     return missing()
   if (req.method === 'GET') {
-    if (!id) return json(200, db.all())
+    if (!id) return json(200, db.all().filter(access.can))
+    if (!access.can(db.get(id))) return missing()
     if (!rev) return json(200, db.revisions(id))
     const p = db.get(id, Number(rev))
-    return p ? json(200, p) : missing()
+    return p && access.can(p) ? json(200, p) : missing()
   }
+  if (access.role === 'reader') return json(403, {})
   if (req.method === 'POST' && !id) {
     let p
     try {
@@ -136,8 +138,23 @@ export async function projectsAPI(req, json, db) {
     } catch {
       return json(422, { error: 'Projet invalide.' })
     }
+    const old = db.get(p.id)
+    if (
+      access.role !== 'admin' &&
+      (!old ||
+        !access.can(old) ||
+        !access.can(p) ||
+        old.meta?.client !== p.meta?.client ||
+        old.board.report.name !== p.board.report.name)
+    )
+      return json(403, {})
+    access.log('save ' + p.id)
     return result(db.save(p))
   }
-  if (req.method === 'DELETE' && id && rev) return result(db.remove(id, Number(rev)))
+  if (req.method === 'DELETE' && id && rev) {
+    if (access.role !== 'admin') return json(403, {})
+    access.log('delete ' + id)
+    return result(db.remove(id, Number(rev)))
+  }
   return missing()
 }

@@ -19,6 +19,9 @@ const mime = {
   svg: 'image/svg+xml',
   woff2: 'font/woff2',
 }
+// Locate a failure without echoing its message, which may quote private data.
+export const frame = (error) =>
+  /server[\\/][\w-]+\.mjs:\d+/.exec(error?.stack ?? '')?.[0].replace('\\', '/')
 export function makeServer({
   apiToken,
   apiProjects = [],
@@ -53,7 +56,7 @@ export function makeServer({
   const pve = collector(profiles, store, connect, journal.update)
   const ssh = !users && !publicOrigin && sshToken ? sshConnector(sshOptions) : null
   let loading = false
-  const server = createServer(async (req, res) => {
+  const respond = async (req, res) => {
     const origin = publicOrigin ?? 'http://127.0.0.1:' + server.address().port
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -66,6 +69,17 @@ export function makeServer({
     const json = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(body))
+    }
+    // Typing localhost is a common way to reach the personal mode. Send that tab
+    // to the single trusted origin instead of answering with a bare JSON refusal.
+    if (
+      !publicOrigin &&
+      req.method === 'GET' &&
+      req.headers.host === 'localhost:' + server.address().port &&
+      ['/', '/?assistant'].includes(req.url)
+    ) {
+      res.writeHead(307, { Location: origin + req.url })
+      return res.end()
     }
     const oidcCallback =
       !!sso && req.method === 'GET' && req.url.startsWith('/api/session/oidc/callback?')
@@ -229,7 +243,20 @@ export function makeServer({
     } catch {
       json(404, { error: 'Interface absente. Lance la compilation du projet.' })
     }
-  })
+  }
+  // A failure nobody anticipated costs one request, not the process and every
+  // session, pending plan and unlocked vault it holds in memory.
+  const server = createServer((req, res) =>
+    respond(req, res).catch((error) => {
+      const path = req.url.split('?')[0]
+      console.error(
+        ['PiVErt', 'erreur interne', req.method + ' ' + path, error?.name, frame(error)].join(' · '),
+      )
+      if (res.headersSent) return res.destroy()
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ error: 'Erreur interne.' }))
+    }),
+  )
   server.once('listening', () => journal.start())
   server.once('close', () => journal.close())
   server.once('listening', () => pve.start())

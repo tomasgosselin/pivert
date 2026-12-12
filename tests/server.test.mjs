@@ -1,8 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import http from 'node:http'
 import { resolve } from 'node:path'
 import { command, normalize, readInventory, parseConfig, sshArgs } from '../server/inventory.mjs'
 import { makeServer } from '../server/app.mjs'
+import { accounts } from '../server/access.mjs'
+import { config } from '../server/pve.mjs'
 import { parseReport } from '../src/exploration.ts'
 
 const c = {
@@ -98,4 +101,81 @@ test('Serveur local, refus cross-origin, séparation des données et aucune exé
   assert.equal(calls, 0)
   assert.equal((await fetch(url + '/api/inventory', post)).status, 200)
   assert.equal(calls, 1)
+})
+function ask(server, path, headers, method = 'GET') {
+  return new Promise((ok, fail) => {
+    const options = { hostname: '127.0.0.1', port: server.address().port, path, method, headers }
+    http
+      .request(options, (res) => {
+        let body = ''
+        res.on('data', (chunk) => (body += chunk))
+        res.on('end', () => ok({ status: res.statusCode, location: res.headers.location, body }))
+      })
+      .on('error', fail)
+      .setTimeout(4000, function () {
+        this.destroy(new Error('No answer'))
+      })
+      .end()
+  })
+}
+test('Un onglet ouvert sur localhost rejoint 127.0.0.1 sans ouvrir l’API à un autre nom', async (t) => {
+  const server = makeServer({ getConfig: () => null })
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok))
+  t.after(() => server.close())
+  const port = server.address().port
+  const local = { host: 'localhost:' + port, 'x-pve-request': 'local' }
+  for (const path of ['/', '/?assistant']) {
+    const moved = await ask(server, path, local)
+    assert.equal(moved.status, 307)
+    assert.equal(moved.location, 'http://127.0.0.1:' + port + path)
+  }
+  for (const [path, headers, method] of [
+    ['/api/status', local],
+    ['/metrics', local],
+    ['//example.net/', local],
+    ['/', local, 'POST'],
+    ['/', { host: 'localhost' }],
+    ['/', { host: 'example.net:' + port }],
+  ])
+    assert.equal((await ask(server, path, headers, method)).status, 403, path)
+})
+test('Une panne imprévue coûte une requête et laisse le serveur en service', async (t) => {
+  const id = crypto.randomUUID()
+  const origin = 'https://pivert.example.net'
+  const server = makeServer({
+    publicOrigin: origin,
+    proxyToken: 's'.repeat(32),
+    users: accounts({ users: [{ name: 'root', role: 'admin', proxy: true }] }),
+    profiles: [
+      config({
+        id,
+        name: 'Lab',
+        node: 'pve',
+        url: 'https://pve.example.net:8006',
+        tokenEnv: 'PIVERT_X',
+      }),
+    ],
+    projectStore: () => ({
+      close() {},
+      log() {
+        throw new Error('disk full')
+      },
+    }),
+  })
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok))
+  t.after(() => server.close())
+  const headers = {
+    host: 'pivert.example.net',
+    origin,
+    'x-pve-request': 'local',
+    'x-pivert-proxy': 's'.repeat(32),
+    'x-pivert-user': 'root',
+  }
+  t.mock.method(console, 'error', () => {})
+  const failed = await ask(server, '/api/connections/' + id + '/sync', headers, 'POST')
+  assert.equal(failed.status, 500)
+  assert.equal(failed.body.includes('disk full'), false)
+  assert.equal(console.error.mock.calls.length, 1)
+  assert.match(console.error.mock.calls[0].arguments[0], /sync · Error · server\/access\.mjs:\d+$/)
+  assert.equal((await ask(server, '/api/session', headers)).status, 200)
 })

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { audit, diff, type Point } from './timeline.ts'
+import { audit, diff, chart, forecast, type Point } from './timeline.ts'
 import { loadVersion } from './library.ts'
 import { download, Notice } from './ui.tsx'
 import { l, locale } from './locale.ts'
@@ -9,13 +9,15 @@ const date = (v: Point) => 'r' + v.rev + ' · ' + new Date(v.saved).toLocaleStri
 export function Trend({ rows }: { rows: Point[] }) {
   const choices = {
     guests: 'Instances',
+    rx: '↓ Mbit/s',
+    tx: '↑ Mbit/s',
     issues: l('Points à vérifier', 'Review items'),
     cpu: 'CPU %',
     ram: 'RAM %',
     storage: l('Stockage %', 'Storage %'),
   }
   const [metric, select] = useState<keyof typeof choices>('guests')
-  const data = rows.slice(0, 120).reverse()
+  const data = chart(rows).slice(0, 120).reverse()
   const max = Math.max(1, ...data.map((r) => r[metric] ?? 0))
   return (
     <section className="panel pv-trend">
@@ -50,9 +52,20 @@ export function Trend({ rows }: { rows: Point[] }) {
       <div className="split">
         <small>{data[0] && date(data[0])}</small>
         <b>
-          {choices[metric]} · {rows[0]?.[metric]?.toFixed(1) ?? '—'}
+          {choices[metric]} · {data.at(-1)?.[metric]?.toFixed(1) ?? '—'}
         </b>
       </div>
+      {(['storage', 'ram'] as const).map((key) => {
+        const days = forecast(rows, key)
+        return (
+          days !== null && (
+            <small key={key}>
+              {choices[key]} · {l('saturation estimée dans', 'estimated time to capacity')} {days}{' '}
+              {l('jours', 'days')}
+            </small>
+          )
+        )
+      })}
     </section>
   )
 }

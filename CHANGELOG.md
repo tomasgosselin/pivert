@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 1.5.0
+
+- Journal de supervision, prévisions et débits, seuils et rétablissements. Synthèses périodiques, SMTP et webhooks optionnels, export Prometheus et tableau de bord Grafana. Transports testés avec des doublures locales.
+
 ## 1.4.0
 
 - Ajout de relevés à un projet, comparaison datée, audit et évolution des ressources. Migration des historiques SQLite existants vers le schéma 2.

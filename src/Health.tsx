@@ -1,0 +1,112 @@
+import { useState, useEffect } from 'react'
+import { Bell, Activity } from 'lucide-react'
+import { api } from './library.ts'
+import { l, locale } from './locale.ts'
+import { Notice } from './ui.tsx'
+import type { Project } from './projects.ts'
+import { size } from './FleetStats.tsx'
+import { sample } from './timeline.ts'
+
+type Journal = {
+  limits: { cpu: number; ram: number; storage: number }
+  events: { id: string; kind: string; at: number; text: string }[]
+  channels: string[]
+  reports: string[]
+}
+export function Notifications({ reload }: { reload: () => void }) {
+  const [state, set] = useState<Journal>()
+  const [error, warn] = useState(false)
+  useEffect(() => {
+    let live = true
+    async function fetchEvents() {
+      try {
+        const data = await api<Journal>('notifications')
+        if (live) {
+          set(data)
+          warn(false)
+        }
+      } catch {
+        if (live) warn(true)
+      }
+    }
+    void fetchEvents()
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        void fetchEvents()
+        reload()
+      }
+    }, 30000)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [])
+  if (error) return <Notice error>{l('Journal indisponible', 'Journal unavailable')}</Notice>
+  if (!state) return null
+  const kinds: Record<string, string> = {
+    alert: l('Alerte', 'Alert'),
+    resolved: l('Rétabli', 'Resolved'),
+    changes: l('Évolution', 'Change'),
+    daily: l('Quotidien', 'Daily'),
+    weekly: l('Hebdomadaire', 'Weekly'),
+    delivery: l('Échec d’envoi', 'Delivery failed'),
+  }
+  return (
+    <details className="panel pv-connections">
+      <summary>
+        <Bell size={16} /> {l('Notifications', 'Notifications')} · {state.events.length}
+      </summary>
+      <p>
+        {l('Seuils', 'Thresholds')} · CPU {state.limits.cpu}% · RAM {state.limits.ram}% ·{' '}
+        {l('Stockage', 'Storage')} {state.limits.storage}% ·{' '}
+        {state.channels.join(', ') || l('Journal local', 'Local journal')}
+      </p>
+      <div className="pv-diff">
+        {state.events.map((e, i) => (
+          <div className="pv-row" key={i}>
+            <span className={e.kind === 'alert' ? 'danger' : ''}>{kinds[e.kind] ?? e.kind}</span>
+            <div className="pv-title">
+              {e.text}
+              <small>{new Date(e.at).toLocaleString(locale())}</small>
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}
+export function Health({ project }: { project: Project }) {
+  const s = sample(project)
+  const percent = (n?: number | null) => (n == null ? '—' : n.toFixed(1) + '%')
+  return (
+    <details className="pv-health">
+      <summary>
+        <Activity size={14} /> CPU {percent(s.cpu)} · RAM {percent(s.ram)} · {l('Stockage', 'Storage')}{' '}
+        {percent(s.storage)}
+      </summary>
+      <div className="pv-diff">
+        {project.board.report.guests.map((g) => (
+          <div key={g.id}>
+            <b>
+              {g.kind} {g.id} · {g.name}{' '}
+              {g.metrics?.status === 'running' &&
+              g.metrics.cpu != null &&
+              g.metrics.cpu < 0.03 &&
+              g.metrics.mem != null &&
+              g.metrics.maxmem &&
+              g.metrics.mem / g.metrics.maxmem < 0.25
+                ? ' · ' + l('Faible usage instantané', 'Low current usage')
+                : ''}
+            </b>
+            <small>
+              {g.metrics?.status ?? '?'} · CPU{' '}
+              {percent(g.metrics?.cpu != null ? 100 * g.metrics.cpu : null)} · RAM {size(g.metrics?.mem)}{' '}
+              / {size(g.metrics?.maxmem)} · ↓ {size(g.metrics?.netin)} ↑ {size(g.metrics?.netout)} · HA{' '}
+              {g.metrics?.hastate ?? '—'}
+            </small>
+          </div>
+        ))}
+      </div>
+    </details>
+  )
+}

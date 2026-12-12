@@ -1,3 +1,4 @@
+import { readNotifications } from './monitor.mjs'
 import { readProfiles } from './pve.mjs'
 import { makeServer } from './app.mjs'
 import { spawn } from 'node:child_process'
@@ -6,7 +7,11 @@ import { join } from 'node:path'
 const verify = process.argv.includes('--check')
 const launch = process.argv.includes('--open')
 const port = verify ? 0 : Number(process.env.PVE_MANAGER_PORT || 4310)
-const server = makeServer({ profiles: verify ? [] : readProfiles() })
+const server = makeServer({
+  profiles: verify ? [] : readProfiles(),
+  alerts: verify ? undefined : readNotifications(),
+  metricsToken: process.env.PIVERT_METRICS_TOKEN,
+})
 const host = '127.0.0.1'
 server.once('error', (error) => {
   if (launch && error.code === 'EADDRINUSE') return server.listen(0, host)

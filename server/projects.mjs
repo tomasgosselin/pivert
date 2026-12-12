@@ -47,9 +47,23 @@ export function openProjects(path) {
       }
       db.exec('PRAGMA user_version=2')
     })
+  db.exec(`CREATE TABLE IF NOT EXISTS journal (n INTEGER PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS digests (id TEXT, period TEXT, at INTEGER NOT NULL, PRIMARY KEY(id,period));`)
   const head = (id) => db.prepare('SELECT max(rev) AS n FROM versions WHERE id=?').get(id).n ?? 0
   return {
     close: () => db.close(),
+    log({ id, kind, text, at }) {
+      db.prepare('INSERT INTO journal(id,kind,text,at) VALUES (?,?,?,?)').run(id, kind, text, at)
+      db.exec('DELETE FROM journal WHERE n <= (SELECT max(n)-500 FROM journal)')
+    },
+    events: () => db.prepare('SELECT id,kind,text,at FROM journal ORDER BY n DESC LIMIT 500').all(),
+    due: (id, period, at, span) =>
+      transaction(() => {
+        const prev = db.prepare('SELECT at FROM digests WHERE id=? AND period=?').get(id, period)
+        if (prev && at - prev.at < span) return false
+        db.prepare('INSERT OR REPLACE INTO digests VALUES(?,?,?)').run(id, period, at)
+        return true
+      }),
     all: () =>
       db
         .prepare(
@@ -83,6 +97,8 @@ export function openProjects(path) {
       transaction(() => {
         if (!rev || head(id) !== rev) return null
         db.prepare('DELETE FROM versions WHERE id=?').run(id)
+        db.prepare('DELETE FROM journal WHERE id=?').run(id)
+        db.prepare('DELETE FROM digests WHERE id=?').run(id)
         return { id }
       }),
   }

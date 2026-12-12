@@ -52,6 +52,47 @@ export function sample(p: Project) {
       r.guests.length > 0 && r.guests.every((g) => g.metrics?.netin != null && g.metrics.netout != null),
   }
 }
+// Require multiple observations over at least one full day. Forecast in days.
+export function forecast(data: Point[], key: 'storage' | 'ram') {
+  const points = data
+    .filter((r) => r[key] != null)
+    .slice(0, 120)
+    .reverse()
+  if (points.length < 3) return null
+  const first = points[0],
+    last = points.at(-1)!
+  const days = (last.saved - first.saved) / 86400000
+  if (days < 1) return null
+  const avgX = points.reduce((s, p) => s + (p.saved - first.saved) / 86400000, 0) / points.length
+  const avgY = points.reduce((s, p) => s + p[key]!, 0) / points.length
+  let numerator = 0,
+    denominator = 0
+  for (const p of points) {
+    const x = (p.saved - first.saved) / 86400000 - avgX
+    numerator += x * (p[key]! - avgY)
+    denominator += x * x
+  }
+  const slope = numerator / denominator
+  if (!(slope > 0)) return null
+  return Math.max(0, Math.ceil((100 - last[key]!) / slope))
+}
+export function chart(rows: Point[]) {
+  return rows.map((r, i) => {
+    const prev = rows[i + 1]
+    function rate(field: 'inbound' | 'outbound') {
+      if (
+        !r.trafficKnown ||
+        !prev?.trafficKnown ||
+        r.guests !== prev.guests ||
+        r.saved <= prev.saved ||
+        r[field] < prev[field]
+      )
+        return null
+      return ((r[field] - prev[field]) * 8000) / (r.saved - prev.saved) / 1e6
+    }
+    return { ...r, rx: rate('inbound'), tx: rate('outbound') }
+  })
+}
 export type Point = ReturnType<typeof sample>
 export type Change = {
   kind: 'add' | 'remove' | 'change' | 'unknown'

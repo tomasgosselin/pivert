@@ -1,0 +1,190 @@
+{
+  "title": "Pivert · Infrastructure",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "source",
+        "type": "datasource",
+        "query": "prometheus",
+        "label": "Prometheus"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "CPU",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pivert_cpu_percent",
+          "legendFormat": "{{project}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "RAM",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pivert_ram_percent",
+          "legendFormat": "{{project}}"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Stockage",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pivert_storage_percent",
+          "legendFormat": "{{project}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Disponibilité",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pivert_up",
+          "legendFormat": "{{project}}"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Instances",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pivert_guests",
+          "legendFormat": "{{project}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Audit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$source"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pivert_issues",
+          "legendFormat": "{{project}}"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        }
+      }
+    }
+  ]
+}

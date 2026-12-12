@@ -1,0 +1,10 @@
+{
+  "thresholds": {
+    "cpu": 90,
+    "ram": 90,
+    "storage": 90
+  },
+  "maintenance": [],
+  "channels": [],
+  "reports": []
+}

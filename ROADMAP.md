@@ -52,31 +52,31 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 ## 📊 Supervision et métriques
 
 - [ ] Métriques CPU, RAM et stockage en temps réel
-- [ ] Historique de consommation des ressources
-- [ ] Graphiques personnalisables
-- [ ] Surveillance des performances réseau
-- [ ] Surveillance de la disponibilité des hôtes
-- [ ] Surveillance des VM et conteneurs
-- [ ] Détection des ressources sous-utilisées
-- [ ] Estimation de saturation des stockages
-- [ ] Prévisions des besoins en capacité
+- [x] Historique de consommation des ressources
+- [x] Graphiques personnalisables
+- [x] Surveillance des performances réseau
+- [x] Surveillance de la disponibilité des hôtes
+- [x] Surveillance des VM et conteneurs
+- [x] Détection des ressources sous-utilisées
+- [x] Estimation de saturation des stockages
+- [x] Prévisions des besoins en capacité
 - [ ] Supervision de l'état des clusters et de la haute disponibilité
-- [ ] Intégration Prometheus et Grafana
+- [x] Intégration Prometheus et Grafana
 
 ## 🔔 Notifications et alertes
 
-- [ ] Centre de notifications
-- [ ] Seuils d'alerte personnalisables
-- [ ] Notification des changements d'infrastructure
-- [ ] Alertes de saturation des ressources
-- [ ] Alertes d'indisponibilité
-- [ ] Notifications par e-mail
-- [ ] Notifications Discord
-- [ ] Notifications Telegram
-- [ ] Notifications Microsoft Teams
-- [ ] Webhooks personnalisés
-- [ ] Rapports quotidiens et hebdomadaires
-- [ ] Fenêtres de maintenance
+- [x] Centre de notifications
+- [x] Seuils d'alerte personnalisables
+- [x] Notification des changements d'infrastructure
+- [x] Alertes de saturation des ressources
+- [x] Alertes d'indisponibilité
+- [x] Notifications par e-mail
+- [x] Notifications Discord
+- [x] Notifications Telegram
+- [x] Notifications Microsoft Teams
+- [x] Webhooks personnalisés
+- [x] Rapports quotidiens et hebdomadaires
+- [x] Fenêtres de maintenance
 
 ## 🛡️ Audit et conformité
 

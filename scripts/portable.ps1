@@ -36,6 +36,8 @@ $files = @(
     'docs/parc.md','CHANGELOG.md','ROADMAP.md',
     'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
     'src/timeline.ts',
+    'docs/grafana.json',
+    'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',
     'server/projects.mjs','src/projects.ts',
     'server/app.mjs','server/assistant.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
@@ -54,6 +56,14 @@ foreach ($file in $files) {
     }
 }
 Copy-Item -LiteralPath (Join-Path $root 'node_modules/jose/dist') -Destination (Join-Path $stage 'node_modules/jose/dist') -Recurse
+foreach ($pkg in @('nodemailer','yaml','fflate')) {
+    $target = Join-Path $stage "node_modules/$pkg"
+    $null = New-Item -ItemType Directory -Force -Path $target
+    foreach ($part in @('package.json','LICENSE','dist','lib','esm')) {
+        $source = Join-Path $root "node_modules/$pkg/$part"
+        if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $target -Recurse }
+    }
+}
 $assets = Join-Path $stage 'dist/assets'
 $null = New-Item -ItemType Directory -Path $assets
 Get-ChildItem -LiteralPath (Join-Path $root 'dist/assets') -File |

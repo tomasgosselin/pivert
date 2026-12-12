@@ -1,3 +1,4 @@
+import { monitor, matchToken, prometheus } from './monitor.mjs'
 import { collector } from './pve.mjs'
 import { openProjects, projectsAPI } from './projects.mjs'
 import { createServer } from 'node:http'
@@ -13,6 +14,8 @@ const mime = {
   woff2: 'font/woff2',
 }
 export function makeServer({
+  alerts,
+  metricsToken,
   profiles = [],
   connect,
   projectStore = openProjects,
@@ -22,7 +25,8 @@ export function makeServer({
 } = {}) {
   let db
   const store = () => (db ??= projectStore())
-  const pve = collector(profiles, store, connect)
+  const journal = monitor(store, alerts)
+  const pve = collector(profiles, store, connect, journal.update)
   let loading = false
   const server = createServer(async (req, res) => {
     const origin = 'http://127.0.0.1:' + server.address().port
@@ -44,6 +48,17 @@ export function makeServer({
       (!callback && req.headers.origin && req.headers.origin !== origin)
     )
       return json(403, { error: 'Origine refusée.' })
+    if (req.url === '/metrics' && req.method === 'GET') {
+      if (!matchToken(req.headers.authorization, metricsToken))
+        return json(403, { error: 'Accès refusé.' })
+      try {
+        const data = prometheus(store().all(), pve.status())
+        res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' })
+        return res.end(data)
+      } catch {
+        return json(503, { error: 'Base indisponible.' })
+      }
+    }
     if (req.url.startsWith('/api/assistant/')) {
       try {
         return await assistant(req, res, origin, json)
@@ -54,6 +69,13 @@ export function makeServer({
     }
     if (req.url.startsWith('/api/')) {
       if (req.headers['x-pve-request'] !== 'local') return json(403, { error: 'Requête refusée.' })
+      if (req.url === '/api/notifications' && req.method === 'GET') {
+        try {
+          return json(200, journal.view())
+        } catch {
+          return json(503, { error: 'Base indisponible.' })
+        }
+      }
       if (req.url.startsWith('/api/connections')) {
         if (req.method !== 'GET' && req.headers.origin !== origin)
           return json(403, { error: 'Origine refusée.' })
@@ -112,6 +134,8 @@ export function makeServer({
       json(404, { error: 'Interface absente. Lance la compilation du projet.' })
     }
   })
+  server.once('listening', () => journal.start())
+  server.once('close', () => journal.close())
   server.once('listening', () => pve.start())
   server.once('close', () => pve.close())
   server.once('close', () => db?.close())

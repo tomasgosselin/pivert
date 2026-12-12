@@ -31,6 +31,34 @@ Dans **Mon parc**, la flèche vers le haut ajoute un relevé JSON du même nœud
 
 Ouvre **Versions**. Sélectionne une date de référence puis la version à comparer. Les limites de mémoire et de disque sont exprimées en octets. Les changements de visibilité sont signalés par « ? ». Le graphique affiche les 120 dernières versions disponibles. Les points d’audit sont recalculés à partir des données conservées. La flèche de téléchargement dans la liste des projets exporte la version courante. **Exporter les écarts** conserve la comparaison en JSON.
 
+## Supervision
+
+La liste des projets affiche les dernières mesures. Si **Mon parc** reste ouvert, le navigateur relit le serveur toutes les 30 secondes. La fréquence de collecte effective dépend du profil. Les séries se trouvent dans **Versions**. Les débits agrègent les compteurs d’invités entre deux relevés. Un redémarrage ou une migration peut les perturber. Les estimations de saturation reposent sur une régression linéaire de 3 à 120 mesures couvrant au moins 24 h. Une évolution de capacité rend la projection moins fiable. Un faible usage instantané mérite d’être vérifié sur la durée avant tout redimensionnement.
+
+Copie [notifications.example.json](../notifications.example.json) dans le dossier de données sous le nom `notifications.json`, puis redémarre le serveur. Les seuils en pourcentage s’appliquent aux collectes REST. Chaque volume est évalué séparément. Le journal garde les 500 événements les plus récents. Les incidents identiques sont dédoublonnés pendant l’exécution du processus. Un échec de lecture ne prouve pas une panne de l’hôte. Vérifie aussi les droits et le certificat.
+
+- Les périodes de maintenance prennent la forme `{"from":"2027-01-02T09:00:00Z","until":"2027-01-02T11:00:00Z"}`, avec un champ `id` facultatif pour limiter le silence à un profil. Les événements restent visibles dans le journal.
+- Dans `reports`, indique `["daily","weekly"]` pour activer les synthèses à la première vérification puis toutes les 24 h et tous les 7 jours. Pivert doit rester en marche.
+- `channels` est une liste vide par défaut. Chaque canal activé reçoit les événements et les synthèses, y compris les noms de projets et certains identifiants. Ajoute `ids` avec une liste d’UUID pour réserver un canal à des projets précis. Sans cette liste, le canal couvre tout le parc.
+
+Exemples de canaux à sélectionner selon tes besoins. Les valeurs des variables d’environnement restent sur le serveur.
+
+```json
+[
+  {"type":"webhook","urlEnv":"PIVERT_HOOK"},
+  {"type":"discord","urlEnv":"PIVERT_DISCORD"},
+  {"type":"teams","urlEnv":"PIVERT_TEAMS"},
+  {"type":"telegram","tokenEnv":"PIVERT_TELEGRAM","chatId":"12345"},
+  {"type":"email","host":"smtp.example.net","port":465,"user":"pivert","passwordEnv":"PIVERT_SMTP","from":"pivert@example.net","to":"admin@example.net"}
+]
+```
+
+Les webhooks attendent une URL HTTPS. Le canal Teams utilise une carte adaptative. Le canal SMTP demande TLS. Teste sur un destinataire de laboratoire avant de configurer des alertes de production.
+
+### Prometheus et Grafana
+
+Définis `PIVERT_METRICS_TOKEN` avec un secret aléatoire d’au moins 24 caractères. Le point `GET /metrics` exige `Authorization: Bearer …`. Utilise la cible `127.0.0.1:4310` sur le poste local avec `authorization.credentials_file` dans Prometheus. Les séries portent l’UUID du projet. Importe [le tableau de bord Grafana](grafana.json) et sélectionne ta source Prometheus.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

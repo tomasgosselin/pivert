@@ -1,3 +1,4 @@
+import { Health, Notifications } from './Health.tsx'
 import { parseReport, limit } from './exploration.ts'
 import { Comparison } from './Comparison.tsx'
 import type { Point } from './timeline.ts'
@@ -394,7 +395,12 @@ export function Projects({ library, board }: { library: Library; board: Board })
           e.target.value = ''
         }}
       />
-      {!offline && <Connections reload={library.reload} />}
+      {!offline && (
+        <>
+          <Connections reload={library.reload} />
+          <Notifications reload={library.reload} />
+        </>
+      )}
       {!!projects.length && (
         <>
           <div className="pv-filters">
@@ -454,6 +460,7 @@ export function Projects({ library, board }: { library: Library; board: Board })
             <div className="pv-title">
               {p.meta && <small>{Object.values(p.meta).join(' / ')}</small>}
               <h3>{p.name}</h3>
+              <Health project={p} />
               {!!matches.length && (
                 <details className="pv-matches" open={matches.length < 6}>
                   <summary>

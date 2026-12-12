@@ -1,6 +1,6 @@
 {
   "name": "pivert",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "license": "AGPL-3.0-only",
   "repository": "github:tomasgosselin/pivert",
   "private": true,
@@ -21,11 +21,14 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.0",
+    "fflate": "^0.8.4",
     "jose": "^6.3.1",
     "lucide-react": "^0.577.0",
+    "nodemailer": "^10.6.6",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "simple-icons": "^16.5.0"
+    "simple-icons": "^16.5.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

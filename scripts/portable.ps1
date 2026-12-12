@@ -34,7 +34,7 @@ $files = @(
     'Start.cmd','Inventory.cmd','README.md','LICENSE','host.example.json',
     'docs/brand/banner.png',
     'dist/index.html','dist/pivert.svg','dist/Pivert.html',
-    'docs/parc.md','CHANGELOG.md','ROADMAP.md',
+    'docs/parc.md','docs/versions.md','CHANGELOG.md','ROADMAP.md',
     'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
     'src/compliance.ts','src/ipam.ts','src/infra.ts','src/reports.ts','src/timeline.ts',
     'docs/grafana.json',

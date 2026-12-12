@@ -1,5 +1,7 @@
 # Journal des versions de Pivert
 
+[Retrouver le commit de chaque version](docs/versions.md) · [Consulter la feuille de route](ROADMAP.md)
+
 ## 2.3.0-rc.2
 
 - Démo autonome de trois hôtes, deux clients et quatorze jours d’historique. Cartographie des segments communs jusqu’aux interfaces des invités.

@@ -1,6 +1,6 @@
 # Feuille de route de Pivert
 
-Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecteur testé avec un service simulé reste à valider sur le matériel cible. Voir [le journal des versions](CHANGELOG.md) et [le guide de contribution](CONTRIBUTING.md).
+Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecteur testé avec un service simulé reste à valider sur le matériel cible. Voir [les commits de chaque version](docs/versions.md), [le journal des versions](CHANGELOG.md) et [le guide de contribution](CONTRIBUTING.md).
 
 ## Jalons
 

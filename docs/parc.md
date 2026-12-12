@@ -4,14 +4,14 @@ Dans **Exploration**, importe un relevé ou dessine une carte. Clique sur **Enre
 
 **Mon parc** donne accès aux projets même après la fermeture du navigateur. Les cartes non enregistrées restent temporaires. La simulation de déploiement garde son propre historique.
 
-- **Ouvrir** reprend la dernière version. **Versions** permet d’ouvrir une ancienne version sous forme de copie. L’original reste disponible.
+- **Ouvrir** reprend la dernière version. **Versions** ouvre une ancienne version sous forme de copie en mode personnel ou administrateur. Les autres comptes consultent les anciennes versions en lecture seule. L’original reste disponible.
 - La flèche de téléchargement exporte la dernière version du projet en JSON. **Importer un projet** vérifie sa structure et en fait une copie avec sauvegarde automatique désactivée. Le fichier contient des données d’infrastructure. Conserve-le dans un emplacement privé.
 - La corbeille supprime toutes les versions du projet après confirmation. La limite de rétention s’applique à chaque enregistrement.
-- En cas de conflit entre deux onglets, choisis **Créer une copie** avant de rouvrir le projet actualisé.
+- En cas de conflit entre deux onglets, choisis **Créer une copie** si ton rôle le permet. Un éditeur peut exporter le relevé de comparaison avant de recharger le projet actualisé.
 
 ## Regrouper plusieurs hôtes
 
-Renseigne client, site, datacenter, cluster, dossier et étiquettes dans la fenêtre d’enregistrement. La recherche combine plusieurs mots, par exemple `Bruxelles postgres 104`. Le sélecteur client filtre aussi les totaux. Ces champs organisent des projets locaux et n’accordent aucun droit d’accès.
+Renseigne client, site, datacenter, cluster, dossier et étiquettes dans la fenêtre d’enregistrement. La recherche combine plusieurs mots, par exemple `Bruxelles postgres 104`. Le sélecteur client filtre aussi les totaux. En mode personnel, ces champs organisent les cartes. En [mode équipe](serveur.md), le champ client détermine aussi les droits des comptes autorisés par client. Seul un administrateur peut le modifier. Les droits accordés par UUID restent attachés au projet.
 
 Le tableau de bord utilise le relevé le plus récent par nom de nœud dans un même client, site, datacenter et cluster. Donne un périmètre distinct aux hôtes homonymes. Une copie restaurée peut devenir le relevé le plus récent. Les totaux excluent les mesures inconnues. Chaque stockage déclaré partagé est compté une seule fois dans le cluster renseigné. La carte des segments communs rapproche les couples bridge et VLAN observés. Confirme les liens sur les commutateurs avant d’en déduire une connectivité.
 

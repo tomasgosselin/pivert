@@ -38,7 +38,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 - [x] Sauvegarde permanente des inventaires
 - [x] Base de données locale
-- [ ] Inventaires automatiques planifiés
+- [x] Inventaires automatiques planifiés
 - [x] Conservation configurable de l'historique
 - [ ] Comparaison entre deux dates
 - [ ] Détection des VM et CT ajoutés ou supprimés
@@ -135,8 +135,8 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## ⚙️ Administration et déploiement réel
 
-- [ ] Connexion à l'API REST Proxmox
-- [ ] Authentification par jeton API
+- [x] Connexion à l'API REST Proxmox
+- [x] Authentification par jeton API
 - [ ] Création réelle de conteneurs LXC
 - [ ] Création réelle de machines virtuelles
 - [ ] Gestion du démarrage, de l'arrêt et du redémarrage

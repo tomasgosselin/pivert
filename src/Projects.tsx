@@ -1,3 +1,4 @@
+import { Connections } from './Connections.tsx'
 import { FleetStats } from './FleetStats.tsx'
 import { fields } from './projects.ts'
 import { fieldNames, matchProjects } from './fleet.ts'
@@ -350,6 +351,7 @@ export function Projects({ library, board }: { library: Library; board: Board })
         </button>
       </Heading>
       {error && <Notice error>{error}</Notice>}
+      {!offline && <Connections reload={library.reload} />}
       {!!projects.length && (
         <>
           <div className="pv-filters">

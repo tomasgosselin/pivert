@@ -1,3 +1,4 @@
+import { collector } from './pve.mjs'
 import { openProjects, projectsAPI } from './projects.mjs'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -12,12 +13,16 @@ const mime = {
   woff2: 'font/woff2',
 }
 export function makeServer({
+  profiles = [],
+  connect,
   projectStore = openProjects,
   getConfig = localConfig,
   inventory = readInventory,
   assistant = makeAssistant(),
 } = {}) {
   let db
+  const store = () => (db ??= projectStore())
+  const pve = collector(profiles, store, connect)
   let loading = false
   const server = createServer(async (req, res) => {
     const origin = 'http://127.0.0.1:' + server.address().port
@@ -49,6 +54,11 @@ export function makeServer({
     }
     if (req.url.startsWith('/api/')) {
       if (req.headers['x-pve-request'] !== 'local') return json(403, { error: 'Requête refusée.' })
+      if (req.url.startsWith('/api/connections')) {
+        if (req.method !== 'GET' && req.headers.origin !== origin)
+          return json(403, { error: 'Origine refusée.' })
+        return pve.route(req, json)
+      }
       if (/^\/api\/projects(?:\/|$)/.test(req.url)) {
         if (req.method !== 'GET' && req.headers.origin !== origin)
           return json(403, { error: 'Origine refusée.' })
@@ -102,6 +112,8 @@ export function makeServer({
       json(404, { error: 'Interface absente. Lance la compilation du projet.' })
     }
   })
+  server.once('listening', () => pve.start())
+  server.once('close', () => pve.close())
   server.once('close', () => db?.close())
   return server
 }

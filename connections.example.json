@@ -1,0 +1,17 @@
+[
+  {
+    "id": "f739a9c2-66c9-4619-b674-c25394b9042b",
+    "name": "Atelier",
+    "node": "pve01",
+    "url": "https://pve01.example.net:8006",
+    "tokenEnv": "PIVERT_ATELIER_TOKEN",
+    "everyMinutes": 0,
+    "keep": 100,
+    "meta": {
+      "client": "Exemple",
+      "site": "Bruxelles",
+      "dc": "Atelier",
+      "cluster": "lab"
+    }
+  }
+]

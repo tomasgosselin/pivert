@@ -34,3 +34,6 @@ pivert-*.xlsx
 pivert-*.pdf
 .pivert/
 secrets/
+connections.json
+users.json
+notifications.json

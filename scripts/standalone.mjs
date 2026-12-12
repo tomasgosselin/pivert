@@ -36,7 +36,7 @@ const standalone = html
   .replace(
     '<head>',
     () =>
-      "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'\">",
+      "<head><meta name=\"pivert-offline\" content=\"true\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'\">",
   )
   .replace(
     '</body>',

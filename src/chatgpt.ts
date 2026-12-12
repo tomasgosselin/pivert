@@ -25,7 +25,8 @@ export function preferredModel(models: Model[]) {
     models[0]
   )
 }
-export const offline = location.protocol === 'file:'
+export const offline =
+  location.protocol === 'file:' || document.querySelector('meta[name="pivert-offline"]') !== null
 export const failure = (e: unknown) =>
   e instanceof Error && !(e instanceof TypeError)
     ? e.message

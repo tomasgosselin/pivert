@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 2.3.0-rc.1
+
+- [Distribution](docs/distribution.md) Linux, macOS et Windows. Recette LXC, vérification facultative des versions, démo autonome publiable, CI de signature de provenance, de publication GHCR et de création des releases. Aucun déploiement public au simple push de branche.
+
 ## 2.2.0-rc.1
 
 - [Intégrations](docs/integrations.md), API de lecture avec périmètre explicite, CLI et sauvegarde. Extensions JSON, sources tierces filtrées, catalogue communautaire pour le simulateur et exports Ansible, Terraform, OpenTofu et DNS.

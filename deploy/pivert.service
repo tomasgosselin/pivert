@@ -1,0 +1,24 @@
+[Unit]
+Description=Pivert
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pivert
+Group=pivert
+WorkingDirectory=/opt/Pivert
+Environment=PIVERT_DATA_DIR=/var/lib/pivert
+Environment=PIVERT_ORIGIN=https://pivert.example.net
+EnvironmentFile=-/etc/pivert/server.env
+ExecStart=/opt/Pivert/node /opt/Pivert/server/index.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pivert
+
+[Install]
+WantedBy=multi-user.target

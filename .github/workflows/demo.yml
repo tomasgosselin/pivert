@@ -1,0 +1,23 @@
+name: Démo autonome
+on: workflow_dispatch
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm build
+      - run: mkdir public-demo && cp dist/Pivert.html public-demo/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public-demo
+      - uses: actions/deploy-pages@v4

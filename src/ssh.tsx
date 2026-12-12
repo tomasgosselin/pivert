@@ -28,7 +28,8 @@ async function request(path: string) {
 }
 export function SSH({ explore }: { explore: (report: Report) => void }) {
   const { go } = useUI()
-  const offline = location.protocol === 'file:'
+  const offline =
+    location.protocol === 'file:' || document.querySelector('meta[name="pivert-offline"]') !== null
   const [config, setConfig] = useState<Config>()
   const [data, setData] = useState<Inventory>()
   const [error, setError] = useState('')

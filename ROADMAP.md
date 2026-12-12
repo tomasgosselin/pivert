@@ -193,12 +193,12 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 ## 🐳 Distribution et installation
 
 - [ ] Image Docker officielle du projet
-- [ ] Installation Docker Compose
-- [ ] Installation dans un conteneur LXC
-- [ ] Version portable Linux
-- [ ] Version portable macOS
-- [ ] Installation simplifiée depuis GitHub
-- [ ] Vérification automatique des mises à jour
-- [ ] Publication automatisée des versions avec GitHub Actions
-- [ ] Empreintes et signatures des distributions
+- [x] Installation Docker Compose
+- [x] Installation dans un conteneur LXC
+- [x] Version portable Linux
+- [x] Version portable macOS
+- [x] Installation simplifiée depuis GitHub
+- [x] Vérification automatique des mises à jour
+- [x] Publication automatisée des versions avec GitHub Actions
+- [x] Empreintes et signatures des distributions
 - [ ] Démonstration publique avec infrastructure fictive

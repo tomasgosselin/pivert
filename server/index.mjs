@@ -1,3 +1,4 @@
+import { checkUpdates } from './updates.mjs'
 import { readExtensions } from './integrations.mjs'
 import { readModels } from './advice.mjs'
 import { serverConfig } from './access.mjs'
@@ -67,4 +68,9 @@ server.once('listening', async () => {
       .unref()
   }
 })
+if (!verify && process.env.PIVERT_CHECK_UPDATES === 'yes') {
+  const check = () => checkUpdates().catch(() => console.warn('Pivert · GitHub unavailable'))
+  void check()
+  setInterval(check, 86400000).unref()
+}
 server.listen(port, host)

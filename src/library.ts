@@ -2,7 +2,10 @@ import { sample, type Point } from './timeline.ts'
 import { l } from './locale.ts'
 import { advance, conflict, ensure, normalizeProject, type Project } from './projects.ts'
 
-export const offline = location.protocol === 'file:' || import.meta.env.DEV
+export const offline =
+  location.protocol === 'file:' ||
+  document.querySelector('meta[name="pivert-offline"]') !== null ||
+  import.meta.env.DEV
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch('/api/' + path, {
     method,

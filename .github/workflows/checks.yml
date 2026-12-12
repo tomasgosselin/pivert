@@ -42,3 +42,59 @@ jobs:
         with:
           name: Pivert-Windows-x64
           path: dist/Pivert-Windows-x64.zip
+  unix:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm build
+      - run: node scripts/portable.mjs
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Pivert-${{ matrix.os }}
+          path: dist/Pivert-*.tar.gz
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, container, portable, unix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      attestations: write
+      id-token: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          persist-credentials: false
+      - name: Require matching tag and manifest
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - uses: actions/download-artifact@v6
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Hash portable artifacts
+        working-directory: packages
+        run: sha256sum Pivert* > SHA256SUMS
+      - uses: actions/attest@v4
+        with:
+          subject-path: packages/*
+      - name: Publish versioned image and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+          docker build -t "$image" .
+          docker push "$image"
+          opts=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then opts+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${opts[@]}" packages/*

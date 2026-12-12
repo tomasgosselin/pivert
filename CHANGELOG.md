@@ -10,6 +10,7 @@
 - Conservation des affectations après une lecture partielle, copie complète des projets, actualisation après un test de restauration et exclusion des modèles SSH. Les débits incompatibles restent inconnus. Les cibles d’automatisation ambiguës sont omises.
 - Inventaire SSH local avec sélection d’une identité de l’agent OpenSSH, génération ou import dans un coffre chiffré et clé à usage unique. Vérification stricte de l’empreinte Ed25519 du nœud. Le connecteur par fichier reste disponible.
 - Un réglage refusé au démarrage est annoncé en une ligne avec son fichier et la règle concernée, sans citer le contenu du fichier. Un port occupé est signalé de la même façon. Le serveur se ferme proprement sur Ctrl+C et SIGTERM, y compris comme processus principal d’un conteneur. Une panne imprévue répond 500 sans arrêter le processus. Un onglet ouvert sur `localhost` est redirigé vers `127.0.0.1`.
+- Modifier ou retirer une zone met aussi à jour la cible posée sur la VM confirmée comme OPNsense, qui bloquait ensuite tout enregistrement de la carte. Un simple renommage ne fige plus les cartes de la zone.
 
 ## 2.3.0-rc.2
 

@@ -33,6 +33,7 @@ import {
   observed,
   parseReport,
   placements,
+  relane,
   review,
   segmentKey,
   segmentTitle,
@@ -278,25 +279,7 @@ function EditLane({ board, update, close, lane }: Props & Close & { lane?: Lane 
             ? tr('Nom de zone déjà utilisé.')
             : ''
   function apply() {
-    const moves = { ...board.moves }
-    const pendingMoves = board.pendingMoves && { ...board.pendingMoves }
-    if (lane) {
-      for (const [key, value] of Object.entries(pendingMoves ?? {})) {
-        if (pendingMoves && value === segmentKey(lane))
-          pendingMoves[key] = remove ? '' : segmentKey(item)
-      }
-      for (const row of placements(board)) {
-        if (row.lane !== lane) continue
-        if (remove) moves[row.key] = ''
-        else moves[row.key] = segmentKey(item)
-      }
-    }
-    const lanes = remove
-      ? rest
-      : lane
-        ? board.lanes.map((z) => (z === lane ? item : z))
-        : [...rest, item]
-    update({ ...board, lanes, moves, pendingMoves })
+    update(lane ? relane(board, lane, remove ? null : item) : { ...board, lanes: [...rest, item] })
     close()
   }
   return (

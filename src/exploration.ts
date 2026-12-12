@@ -282,6 +282,23 @@ export function placements(board: Board) {
     })
 }
 export type Placement = ReturnType<typeof placements>[number]
+// Retag a zone, or remove it when no replacement is given. The OPNsense VM has no card but keeps
+// the targets it received before its role was confirmed, so they follow the zone like the others.
+export function relane(board: Board, lane: Lane, item: Lane | null): Board {
+  const from = segmentKey(lane)
+  const to = item ? segmentKey(item) : ''
+  const moves = { ...board.moves }
+  const pendingMoves = board.pendingMoves && { ...board.pendingMoves }
+  if (to !== from) {
+    for (const [key, value] of Object.entries(pendingMoves ?? {}))
+      if (pendingMoves && value === from) pendingMoves[key] = to
+    for (const row of placements({ ...board, gateway: null })) if (row.lane === lane) moves[row.key] = to
+  }
+  const lanes = item
+    ? board.lanes.map((z) => (z === lane ? item : z))
+    : board.lanes.filter((z) => z !== lane)
+  return { ...board, lanes, moves, pendingMoves }
+}
 export function describePort(p: Placement) {
   if (p.actual) return segmentTitle(p.actual)
   if (!p.port) return p.guest.ports === null ? tr('Configuration non lue') : tr('Aucune carte déclarée')

@@ -8,9 +8,11 @@ import {
   parseReport,
   withReport,
   placements,
+  relane,
   observed,
   limit,
 } from '../src/exploration.ts'
+import { cleanBoard } from '../src/projects.ts'
 
 const raw = [
   { type: 'node', node: 'atelier' },
@@ -98,4 +100,26 @@ test('Les relevés ambigus ou trop volumineux sont rejetés', () => {
   }
   assert.throws(() => parseReport('x'.repeat(limit + 1)), /2 Mio/)
   assert.throws(() => parseReport('{'), /JSON/)
+})
+
+test('Une zone modifiée emmène aussi la cible posée sur la VM devenue OPNsense', () => {
+  const board = { ...example(), gateway: 103, moves: { '103/net0': 'vmbr0:10' } }
+  const web = board.lanes[0]
+  const renamed = relane(board, web, { ...web, name: 'Frontal' })
+  assert.deepEqual(renamed.moves, board.moves)
+  assert.equal(cleanBoard(renamed).lanes[0].name, 'Frontal')
+  const retagged = relane(board, web, { ...web, tag: 11 })
+  assert.deepEqual(retagged.moves, {
+    '101/net0': 'vmbr0:11',
+    '102/net0': 'vmbr0:11',
+    '103/net0': 'vmbr0:11',
+  })
+  assert.deepEqual(cleanBoard(retagged).moves, retagged.moves)
+  const removed = relane(board, web, null)
+  assert.deepEqual(
+    removed.lanes.map((z) => z.name),
+    ['Applications', 'Données'],
+  )
+  assert.deepEqual(removed.moves, { '101/net0': '', '102/net0': '', '103/net0': '' })
+  assert.deepEqual(cleanBoard(removed).moves, removed.moves)
 })

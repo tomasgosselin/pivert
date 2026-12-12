@@ -13,6 +13,7 @@
 - Modifier ou retirer une zone met aussi à jour la cible posée sur la VM confirmée comme OPNsense, qui bloquait ensuite tout enregistrement de la carte. Un simple renommage ne fige plus les cartes de la zone.
 - Une fenêtre occupée reste affichée quand Échap est pressé. Une sélection de texte relâchée hors de la fenêtre ne la ferme plus. Une carte non enregistrée suit la révision créée depuis Mon parc par le plan d’adressage, un test de restauration ou la politique, au lieu d’être refusée comme version obsolète.
 - Les CT privilégiés sont signalés. Proxmox n’écrit la clé `unprivileged` que pour un CT non privilégié, et son absence était lue comme un statut inconnu. Un relevé déjà importé garde ce statut inconnu jusqu’à sa prochaine actualisation.
+- Une carte sans `firewall=1` est signalée comme non filtrée, ce qui correspond au comportement de Proxmox. Elle restait au statut inconnu. Les routeurs et les cartes créées hors de l’interface peuvent donc faire apparaître de nouveaux points à vérifier après actualisation.
 
 ## 2.3.0-rc.2
 

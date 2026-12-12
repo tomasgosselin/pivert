@@ -58,7 +58,7 @@ class CollectorTest(unittest.TestCase):
         self.assertIs(blog['unprivileged'], False)
         self.assertEqual(blog['ports'][0]['tag'], 10)
         self.assertIs(blog['ports'][0]['firewall'], False)
-        self.assertIsNone(blog['ports'][1]['firewall'])
+        self.assertIs(blog['ports'][1]['firewall'], False)
         self.assertTrue(blog['ports'][1]['trunk'])
         self.assertEqual(blog['disks'], [{'slot': 'rootfs', 'storage': 'nvme'}])
         self.assertEqual(data['storage'][0]['total'], 170)

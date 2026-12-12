@@ -113,7 +113,8 @@ def adapter(key, spec):
         "nic": key,
         "bridge": bridge if re.fullmatch(r"[a-zA-Z0-9_.-]{1,32}", bridge) else None,
         "tag": tag, "trunk": bool(fields.get("trunks")),
-        "firewall": bit(fields.get("firewall")),
+        # Proxmox filters a card only when it carries firewall=1: none on a card that was read is 0.
+        "firewall": bit(fields.get("firewall", 0)),
     }
 
 

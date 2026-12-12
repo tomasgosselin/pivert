@@ -55,15 +55,18 @@ test('PVE lecture ciblée, configurations partielles et filtrage des secrets', a
   assert.equal(report.firewall.host, true)
   assert.doesNotMatch(JSON.stringify(report), /secret|hidden|other/)
 })
-test('Un CT sans clé unprivileged est privilégié, une valeur illisible reste inconnue', async () => {
+test('Une clé absente d’une configuration lue vaut 0, une valeur illisible reste inconnue', async () => {
   const state = async (cfg) => {
-    const read = (path) =>
-      path.includes('/lxc/123/config') ? { net0: 'bridge=vmbr0', ...cfg } : fake(path)
-    return (await collect(profile, read)).report.guests[0].unprivileged
+    const read = (path) => (path.includes('/lxc/123/config') ? cfg : fake(path))
+    const [ct] = (await collect(profile, read)).report.guests
+    return [ct.unprivileged, ct.ports[0].firewall]
   }
-  assert.equal(await state({}), false)
-  assert.equal(await state({ unprivileged: 1 }), true)
-  assert.equal(await state({ unprivileged: 'maybe' }), null)
+  assert.deepEqual(await state({ net0: 'bridge=vmbr0' }), [false, false])
+  assert.deepEqual(await state({ net0: 'bridge=vmbr0,firewall=1', unprivileged: 1 }), [true, true])
+  assert.deepEqual(await state({ net0: 'bridge=vmbr0,firewall=maybe', unprivileged: 'maybe' }), [
+    null,
+    null,
+  ])
 })
 test('Collectes non superposées, préservation de la cible et de la dernière mesure valide', async (t) => {
   const db = openProjects(':memory:')

@@ -126,7 +126,8 @@ function parseGuest(g, cfg) {
         bridge: fields.bridge ?? null,
         tag: fields.tag == null ? null : Number(fields.tag),
         trunk: !!fields.trunks,
-        firewall: flag(fields.firewall),
+        // Proxmox filters a card only when it carries firewall=1: none on a card that was read is 0.
+        firewall: flag(fields.firewall ?? 0),
       })
     }
     if (

@@ -1,0 +1,69 @@
+# Build a self-contained Windows x64 release from the production build.
+# Nothing from the local configuration, key store or test fixtures is bundled.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = Split-Path -Parent $PSScriptRoot
+$cache = Join-Path $root '.reports'
+$null = New-Item -ItemType Directory -Force -Path $cache
+$version = '24.24.0'
+$binary = "node-v$version-win-x64"
+$sha = '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
+$zip = Join-Path $cache 'node-dist.zip'
+if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) {
+    Invoke-WebRequest -Uri "https://nodejs.org/dist/v$version/$binary.zip" -OutFile $zip
+}
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) {
+    throw 'Unexpected Node.js archive checksum. Check .reports/node-dist.zip against nodejs.org.'
+}
+$work = Join-Path $cache ('portable-' + [guid]::NewGuid().ToString('N'))
+$stage = Join-Path $work 'Pivert'
+$null = New-Item -ItemType Directory -Path $stage
+$runtime = [System.IO.Compression.ZipFile]::OpenRead($zip)
+try {
+    foreach ($file in @('node.exe','LICENSE')) {
+        $dest = if ($file -eq 'LICENSE') {'NODE-LICENSE.txt'} else {$file}
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($runtime.GetEntry("$binary/$file"), (Join-Path $stage $dest))
+    }
+} finally {
+    $runtime.Dispose()
+}
+if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'node.exe')).Status -ne 'Valid') {
+    throw 'Node.js has no valid Authenticode signature.'
+}
+$files = @(
+    'Start.cmd','Inventory.cmd','README.md','LICENSE','host.example.json',
+    'dist/index.html','dist/pivert.svg','dist/Pivert.html',
+    'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
+    'server/app.mjs','server/assistant.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
+    'src/assistant-data.ts','src/catalog.ts','src/exploration.ts','src/host.ts','src/locale.ts','src/messages.ts','src/model.ts',
+    'scripts/releve.mjs','scripts/releve.py',
+    'node_modules/jose/package.json','node_modules/jose/LICENSE.md'
+)
+foreach ($file in $files) {
+    $dest = Join-Path $stage $file
+    $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest)
+    if ($file.EndsWith('.cmd')) {
+        $script = [System.IO.File]::ReadAllText((Join-Path $root $file))
+        [System.IO.File]::WriteAllText($dest, ($script -replace '\r?\n', [System.Environment]::NewLine), [System.Text.Encoding]::ASCII)
+    } else {
+        Copy-Item -LiteralPath (Join-Path $root $file) -Destination $dest
+    }
+}
+Copy-Item -LiteralPath (Join-Path $root 'node_modules/jose/dist') -Destination (Join-Path $stage 'node_modules/jose/dist') -Recurse
+$assets = Join-Path $stage 'dist/assets'
+$null = New-Item -ItemType Directory -Path $assets
+Get-ChildItem -LiteralPath (Join-Path $root 'dist/assets') -File |
+    Where-Object { $_.Name -match '^[\w.-]+\.(js|woff2|css|svg)$' } |
+    Copy-Item -Destination $assets
+$licenses = @('react/LICENSE','react-dom/LICENSE','lucide-react/LICENSE','@fontsource-variable/inter/LICENSE','simple-icons/LICENSE.md')
+foreach ($name in $licenses) {
+    $license = Get-Content -LiteralPath (Join-Path $root "node_modules/$name") -Raw
+    Add-Content -LiteralPath (Join-Path $stage 'THIRD-PARTY.txt') -Value @($name, $license, '') -Encoding utf8
+}
+& (Join-Path $stage 'node.exe') (Join-Path $stage 'server/index.mjs') --check
+if ($LASTEXITCODE -ne 0) { throw 'Local startup check failed.' }
+$release = 'Pivert-Windows-x64.zip'
+$archive = Join-Path $work $release
+[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+Copy-Item -LiteralPath $archive -Destination (Join-Path $root "dist/$release") -Force
+Get-FileHash -LiteralPath $archive -Algorithm SHA256 | Format-List

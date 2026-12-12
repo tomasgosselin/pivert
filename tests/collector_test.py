@@ -1,0 +1,97 @@
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('releve', Path(__file__).resolve().parents[1] / 'scripts/releve.py')
+releve = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(releve)
+
+
+class CollectorTest(unittest.TestCase):
+    def test_only_projected_values(self):
+        def fake(args, **opts):
+            if args == ['/usr/sbin/iptables-save']:
+                return subprocess.CompletedProcess(args, 0,
+                    b'*filter\n:INPUT DROP [10:2]\n:OUTPUT ACCEPT [0:0]\n:PRIVATE - [0:0]\n'
+                    b'-A INPUT -j PRIVATE\nCOMMIT\n*nat\n-A POSTROUTING -o PRIVATE\nCOMMIT\n')
+            if args == ['/usr/sbin/ip6tables-save']:
+                raise subprocess.CalledProcessError(1, args)
+            if args == ['/usr/sbin/nft', '-j', 'list', 'ruleset']:
+                ruleset = {'nftables': [{'chain': {'type': 'filter', 'hook': 'input',
+                            'family': 'inet', 'policy': 'accept', 'name': 'PRIVATE'}},
+                            {'rule': {'comment': 'PRIVATE'}}]}
+                return subprocess.CompletedProcess(args, 0, json.dumps(ruleset).encode())
+            self.assertEqual(args[:2], ['/usr/bin/pvesh', 'get'])
+            self.assertEqual(args[-2:], ['--output-format', 'json'])
+            if args[2] == '/cluster/resources':
+                data = [
+                    {'type': 'node', 'node': 'pve'},
+                    {'type': 'storage', 'node': 'pve', 'storage': 'nvme', 'plugintype': 'zfspool',
+                     'content': 'rootdir,images', 'status': 'available', 'shared': 0, 'disk': 90,
+                     'maxdisk': 170, 'path': 'PRIVATE'},
+                    {'type': 'lxc', 'node': 'pve', 'vmid': 100, 'name': 'blog'},
+                    {'type': 'qemu', 'node': 'pve', 'vmid': 101, 'name': 'router'},
+                    {'type': 'qemu', 'node': 'pve', 'vmid': 102, 'template': 1},
+                ]
+            elif args[2] == '/cluster/firewall/options':
+                data = {'enable': 1}
+            elif args[2] == '/nodes/pve/firewall/options':
+                data = {'enable': 0, 'nftables': 1}
+            elif args[2] == '/nodes/pve/lxc/100/config':
+                self.assertEqual(args[3:5], ['--current', '1'])
+                data = {'unprivileged': 0, 'net0': 'name=eth0,bridge=vmbr0,ip=dhcp,tag=10,firewall=0,hwaddr=PRIVATE',
+                        'net1': 'bridge=vmbr1,trunks=50;51', 'password': 'PRIVATE',
+                        'rootfs': 'nvme:PRIVATE,size=8G', 'mp1': '/PRIVATE,mp=/mnt'}
+            else:
+                self.assertEqual(args[2], '/nodes/pve/qemu/101/config')
+                raise subprocess.TimeoutExpired(args, 20)
+            return subprocess.CompletedProcess(args, 0, json.dumps(data).encode())
+        with patch.object(subprocess, 'run', side_effect=fake):
+            data = releve.collect()
+        self.assertNotIn('PRIVATE', json.dumps(data))
+        self.assertEqual(len(data['guests']), 2)
+        blog, router = data['guests']
+        self.assertIsNone(router['ports'])
+        self.assertFalse(blog['unprivileged'])
+        self.assertEqual(blog['ports'][0]['tag'], 10)
+        self.assertIs(blog['ports'][0]['firewall'], False)
+        self.assertIsNone(blog['ports'][1]['firewall'])
+        self.assertTrue(blog['ports'][1]['trunk'])
+        self.assertEqual(blog['disks'], [{'slot': 'rootfs', 'storage': 'nvme'}])
+        self.assertEqual(data['storage'][0]['total'], 170)
+        self.assertTrue(data['storage'][0]['cached'])
+        self.assertNotIn('avail', data['storage'][0])
+        self.assertIs(data['storage'][0]['shared'], False)
+        fw = data['firewall']
+        self.assertIs(fw['datacenter'], True)
+        self.assertIs(fw['host'], False)
+        self.assertIs(fw['nftBackend'], True)
+        self.assertEqual(fw['ipv4'], {'rules': 2, 'policies': {'INPUT': 'DROP', 'OUTPUT': 'ACCEPT'}})
+        self.assertIsNone(fw['ipv6'])
+        self.assertEqual(fw['nft'], {'rules': 1, 'chains': [{'family': 'inet', 'hook': 'input', 'policy': 'accept'}]})
+
+    def test_partial_and_empty(self):
+        def fake(cmd):
+            if len(cmd) > 2 and cmd[2] == '/cluster/resources':
+                return b'[{"type":"node","node":"empty"}]'
+            raise FileNotFoundError()
+        with patch.object(releve, 'read_command', side_effect=fake):
+            data = releve.collect()
+        self.assertEqual(data['guests'], [])
+        self.assertEqual(data['storage'], [])
+        self.assertTrue(all(val is None for val in data['firewall'].values()))
+        self.assertEqual(releve.disks({'scsi0': 'file=pool:disk,size=100G',
+                        'ide2': 'local:iso/file.iso,media=cdrom', 'virtio1': '/dev/xyz'}, 'qemu'),
+                         [{'slot': 'scsi0', 'storage': 'pool'}])
+
+    def test_refuse_multiple_nodes(self):
+        with patch.object(releve, 'get', return_value=[{'type': 'node', 'node': 'a'}, {'type': 'node', 'node': 'b'}]):
+            with self.assertRaises(ValueError):
+                releve.collect()
+
+
+if __name__ == '__main__':
+    unittest.main()

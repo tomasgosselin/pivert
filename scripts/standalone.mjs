@@ -1,0 +1,47 @@
+// Inline the local production bundle for a double-clickable, offline simulation.
+import { readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+const load = (path) => readFile(resolve('dist', path))
+const asset = async (path, mime) => 'data:' + mime + ';base64,' + (await load(path)).toString('base64')
+const logo = await asset('pivert.svg', 'image/svg+xml')
+const html = (await load('index.html')).toString()
+const [, scriptName] = html.match(/<script[^>]+src="\/(assets\/[\w.-]+\.js)"/)
+const [, cssName] = html.match(/<link[^>]+href="\/(assets\/[\w.-]+\.css)"/)
+const script = (await load(scriptName)).toString().replaceAll('/pivert.svg', logo)
+let css = (await load(cssName)).toString()
+for (const [match, path] of css.matchAll(/url\(["']?\/(assets\/[\w.-]+\.woff2)["']?\)/g)) {
+  css = css.replaceAll(match, 'url(' + (await asset(path, 'font/woff2')) + ')')
+}
+if (/<\/script/i.test(script) || /<\/style/i.test(css)) throw new Error('Unescaped HTML in build')
+const notices = await Promise.all(
+  [
+    'react/LICENSE',
+    'react-dom/LICENSE',
+    'lucide-react/LICENSE',
+    '@fontsource-variable/inter/LICENSE',
+    'simple-icons/LICENSE.md',
+  ].map(async (name) => name + '\n' + (await readFile(resolve('node_modules', name), 'utf8'))),
+)
+notices.unshift(
+  'Pivert · AGPL-3.0-only · https://github.com/tomasgosselin/pivert\n' +
+    (await readFile(resolve('LICENSE'), 'utf8')),
+)
+const standalone = html
+  .replace('/pivert.svg', logo)
+  .replace(/<script [^>]+><\/script>/, () => '<script type="module">' + script + '</script>')
+  .replace(/<link rel="stylesheet"[^>]+>/, () => '<style>' + css + '</style>')
+  .replace(
+    '<head>',
+    () =>
+      "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'\">",
+  )
+  .replace(
+    '</body>',
+    () =>
+      '<template id="licences">' +
+      notices.join('\n\n').replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
+      '</template></body>',
+  )
+await writeFile(resolve('dist/Pivert.html'), standalone)
+console.log('Démo hors ligne · dist/Pivert.html')

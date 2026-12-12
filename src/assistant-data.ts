@@ -1,0 +1,236 @@
+import { placements, segmentKey, type Board } from './exploration.ts'
+import { kind, type Lab } from './model.ts'
+
+export type Source = Board | Lab | null
+type Card = {
+  ref: string
+  bridge: string | null
+  vlan: number | null | 'unknown'
+  trunk: boolean
+  filtre: boolean | null
+  cible: string | null
+  deplacable: boolean
+}
+type Node = {
+  ref: string
+  nom?: string
+  type: 'CT' | 'VM'
+  nonPrivilegie: boolean | null
+  cartes: Card[] | null
+}
+export type Snapshot = {
+  origine: Board['origin'] | 'simulation'
+  opnsense: string | null
+  zones: { ref: string; nom?: string; bridge: string; vlan: number | null }[]
+  machines: Node[]
+  acces?: { source: string; cible: string; tcp: number }[]
+}
+export const maxContext = 60000
+export const maxHistory = 6
+export const maxQuestion = 3000
+// Remove repeated JSON keys in large inventories while keeping all observations.
+export function contextPayload(s: Snapshot | null, compact: boolean) {
+  if (!compact || !s) return s
+  const { machines, ...base } = s
+  const data = {
+    ...base,
+    machineFields: ['ref', 'nom', 'type', 'nonPrivilegie', 'cartes'],
+    cardFields: ['ref', 'bridge', 'vlan', 'trunk', 'filtre', 'cible', 'deplacable'],
+    machines: machines.map((m) => [
+      m.ref,
+      m.nom ?? null,
+      m.type,
+      m.nonPrivilegie,
+      m.cartes?.map((c) => [c.ref, c.bridge, c.vlan, c.trunk, c.filtre, c.cible, c.deplacable]) ?? null,
+    ]),
+  }
+  return JSON.stringify(data).length < JSON.stringify(s).length ? data : s
+}
+const machine = (index: number) => 'M' + (index + 1)
+const zone = (index: number) => 'Z' + (index + 1)
+const label = (name: string, include: boolean) => (include ? { nom: name } : {})
+export function snapshot(source: Source, includeNames = false): Snapshot | null {
+  if (!source) return null
+  if ('instances' in source) {
+    const { zones, instances, rules } = source
+    const machineRef = (id: number) => machine(instances.findIndex((i) => i.id === id))
+    const zoneRef = (id: string) => zone(zones.findIndex((z) => z.id === id))
+    return {
+      origine: 'simulation',
+      opnsense: machine(instances.findIndex((i) => i.app === 'opnsense')),
+      zones: zones.map((z, i) => ({
+        ref: zone(i),
+        ...label(z.name, includeNames),
+        bridge: 'B1',
+        vlan: z.vlan,
+      })),
+      machines: instances.map((m, i) => ({
+        ref: machine(i),
+        ...label(m.name, includeNames),
+        type: kind(m),
+        nonPrivilegie: null,
+        cartes: m.zone
+          ? [
+              {
+                ref: machine(i) + '/net0',
+                bridge: 'B1',
+                vlan: zones.find((z) => z.id === m.zone)?.vlan ?? 'unknown',
+                trunk: false,
+                filtre: null,
+                cible: zoneRef(m.zone),
+                deplacable: false,
+              },
+            ]
+          : null,
+      })),
+      acces: rules.map((r) => ({
+        source: r.source.startsWith('i') ? machineRef(+r.source.slice(1)) : zoneRef(r.source.slice(1)),
+        cible: machineRef(r.target),
+        tcp: r.port,
+      })),
+    }
+  }
+  const { report, lanes, gateway } = source
+  const bridges = new Map<string, string>()
+  const bridge = (name: string) => {
+    if (!bridges.has(name)) bridges.set(name, 'B' + (bridges.size + 1))
+    return bridges.get(name)!
+  }
+  const byKey = new Map(placements(source).map((p) => [p.key, p]))
+  return {
+    origine: source.origin,
+    opnsense:
+      gateway === undefined
+        ? 'non confirmé'
+        : gateway === null
+          ? null
+          : machine(report.guests.findIndex((g) => g.id === gateway)),
+    zones: lanes.map((l, i) => ({
+      ref: zone(i),
+      ...label(l.name, includeNames),
+      bridge: bridge(l.bridge),
+      vlan: l.tag,
+    })),
+    machines: report.guests.map((g, i) => ({
+      ref: machine(i),
+      ...label(g.name, includeNames),
+      type: g.kind,
+      nonPrivilegie: g.unprivileged,
+      cartes:
+        g.ports?.map((p) => {
+          const row = byKey.get(g.id + '/' + p.nic)
+          return {
+            ref: machine(i) + '/' + p.nic,
+            bridge: p.bridge ? bridge(p.bridge) : null,
+            vlan: p.tag,
+            trunk: p.trunk,
+            filtre: p.firewall,
+            cible: row?.lane ? zone(lanes.indexOf(row.lane)) : null,
+            deplacable: !!row?.actual && (g.kind === 'CT' || gateway !== undefined),
+          }
+        }) ?? null,
+    })),
+  }
+}
+
+// Both the browser preview and the local HTTP endpoint use a closed schema.
+// A raw Proxmox or SSH export can never be an attachment.
+export function validSnapshot(s: Snapshot) {
+  function shape(obj: object, keys: string) {
+    return (
+      !!obj &&
+      typeof obj === 'object' &&
+      !Array.isArray(obj) &&
+      Object.keys(obj).every((k) => keys.split(' ').includes(k))
+    )
+  }
+  const text = (x: unknown) => x === undefined || (typeof x === 'string' && x.length <= 100)
+  const ref = (s: unknown, r: RegExp) => typeof s === 'string' && r.test(s)
+  const vlan = (x: unknown) =>
+    x === null || (typeof x === 'number' && Number.isInteger(x) && x > 0 && x < 4095)
+  const flag = (x: unknown) => x === null || typeof x === 'boolean'
+  return (
+    shape(s, 'origine opnsense zones machines acces') &&
+    ['simulation', 'ssh', 'drawing', 'report', 'example'].includes(s.origine) &&
+    (s.opnsense === null || s.opnsense === 'non confirmé' || ref(s.opnsense, /^M\d+$/)) &&
+    Array.isArray(s.zones) &&
+    s.zones.every(
+      (z, i) =>
+        shape(z, 'ref nom bridge vlan') &&
+        z.ref === zone(i) &&
+        text(z.nom) &&
+        ref(z.bridge, /^B\d+$/) &&
+        vlan(z.vlan),
+    ) &&
+    Array.isArray(s.machines) &&
+    s.machines.every(
+      (m, i) =>
+        shape(m, 'ref nom type nonPrivilegie cartes') &&
+        m.ref === machine(i) &&
+        text(m.nom) &&
+        ['CT', 'VM'].includes(m.type) &&
+        flag(m.nonPrivilegie) &&
+        (m.cartes === null ||
+          (Array.isArray(m.cartes) &&
+            m.cartes.every(
+              (p: Card) =>
+                shape(p, 'ref bridge vlan trunk filtre cible deplacable') &&
+                ref(p.ref, /^M\d+\/net\d{1,3}$/) &&
+                (p.bridge === null || ref(p.bridge, /^B\d+$/)) &&
+                (vlan(p.vlan) || p.vlan === 'unknown') &&
+                typeof p.trunk === 'boolean' &&
+                flag(p.filtre) &&
+                (p.cible === null || ref(p.cible, /^Z\d+$/)) &&
+                typeof p.deplacable === 'boolean',
+            ))),
+    ) &&
+    (s.acces === undefined ||
+      (Array.isArray(s.acces) &&
+        s.acces.every(
+          (a) =>
+            shape(a, 'source cible tcp') &&
+            ref(a.source, /^[MZ]\d+$/) &&
+            ref(a.cible, /^M\d+$/) &&
+            Number.isInteger(a.tcp) &&
+            a.tcp > 0 &&
+            a.tcp <= 65535,
+        )))
+  )
+}
+
+export type Proposal = { before: Board; after: Board; changes: string[] }
+export function proposal(board: Board, raw: string): Proposal | null {
+  let data
+  try {
+    data = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(data) || !data.length || data.length > 32) return null
+  const snapshotData = snapshot(board)!
+  const moves = { ...board.moves }
+  const seen = new Set<string>()
+  const changes = []
+  for (const entry of data) {
+    if (
+      !entry ||
+      typeof entry.carte !== 'string' ||
+      typeof entry.zone !== 'string' ||
+      Object.keys(entry).length !== 2 ||
+      seen.has(entry.carte)
+    )
+      return null
+    const i = snapshotData.machines.findIndex((m) =>
+      m.cartes?.some((c) => c.ref === entry.carte && c.deplacable && c.cible !== entry.zone),
+    )
+    const dest = snapshotData.zones.findIndex((z) => z.ref === entry.zone)
+    if (i === -1 || dest === -1) return null
+    const guest = board.report.guests[i]
+    const nic = entry.carte.split('/')[1]
+    const lane = board.lanes[dest]
+    moves[guest.id + '/' + nic] = segmentKey(lane)
+    changes.push(guest.name + ' · ' + nic + ' → ' + lane.name)
+    seen.add(entry.carte)
+  }
+  return { before: board, after: { ...board, moves }, changes }
+}

@@ -1,0 +1,52 @@
+import { makeServer } from './app.mjs'
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
+
+const verify = process.argv.includes('--check')
+const launch = process.argv.includes('--open')
+const port = verify ? 0 : Number(process.env.PVE_MANAGER_PORT || 4310)
+const server = makeServer()
+const host = '127.0.0.1'
+server.once('error', (error) => {
+  if (launch && error.code === 'EADDRINUSE') return server.listen(0, host)
+  throw error
+})
+server.once('listening', async () => {
+  const base = 'http://' + host + ':' + server.address().port
+  const url = base + '/#explore'
+  console.log('Pivert · ' + url)
+  if (verify) {
+    try {
+      const page = await (await fetch(base)).text()
+      if (!page.includes('Pivert')) throw new Error('Missing production build')
+      const assets = [...page.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1])
+      if (!assets.some((a) => a.endsWith('.js'))) throw new Error('No bundled application')
+      for (const path of [...assets, '/api/status', '/api/assistant/session']) {
+        const res = await fetch(base + path, { headers: { 'X-PVE-Request': 'local' } })
+        if (!res.ok) throw new Error('Unavailable: ' + path)
+        await res.arrayBuffer()
+      }
+      console.log('OK · local server, assets and API')
+    } finally {
+      server.close()
+    }
+    return
+  }
+  if (launch && process.platform === 'win32') {
+    console.log(
+      'Garde cette fenêtre ouverte. Ctrl+C pour arrêter.\nKeep this window open. Press Ctrl+C to stop.',
+    )
+    spawn(
+      join(process.env.SystemRoot, 'System32', 'rundll32.exe'),
+      ['url.dll,FileProtocolHandler', url],
+      {
+        windowsHide: true,
+        detached: true,
+        stdio: 'ignore',
+      },
+    )
+      .on('error', () => console.log('Open the link above in your browser.'))
+      .unref()
+  }
+})
+server.listen(port, host)

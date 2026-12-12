@@ -1,0 +1,190 @@
+# Pivert
+
+Pivert cartographie **un hôte Proxmox VE indépendant** et permet de simuler des changements réseau avec OPNsense en VM. Importe un inventaire, déplace une interface sur le schéma et compare le VLAN observé au VLAN souhaité. Pour préparer un nouveau service, sélectionne une image, une zone et les sources autorisées.
+
+**Version 0.4.0 expérimentale.** Le bouton « Appliquer à la démo » modifie uniquement la simulation du navigateur. Exploration compare un relevé à un schéma local. Les deux modes d’inventaire ne demandent que des lectures Proxmox. L’assistant ChatGPT est facultatif. Il ne dispose d’aucun accès SSH ni OPNsense.
+
+[Lancer depuis les sources](#fichier-autonome-et-lancement-depuis-les-sources) · [English quick start](#english-quick-start) · [Licence AGPL-3.0-only](#licence)
+
+![Vue d’ensemble de la simulation Pivert](docs/apercu.png)
+
+## Démarrage rapide sur Windows x64
+
+Le ZIP portable se construit [avec le script Windows](#développement). Si tu as téléchargé les sources depuis GitHub, suis les [instructions de compilation](#fichier-autonome-et-lancement-depuis-les-sources).
+
+1. Décompresse **Pivert-Windows-x64.zip** dans un dossier privé sur ton PC d’administration. Double-clique sur **Start.cmd**. Node.js est inclus. Laisse la fenêtre de commande ouverte pendant l’utilisation. Ctrl+C arrête le serveur.
+2. Le navigateur ouvre **Exploration** sur ton PC. L’hôte de démonstration est fictif. Pour tester sans aucune connexion SSH du gestionnaire, choisis **Importer un relevé → Dans le terminal Proxmox**, examine le script, exécute-le dans ta session d’administration de confiance, puis colle le JSON et choisis **Vérifier le JSON → Tracer la carte**.
+3. Si ton poste dispose déjà d’un accès administrateur OpenSSH par clé et d’une empreinte vérifiée, tu peux aussi ouvrir **Inventory.cmd** et saisir ton alias SSH. Dépose le fichier `inventory-pve-*.json` obtenu dans **Importer un relevé**. Le script s’exécute une fois. Le site ne conserve pas cet accès.
+4. Consulte **Stockages** et **Pare-feu hôte**. Les trois pages utilisent le même relevé en mémoire. Les pages de simulation restent indépendantes. Le bouton **EN** en haut de page passe le site en anglais. Le bouton **FR** rétablit le français.
+
+Le site écoute sur l’interface locale du PC, par défaut sur [127.0.0.1:4310](http://127.0.0.1:4310/#explore). Le lanceur choisit un port local libre si ce port est occupé. Rien à installer sur Proxmox. Le site ne s’ouvre pas aux autres appareils du LAN.
+
+### English quick start
+
+To build Pivert from source, install Node.js 24 and pnpm 11, then follow the [build instructions](#fichier-autonome-et-lancement-depuis-les-sources). The portable Windows package can be built with [scripts/portable.ps1](scripts/portable.ps1).
+
+Extract **Pivert-Windows-x64.zip** on your admin PC, run **Start.cmd** and select **EN**. The server listens on loopback only. Keep its window open and press Ctrl+C to stop it. No software needs to be installed on the Proxmox node.
+
+In **Discovery**, choose **Import report**. Review the script in the Proxmox terminal tab, run it once in a trusted root session, then paste the JSON and draw the map. Alternatively, **Inventory.cmd** uses an existing, verified SSH alias with public key authentication. Drop its JSON file into the import dialog. Keep the report private. Reloading clears the imported map.
+
+**Storage** estimates free space from cached Proxmox metrics. **Host firewall** shows options, rule counts and default policies. A missing value is unknown. These checks do not prove reachability. Deployments, changes and network plans are simulations. The optional ChatGPT assistant has no access to SSH. Review the data preview before sending a question. The offline HTML file supports manual imports and requires no account.
+
+## Fichier autonome et lancement depuis les sources
+
+Si tu disposes du fichier compilé `dist/Pivert.html`, ouvre-le directement dans un navigateur récent. Il embarque l’interface, les polices et les icônes. Cette version ne demande aucun serveur et n’accède pas au réseau.
+
+Pour construire le projet à partir des sources, utilise Node.js 24 et pnpm 11. Les commandes suivantes s’exécutent à la racine du projet.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm build
+pnpm start
+```
+
+Ouvre [Pivert en local](http://127.0.0.1:4310). Le serveur écoute exclusivement sur `127.0.0.1`. La variable `PVE_MANAGER_PORT` permet de changer le port. Le serveur ne fournit aucune authentification multiutilisateur. Réserve-le à un poste de confiance et ne le publie pas sur un LAN ou sur Internet.
+
+Le thème sombre et le français sont activés au premier démarrage. Le navigateur mémorise le thème, la langue et le dernier modèle choisi pour cette adresse locale.
+
+## Assistant
+
+![Carte ouverte avec le panneau Pivert en thème sombre](docs/assistant.png)
+
+1. Sur le même poste que le serveur Node, ouvre [Exploration avec Pivert](http://127.0.0.1:4310/?assistant#explore). Le bouton avec les étincelles ouvre le même panneau depuis toutes les pages. Le fichier autonome et le serveur de développement Vite ne fournissent aucune connexion ChatGPT.
+2. Choisis **Continuer avec ChatGPT**. Identifie-toi dans l’onglet OpenAI et autorise l’utilisation de ton forfait si ton compte est éligible. Termine dans le navigateur qui a ouvert Pivert. Aucun compte ChatGPT n’est nécessaire pour le reste de l’application.
+3. Choisis un modèle parmi [ceux proposés à ton compte](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). Si ton dernier choix est absent, le gestionnaire propose un modèle mini ou nano quand il y en a un, sinon le premier de la liste. Les suggestions remplissent le champ sans envoyer de message.
+4. Ouvre **Voir les données**. Pour ton propre dessin ou un relevé importé, coche **Joindre la carte** si tu veux l’analyser. Le choix reste actif pour cette carte jusqu’à sa désactivation ou un changement de contexte. L’exemple et la simulation sont joints par défaut. Vérifie le JSON puis envoie ta question.
+5. Si la réponse propose de déplacer des cartes réseau dans Exploration, examine la liste. **Simuler sur la carte** modifie le dessin local. **Annuler la simulation** restaure le dessin précédent tant qu’aucune autre modification n’est intervenue. Aucune proposition ne touche l’hôte.
+
+L’assistant traite le schéma visible dans Exploration ou les zones et accès fictifs dans les vues de simulation. Depuis Connexion SSH, la discussion ne joint aucun inventaire. Les réponses peuvent comporter des erreurs. Un relevé sans les règles effectives ne suffit pas à vérifier l’isolation ou l’exposition d’un service. Les suggestions structurées doivent désigner des interfaces connues et des zones existantes. Les trunks, la VM OPNsense confirmée et les VM dont le rôle reste à préciser sont exclus des déplacements proposés.
+
+Le **mode éco** est actif à l’ouverture. Il compacte la carte lorsque cela raccourcit le JSON, reprend au maximum le dernier échange avec 1 500 caractères de réponse et demande une réponse courte. Il ne garantit aucun nombre de requêtes. [La limite sur cinq heures de ChatGPT Plus](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) est partagée entre les applications qui utilisent ton forfait. Les diagnostics locaux fonctionnent sans connexion ChatGPT.
+
+### Données et autorisations
+
+- **Connexion**. Le flux [Sign in with ChatGPT pour applications locales](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) utilise OAuth, PKCE et OpenID Connect. La connexion et l’autorisation d’utiliser le forfait sont distinctes. Les jetons restent en mémoire dans le processus Node. La session du navigateur utilise un cookie HttpOnly. Elle dure au maximum huit heures et prend fin au redémarrage du serveur. L’adresse vérifiée est affichée si disponible.
+- **Stockage**. Le fichier `~/.pve-manager/chatgpt.json` dans le profil du compte exécutant Node conserve l’identifiant d’installation, l’identifiant client du dernier compte, une empreinte de son identifiant et l’état du message d’accueil. Il ne contient aucun jeton. L’application n’importe ni la mémoire ni les discussions de ChatGPT. Le rechargement efface le fil local et la carte d’Exploration. La simulation et le thème sont enregistrés séparément dans le navigateur.
+- **Envoi**. La connexion ne transmet aucune donnée Proxmox. Chaque question envoyée utilise [l’API Responses](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) avec `store: false`, sans outil ni exécution de commande. OpenAI reçoit les consignes fixes du gestionnaire, le modèle, la question, le contexte choisi et jusqu’aux trois derniers échanges (6 000 caractères maximum par réponse reprise). L’aperçu montre le contenu utilisateur envoyé. Les limites sont de 3 000 caractères pour la question et 60 000 pour la carte filtrée. Les messages sont traités par OpenAI même si le manager est hébergé en local.
+- **Confidentialité**. La carte ne joint ni configuration brute, ni chemins ou clés SSH, ni champ IP ou VMID. Les repères M1, Z1 et B1 remplacent les noms des machines, zones et bridges. Les VLAN, types, indicateurs, relations et ports de simulation peuvent révéler la structure du réseau. Les noms des machines et zones sont facultatifs. Vérifie aussi ce que tu écris dans les messages, car le texte libre reste lisible. Modifier les options de partage décoche la reprise des échanges précédents.
+- **Contrôle**. Vérifie [l’utilisation de ton forfait](https://chatgpt.com/settings/usage) et les limites de l’application. **Déconnexion** arrête la session locale et tente de révoquer le jeton de renouvellement. Si la révocation échoue ou si le serveur est arrêté, gère l’accès dans les paramètres de ChatGPT. Les [conditions d’utilisation de Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms/) s’appliquent à l’intégration.
+
+## Explorer ton propre hôte
+
+Ouvre **Exploration**. L’exemple fictif illustre le classement des cartes réseau. Pour commencer ton dessin, choisis **Nouvelle carte → Partir de zéro** puis ajoute des zones. Pour partir de l’existant, importe directement un relevé. Chaque zone est repérée par son bridge et son tag VLAN éventuel.
+
+![Carte d’exemple et identification de la VM OPNsense](docs/exploration.png)
+
+### Obtenir un relevé ponctuel
+
+Tu n’as pas besoin de créer un compte Pivert, de transmettre une clé privée ni de configurer `host.local.json` pour cette étape. Choisis l’une de ces méthodes.
+
+1. **Depuis ta session d’administration sur le nœud.** Ouvre **Importer un relevé → Dans le terminal Proxmox**, examine [le script Python](scripts/releve.py), copie-le dans ta session et colle le résultat JSON dans Pivert. Tu peux aussi exécuter `python3 -I -B releve.py` si tu as copié le script sur le nœud. Cette méthode convient au fichier autonome.
+2. **Depuis le poste d’administration.** Si tu disposes déjà d’un alias OpenSSH de confiance avec clé et empreinte vérifiée, remplace `mon-alias` par cet alias ou par `utilisateur@hote` et lance la commande ci-dessous depuis le projet avec Node.js 24.
+
+```sh
+node scripts/releve.mjs mon-alias
+```
+
+[Le programme local](scripts/releve.mjs) utilise la configuration OpenSSH du poste et l’authentification par clé. Il transmet le script à l’entrée standard de Python 3 sur l’hôte, affiche les commandes de lecture sur le terminal, puis enregistre `inventory-pve-*.json` dans le dossier courant. Glisse ce fichier dans **Importer un relevé**. Le délai maximal est de trois minutes.
+
+**Droits et confidentialité.** Les deux méthodes nécessitent Python 3 et les droits d’exécution de [pvesh](https://github.com/proxmox/pve-docs/blob/master/pvesh.adoc), normalement root. C’est une opération ponctuelle de l’administrateur. Une clé autorisée à lancer un interpréteur Python privilégié permettrait d’exécuter du code arbitraire. Ne délègue pas ce droit à Pivert. Pour une intégration permanente, limite la clé côté serveur à une commande fixe comme décrit plus bas. Les fonctions de collecte ont été testées avec des données fictives.
+
+Le collecteur consulte `/cluster/resources` puis la configuration courante de chaque CT et VM hors modèles. Il filtre les données sur l’hôte avant transmission. Le résultat contient le nom du nœud, les noms et identifiants des invités, les cartes, les bridges, les tags, la présence de trunks et les indicateurs explicites de filtrage et privilèges. Il ne contient pas les configurations brutes. Vérifie les noms avant de partager un export et conserve les fichiers dans un emplacement privé. Les fichiers JSON de relevé et de comparaison sont exclus de Git.
+
+### Stockages et pare-feu hôte
+
+![Test de capacité pour un nouveau disque CT](docs/storage.png)
+
+**Stockages** lit les [métriques en cache](https://github.com/proxmox/pve-manager/blob/master/PVE/API2Tools.pm) de `/cluster/resources`. La liste se limite aux stockages activés et visibles. Le collecteur évite les appels détaillés susceptibles [d’activer un stockage](https://github.com/proxmox/pve-storage/blob/master/src/PVE/Storage.pm) ou de [monter un partage NFS](https://github.com/proxmox/pve-storage/blob/master/src/PVE/Storage/NFSPlugin.pm). L’espace libre estimé est le total moins l’occupation de la dernière mesure. Une mesure absente reste inconnue. Vérifie les quotas, réservations, instantanés et pools partagés avant d’allouer de l’espace. La page teste le contenu `rootdir` pour un CT ou `images` pour une VM. Le relevé complet associe les disques Proxmox reconnus aux invités, sans chemins de volumes ni points de montage locaux.
+
+**Pare-feu hôte** utilise les options de filtrage du centre de données et de l’hôte. Le collecteur résume [iptables-save et ip6tables-save](https://manpages.debian.org/trixie/iptables/iptables-save.8.en.html) et [nftables](https://manpages.debian.org/trixie/nftables/nft.8.en.html) directement sur le nœud. Les compteurs de règles couvrent toutes les tables visibles par outil. Les politiques affichées concernent les chaînes de filtrage d’entrée, de transit et de sortie. Les vues peuvent se recouper. Une politique ACCEPT peut suivre des règles de refus. Une commande indisponible affiche « Non lu ». Aucun essai de connexion vers les services, aucune lecture des règles OPNsense et aucune écriture de règles ne sont effectués.
+
+Les règles brutes, adresses et commentaires du pare-feu restent sur le nœud. La carte proposée à ChatGPT exclut les données de stockage et les synthèses du pare-feu hôte, y compris depuis ces deux pages.
+
+### Interpréter la carte
+
+- **Affectations.** Confirme le rôle de la VM OPNsense. Pivert traite chaque carte séparément. Les trunks et les configurations non lues restent à qualifier. On peut déplacer les cartes à la souris ou en ouvrant leur fiche.
+- **Comparaison.** Le relevé initial reste intact. Un écart signifie que le couple bridge et tag souhaité diffère du couple observé. Sans dessin préalable, les zones sont initialisées à partir du relevé. La concordance initiale n’atteste aucune conformité de sécurité.
+- **Points à vérifier.** Les constats portent sur les [CT explicitement privilégiés](https://github.com/proxmox/pve-docs/blob/master/pct.adoc) et les cartes où [le filtrage Proxmox](https://github.com/proxmox/pve-docs/blob/master/pve-firewall.adoc) est explicitement désactivé. Une valeur absente reste inconnue. L’analyse ne vérifie pas l’exposition Internet, les services, les règles globales, le réseau physique ni le contenu des invités.
+- **Durée de vie.** Le navigateur conserve la carte en mémoire jusqu’au rechargement ou à son remplacement. L’export de comparaison est un compte rendu descriptif. L’import conserve les zones d’un dessin libre mais remplace une carte d’exemple ou un relevé précédent. Le JSON brut de `pvesh get /cluster/resources --output-format json` est aussi accepté pour un inventaire limité sans information de carte. Limites de 2 Mio et 3 000 invités.
+
+## Essayer un déploiement simulé
+
+1. Dans **Déployer**, sélectionne **Nginx**, nomme le CT `vitrine-01` et garde la zone **Web**.
+2. Sous **Accès réseau**, coche **Zone Management**, puis **Instances → caddy-proxy**.
+3. Examine le plan. Caddy partage le VLAN du CT. Pour Management, une règle supplémentaire est prévue sur l’interface d’entrée d’OPNsense. Tu peux exporter un plan JSON avant de l’appliquer à la démo.
+4. Ouvre **Topologie** et glisse `vitrine-01` dans **Applications**. Au clavier ou sur mobile, ouvre sa fiche, puis **Modifier**. Compare les adresses et les règles qui changent.
+5. Ajoute une zone **Labo** dans **Zones réseau**, puis consulte **Règles d’accès** et **Historique**. Ce dernier permet d’exporter ou de réinitialiser la simulation.
+
+## Périmètre
+
+| Fonction | Comportement |
+| --- | --- |
+| Catalogue | 12 applications et une image personnalisée. Les modèles CT depuis OCI, Docker en VM et Compose en VM servent à construire un plan. |
+| Réseau | Un bridge `vmbr0` compatible VLAN, des sous-réseaux IPv4 privés en /24 et une passerelle en .1 par zone. La plage de l’hôte `192.168.1.0/24` reste réservée. |
+| Adresses | Première adresse disponible de .2 à .254 dans l’inventaire simulé, avec contrôle des collisions. |
+| Accès | Un port TCP par service. Les autorisations portent sur une instance ou un sous-réseau entier. Le modèle suppose que le filtrage Proxmox est actif sur `net0` et que le trafic interzone traverse OPNsense sans NAT. |
+| Cycle de vie | Création, modification, changement de zone, arrêt, démarrage et suppression simulés. Le plan tient compte des flux déclarés dans les deux sens et signale les droits hérités d’une zone. |
+| Métriques | Données d’exemple. Les mini-courbes et la valeur CPU sont illustratives. Les comptes, la RAM des invités actifs et les disques alloués suivent la simulation. |
+| Données | État local et 100 derniers événements dans `localStorage` par origine. Le comportement sous `file://` dépend du navigateur. Ne saisis aucun secret dans une image ou un champ de la démo. |
+
+Les exports JSON sont descriptifs. Pivert ne télécharge aucune image, ne vérifie pas les registres et ne lance pas Compose. Les volumes, secrets, dépendances et prérequis réels restent à valider. Un CT OCI ne convient pas à toutes les images. Voir le [guide des conteneurs Proxmox](https://github.com/proxmox/pve-docs/blob/master/pct.adoc).
+
+La simulation ne vérifie ni les équipements physiques ni l’ordre réel des règles, les routes, les états, le NAT, les autres ports, les sorties et IPv6. Elle ne configure ni DNS, ni certificats, ni reverse proxy. Une autorisation dans le plan décrit l’intention. Elle ne prouve pas qu’un flux réel passe ou qu’il est bloqué. Voir les [règles OPNsense](https://docs.opnsense.org/manual/firewall.html) et le [pare-feu Proxmox](https://github.com/proxmox/pve-docs/blob/master/pve-firewall.adoc).
+
+## Inventaire SSH facultatif
+
+Le connecteur est désactivé tant que `host.local.json` est absent. Le serveur local lancé avec `Start.cmd` ou `pnpm start` le prend en charge. La page **Connexion SSH** lit l’état de la configuration locale. Une connexion distante a lieu uniquement après un clic sur **Lire l’inventaire**.
+
+La commande distante du connecteur web est fixe. Le bouton **Explorer ces instances** permet de copier en mémoire dans la carte les noms, types, VMID et métriques des stockages disponibles. Ce mode limité ne collecte ni configuration réseau, ni affectation des disques, ni pare-feu.
+
+```sh
+/usr/bin/pvesh get /cluster/resources --output-format json
+```
+
+Proxmox fournit cette liste de ressources y compris pour un hôte indépendant. Pivert exige une réponse JSON comportant exactement un nœud. La page affiche les invités, leur état et les métriques CPU et mémoire disponibles. Le VMID choisi signale la VM OPNsense sans inspecter son système invité. Ces données restent séparées de la simulation et ne sont pas enregistrées dans le navigateur par Pivert.
+
+### Préparer l’accès
+
+- Utilise un compte de service et une clé OpenSSH dédiés. Conserve la clé privée et les empreintes **hors du dépôt**. Contrôle l’empreinte publique de l’hôte par un canal de confiance avant de l’ajouter au fichier `known_hosts` dédié. Pour un port particulier, utilise l’entrée `[hôte]:port` correspondante.
+- [pvesh](https://github.com/proxmox/pve-docs/blob/master/pvesh.adoc) nécessite des droits root. Restreins la clé côté serveur à la seule commande d’inventaire, sans terminal ni redirection. Si tu délègues avec sudo, l’autorisation doit être limitée au chemin exact et aux arguments ci-dessus. Évite de déléguer tout `pvesh` ou un shell.
+- Exemple d’options [OpenSSH pour une clé dédiée](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT) avec cette délégation déjà en place, à adapter aux chemins du serveur. Aucun fichier de l’hôte n’est modifié par Pivert.
+
+```text
+restrict,command="/usr/bin/sudo -n /usr/bin/pvesh get /cluster/resources --output-format json" ssh-ed25519 CLE_PUBLIQUE_DEDIEE
+```
+
+- Copie [host.example.json](host.example.json) vers `host.local.json` à la racine et remplace les exemples. `host` est un nom DNS ou une IPv4. `port` et `opnsenseVmid` sont numériques. `identityFile` et `knownHostsFile` sont des chemins absolus sur le poste qui exécute Node.js. Le fichier est exclu de Git.
+- Le serveur utilise le client OpenSSH local, avec contrôle strict des empreintes et authentification par clé uniquement. Il ignore les alias du fichier SSH et refuse les invites interactives. Pour une clé protégée par phrase secrète, charge-la préalablement dans l’agent local accessible au processus. L’agent n’est pas transféré.
+- Le navigateur ne fournit ni hôte, ni chemin, ni commande. L’API locale ne propose pas d’écriture. Les requêtes d’inventaire sont limitées à une à la fois, à 15 secondes et à 2 Mio de sortie.
+
+## Développement
+
+Pour fabriquer le ZIP Windows x64 à partir des sources, lance `pnpm build`, puis `.\scripts\portable.ps1` dans PowerShell sous Windows. Le script vérifie l’empreinte SHA-256 et la signature du binaire [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/), inclut uniquement les fichiers prévus et teste le serveur en boucle locale. Le ZIP se trouve dans `dist`. Chaque nouvelle compilation remplace le contenu de ce dossier.
+
+```sh
+pnpm dev
+pnpm check
+pnpm test
+pnpm build
+pnpm test:browser
+python3 -B tests/collector_test.py
+```
+
+`pnpm dev` lance uniquement l’interface Vite. Les tests Node couvrent les plans, les collisions, les modifications de règles, la ligne de commande SSH, les contrôles HTTP, les jetons signés de test, le renouvellement, les refus et les flux interrompus. Le test Playwright utilise Chrome installé, un profil éphémère, une boucle locale, un fournisseur OpenAI simulé et un connecteur SSH désactivé. Il n’utilise aucun compte réel. Choisis un autre navigateur compatible avec la variable `PVE_MANAGER_BROWSER`, par exemple `msedge`. Les captures sont dans `.reports/`.
+
+- [src/model.ts](src/model.ts) contient l’inventaire fictif, les validations et le calcul des changements.
+- [src/catalog.ts](src/catalog.ts) décrit les modèles proposés.
+- [src/exploration.ts](src/exploration.ts) valide les relevés, rapproche les cartes et construit les constats.
+- [src/assistant-data.ts](src/assistant-data.ts) filtre les champs et valide les propositions de simulation.
+- [src/assistant.tsx](src/assistant.tsx) affiche le panneau et l’aperçu avant envoi.
+- [server/assistant.mjs](server/assistant.mjs) gère les sessions locales et le contrôle des requêtes.
+- [server/openai.mjs](server/openai.mjs) gère OAuth, la vérification d’identité, les modèles et les réponses en flux.
+- [server/inventory.mjs](server/inventory.mjs) lance la seule commande d’inventaire autorisée depuis l’interface web.
+- [server/app.mjs](server/app.mjs) expose le serveur local et son API.
+- [scripts/standalone.mjs](scripts/standalone.mjs) produit la démo autonome après compilation.
+
+## Licence
+
+Pivert est distribué sous la [GNU Affero General Public License, version 3 uniquement](LICENSE) (`AGPL-3.0-only`). Le [code source de Pivert](https://github.com/tomasgosselin/pivert) inclut les scripts de compilation du fichier HTML et de l’archive Windows.
+
+Pivert est un projet indépendant. Les dépendances, dont Inter, Lucide et Simple Icons, conservent leurs licences respectives. Les marques représentées appartiennent à leurs titulaires.

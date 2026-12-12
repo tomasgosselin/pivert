@@ -1,0 +1,8 @@
+{
+  "host": "192.0.2.10",
+  "port": 22,
+  "user": "pve-manager",
+  "identityFile": "C:/Users/Example/.ssh/pve-manager_ed25519",
+  "knownHostsFile": "C:/Users/Example/.ssh/pve-manager_known_hosts",
+  "opnsenseVmid": 100
+}

@@ -1,0 +1,112 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { advance, isId, normalizeProject, projectLimit } from '../src/projects.ts'
+
+export const dataDir = () => process.env.PIVERT_DATA_DIR || join(homedir(), '.pivert')
+export function openProjects(path) {
+  if (!path) {
+    mkdirSync(dataDir(), { recursive: true, mode: 0o700 })
+    path = join(dataDir(), 'projects.sqlite')
+  }
+  const db = new DatabaseSync(path)
+  db.exec('PRAGMA busy_timeout=5000')
+  const schema = db.prepare('PRAGMA user_version').get().user_version
+  if (schema > 1) {
+    db.close()
+    throw new Error('Unsupported database version')
+  }
+  if (!schema)
+    db.exec(`BEGIN IMMEDIATE;
+    CREATE TABLE IF NOT EXISTS versions (
+       id TEXT NOT NULL, rev INTEGER NOT NULL, saved INTEGER NOT NULL, data TEXT NOT NULL,
+       PRIMARY KEY(id,rev)
+    ) WITHOUT ROWID;
+    PRAGMA user_version=1;
+    COMMIT`)
+  const read = (row) => (row ? normalizeProject(JSON.parse(row.data)) : null)
+  function transaction(action) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = action()
+      db.exec('COMMIT')
+      return result
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+  }
+  const head = (id) => db.prepare('SELECT max(rev) AS n FROM versions WHERE id=?').get(id).n ?? 0
+  return {
+    close: () => db.close(),
+    all: () =>
+      db
+        .prepare(
+          'SELECT data FROM versions JOIN (SELECT id,max(rev) AS rev FROM versions GROUP BY id) USING(id,rev) ORDER BY saved DESC',
+        )
+        .all()
+        .map(read),
+    revisions: (id) => db.prepare('SELECT rev,saved FROM versions WHERE id=? ORDER BY rev DESC').all(id),
+    get: (id, rev) =>
+      read(db.prepare('SELECT data FROM versions WHERE id=? AND rev=?').get(id, rev ?? head(id))),
+    save: (p) =>
+      transaction(() => {
+        const latest = head(p.id)
+        if (latest !== p.rev) return null
+        const next = advance(p, latest)
+        db.prepare('INSERT INTO versions VALUES(?,?,?,?)').run(
+          next.id,
+          next.rev,
+          next.saved,
+          JSON.stringify(next),
+        )
+        db.prepare('DELETE FROM versions WHERE id=? AND rev<=?').run(next.id, next.rev - next.keep)
+        return next
+      }),
+    remove: (id, rev) =>
+      transaction(() => {
+        if (!rev || head(id) !== rev) return null
+        db.prepare('DELETE FROM versions WHERE id=?').run(id)
+        return { id }
+      }),
+  }
+}
+export async function readBody(req, limit = projectLimit) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new Error('JSON expected')
+  let size = 0
+  const chunks = []
+  for await (const chunk of req) {
+    if ((size += chunk.length) > limit) throw new Error('Too large')
+    chunks.push(chunk)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString())
+}
+export async function projectsAPI(req, json, db) {
+  const [, , , id, rev, extra] = req.url.split('/')
+  const missing = () => json(404, { error: 'Introuvable.' })
+  const result = (p) => (p ? json(200, p) : json(409, { error: 'Version obsolète.' }))
+  if (
+    extra !== undefined ||
+    (id !== undefined && !isId(id)) ||
+    (rev !== undefined && !/^[1-9]\d{0,9}$/.test(rev))
+  )
+    return missing()
+  if (req.method === 'GET') {
+    if (!id) return json(200, db.all())
+    if (!rev) return json(200, db.revisions(id))
+    const p = db.get(id, Number(rev))
+    return p ? json(200, p) : missing()
+  }
+  if (req.method === 'POST' && !id) {
+    let p
+    try {
+      p = normalizeProject(await readBody(req))
+    } catch {
+      return json(422, { error: 'Projet invalide.' })
+    }
+    return result(db.save(p))
+  }
+  if (req.method === 'DELETE' && id && rev) return result(db.remove(id, Number(rev)))
+  return missing()
+}

@@ -1,3 +1,4 @@
+import { openProjects, projectsAPI } from './projects.mjs'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { localConfig, readInventory } from './inventory.mjs'
@@ -11,10 +12,12 @@ const mime = {
   woff2: 'font/woff2',
 }
 export function makeServer({
+  projectStore = openProjects,
   getConfig = localConfig,
   inventory = readInventory,
   assistant = makeAssistant(),
 } = {}) {
+  let db
   let loading = false
   const server = createServer(async (req, res) => {
     const origin = 'http://127.0.0.1:' + server.address().port
@@ -46,6 +49,15 @@ export function makeServer({
     }
     if (req.url.startsWith('/api/')) {
       if (req.headers['x-pve-request'] !== 'local') return json(403, { error: 'Requête refusée.' })
+      if (/^\/api\/projects(?:\/|$)/.test(req.url)) {
+        if (req.method !== 'GET' && req.headers.origin !== origin)
+          return json(403, { error: 'Origine refusée.' })
+        try {
+          return await projectsAPI(req, json, (db ??= projectStore()))
+        } catch {
+          return json(500, { error: 'Base indisponible.' })
+        }
+      }
       const status = req.url === '/api/status' && req.method === 'GET'
       const sync = req.url === '/api/inventory' && req.method === 'POST' && req.headers.origin === origin
       if (!status && !sync) return json(404, { error: 'Action inconnue.' })
@@ -90,5 +102,6 @@ export function makeServer({
       json(404, { error: 'Interface absente. Lance la compilation du projet.' })
     }
   })
+  server.once('close', () => db?.close())
   return server
 }

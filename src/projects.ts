@@ -1,0 +1,103 @@
+import { l } from './locale.ts'
+import {
+  normalizeReport,
+  placements,
+  segmentKey,
+  validBridge,
+  validTag,
+  type Board,
+} from './exploration.ts'
+import { stores, filterSummary } from './host.ts'
+
+export const projectFormat = 'pivert-project-v1'
+export const projectLimit = 8 * 1024 * 1024
+export type Project = {
+  id: string
+  rev: number
+  saved: number
+  name: string
+  keep: number
+  auto: boolean
+  board: Board
+}
+export type Revision = Pick<Project, 'rev' | 'saved'>
+export function ensure(ok: unknown): asserts ok {
+  if (!ok) throw new Error(l('Projet invalide ou incompatible.', 'Invalid or incompatible project.'))
+}
+export const isId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
+export function caption(v: unknown) {
+  ensure(
+    typeof v === 'string' &&
+      v.trim() &&
+      v.length <= 100 &&
+      !/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(v),
+  )
+  return v.trim()
+}
+// Only preserve recognized fields. A file can never declare itself a trusted demo.
+export function cleanBoard(b: Board): Board {
+  ensure(b?.report && Array.isArray(b.lanes) && b.lanes.length <= 10000)
+  const report = normalizeReport(b.report.name, b.report.guests)
+  report.storage = stores(b.report.storage)
+  report.firewall = filterSummary(b.report.firewall)
+  const segments = new Set<string>()
+  const lanes = b.lanes.map((zone) => {
+    ensure(validBridge(zone?.bridge) && (zone.tag === null || validTag(zone.tag)))
+    const key = segmentKey(zone)
+    ensure(!segments.has(key))
+    segments.add(key)
+    return { name: caption(zone.name), bridge: zone.bridge, tag: zone.tag }
+  })
+  const gateway = b.gateway
+  ensure(gateway == null || report.guests.some((g) => g.id === gateway && g.kind === 'VM'))
+  const board: Board = {
+    origin: b.origin === 'drawing' && !report.guests.length ? 'drawing' : 'report',
+    report,
+    lanes,
+    gateway,
+    moves: {},
+  }
+  const keys = new Set(placements({ ...board, gateway: null }).map((p) => p.key))
+  ensure(b.moves && typeof b.moves === 'object' && !Array.isArray(b.moves))
+  for (const [key, value] of Object.entries(b.moves)) {
+    ensure(keys.has(key) && (value === '' || segments.has(value)))
+    board.moves[key] = value
+  }
+  return board
+}
+export function normalizeProject(p: Project): Project {
+  ensure(isId(p?.id) && Number.isSafeInteger(p.rev) && p.rev >= 0)
+  ensure(Number.isInteger(p.keep) && p.keep >= 1 && p.keep <= 1000)
+  ensure(Number.isSafeInteger(p.saved) && p.saved >= 0 && p.saved < 8640000000000000)
+  const result = {
+    id: p.id,
+    rev: p.rev,
+    saved: p.saved,
+    name: caption(p.name),
+    auto: p.auto === true,
+    keep: p.keep,
+    board: cleanBoard(p.board),
+  }
+  ensure(new TextEncoder().encode(JSON.stringify(result)).length <= projectLimit)
+  return result
+}
+export function importProject(text: string): Project {
+  ensure(new TextEncoder().encode(text).length <= projectLimit * 2)
+  const parsed = JSON.parse(text.replace(/^\uFEFF/, ''))
+  ensure(parsed?.format === projectFormat)
+  return normalizeProject({ ...parsed.project, id: crypto.randomUUID(), rev: 0, saved: 0, auto: false })
+}
+export function conflict() {
+  return new Error(
+    l(
+      'Ce projet a changé. Recharge le parc avant de réessayer.',
+      'Project changed. Reload the fleet and try again.',
+    ),
+  )
+}
+export function advance(p: Project, head: number) {
+  const next = normalizeProject(p)
+  if (next.rev !== head) throw conflict()
+  return { ...next, rev: head + 1, saved: Date.now() }
+}

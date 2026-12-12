@@ -527,7 +527,7 @@ export function Exploration({
         >
           <Save size={16} />
           {l('Enregistrer', 'Save')}
-          {library.dirty ? ' *' : ''}
+          {library.dirty && library.active ? ' *' : ''}
         </button>
         <button className="primary" onClick={() => setMode({ name: 'import' })}>
           <Upload size={16} />
@@ -539,7 +539,9 @@ export function Exploration({
           <div className="report-id">
             <Server size={19} />
             <b>{library.active ? library.active.name + ' · r' + library.active.rev : report.name}</b>
-            <span className={'tag ' + (source === 'example' ? 'amber' : 'blue')}>{origin[source]}</span>
+            <span className={'tag ' + (report.sample ? 'amber' : 'blue')}>
+              {report.sample ? origin.example : origin[source]}
+            </span>
           </div>
           <div className="actions">
             <button className="secondary" onClick={() => download('pivert-comparaison', summary(board))}>
@@ -771,13 +773,22 @@ export function Exploration({
                   tr('configuration lue'),
                   tr('configurations lues'),
                 )}{' '}
-                sur {report.guests.length}. {missingPrivilege}{' '}
-                {tr('CT au statut de privilèges inconnu.')} {counts(missingFirewall, 'carte')}{' '}
+                {l('sur', 'of')} {report.guests.length}. {missingPrivilege}{' '}
+                {tr('CT au statut de privilèges inconnu.')}{' '}
+                {counts(missingFirewall, l('carte', 'interface'))}{' '}
                 {tr('sans indicateur explicite de filtrage.')}
               </p>
               {!!incomplete.length && (
                 <p>
                   {tr('Configurations indisponibles ·')} {incomplete.map((g) => g.name).join(', ')}
+                </p>
+              )}
+              {report.firewall?.datacenter === false && (
+                <p>
+                  {l(
+                    'Pare-feu du datacenter désactivé. Les alertes de filtrage par carte sont regroupées ici.',
+                    'Datacenter firewall disabled. Individual interface filtering warnings are grouped here.',
+                  )}
                 </p>
               )}
             </div>

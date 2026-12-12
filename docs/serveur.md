@@ -1,6 +1,6 @@
 # PiVErt en équipe
 
-Le mode personnel reste lié à `127.0.0.1`. Le mode serveur attend une origine HTTPS exacte sans barre finale, un reverse proxy qui termine TLS et un fichier de comptes dans le dossier de données. Le serveur lit ces paramètres au démarrage. Sans origine, PiVErt refuse un réglage d’écoute réseau.
+Le mode personnel reste lié à `127.0.0.1`. Ouvre le lien privé du lanceur pour autoriser le navigateur à utiliser l’API locale. Un redémarrage invalide le lien et le cookie de session. Le mode serveur attend une origine HTTPS exacte sans barre finale, un reverse proxy qui termine TLS et un fichier de comptes dans le dossier de données. Le serveur lit ces paramètres au démarrage. Sans origine, PiVErt refuse un réglage d’écoute réseau.
 
 ## Mise à jour de la bibliothèque
 
@@ -90,4 +90,6 @@ Un proxy d’authentification peut se charger d’OpenID Connect, de LDAP ou d�
 }
 ```
 
-Les sessions locales expirent au bout de huit heures ou à l’arrêt du processus. Les mots de passe locaux sont dérivés avec scrypt et le second facteur utilise [TOTP](https://www.rfc-editor.org/rfc/rfc6238.html). Limite les tentatives au niveau du proxy. Le journal de 500 événements conserve les authentifications, déconnexions et demandes de modification. Ce journal sert au suivi opérationnel et peut être renouvelé. Pour un archivage de conformité, conserve également les journaux du proxy dans un stockage dédié.
+Les sessions locales expirent au bout de huit heures ou à l’arrêt du processus. Lors des dix dernières minutes, PiVErt affiche un rappel pour enregistrer la carte. À la fin de la session, PiVErt ferme la carte pour protéger les données du compte. Une modification non enregistrée est perdue. Un redémarrage imprévu ne laisse pas de préavis.
+
+Les mots de passe locaux sont dérivés avec scrypt et le second facteur utilise [TOTP](https://www.rfc-editor.org/rfc/rfc6238.html). Limite les tentatives au niveau du proxy. Le journal de 500 événements conserve les authentifications, déconnexions et demandes de modification. Ce journal sert au suivi opérationnel et peut être renouvelé. Pour un archivage de conformité, conserve également les journaux du proxy dans un stockage dédié.

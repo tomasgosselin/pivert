@@ -104,6 +104,8 @@ test('Sessions sécurisées et isolation des clients, y compris anciennes versio
   assert.match(cookie, /HttpOnly; Secure; SameSite=Strict/)
   assert.equal((await send('session/login', 'POST', data)).status, 401)
   const get = (path) => send(path, 'GET', undefined, cookie)
+  const { remaining } = (await get('session')).data
+  assert.ok(remaining > 7 * 3600000 && remaining <= 8 * 3600000)
   assert.deepEqual(
     (await get('projects')).data.map((p) => p.id),
     [a.id],

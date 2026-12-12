@@ -74,7 +74,7 @@ server.once('error', (error) => {
 })
 server.once('listening', async () => {
   const base = 'http://' + host + ':' + server.address().port
-  const url = (access.publicOrigin ?? base) + '/#explore' + (sshToken ? '?ssh=' + sshToken : '')
+  const url = (access.publicOrigin ?? base) + '/#home' + (sshToken ? '?ssh=' + sshToken : '')
   if (sshToken) console.log('Lien privé de lancement · Keep this local link private')
   console.log('PiVErt · ' + url)
   if (verify) {

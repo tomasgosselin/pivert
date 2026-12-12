@@ -1,4 +1,6 @@
 import ssh2 from 'ssh2'
+import { readFile } from 'node:fs/promises'
+import { reportCommand } from '../src/host.ts'
 import { command, normalize, parseEndpoint } from './inventory.mjs'
 import { dataDir, readBody } from './projects.mjs'
 import {
@@ -30,12 +32,14 @@ function destination(body) {
   return { ...target, hostKey: body.hostKey }
 }
 
-function collect(target, signer) {
+async function collect(target, signer, detailed) {
+  // Only the bundled, read-only collector can be sent. Never use client-supplied code.
+  const script = detailed ? await readFile(new URL('../scripts/releve.py', import.meta.url)) : undefined
   return new Promise((resolve, reject) => {
     const client = new ssh2.Client()
     let finished = false
     let failure = 'connect'
-    const timer = setTimeout(() => finish('timeout'), 15000)
+    const timer = setTimeout(() => finish('timeout'), detailed ? 180000 : 15000)
     function finish(code, inventory) {
       if (finished) return
       finished = true
@@ -47,40 +51,44 @@ function collect(target, signer) {
     client.on('error', () => finish(failure))
     client.once('close', () => finish(failure))
     client.once('ready', () => {
-      failure = 'inventory'
-      client.exec(command, { pty: false, agentForward: false }, (error, stream) => {
-        if (error) return finish(failure)
-        let size = 0,
-          exit
-        const chunks = []
-        function count(chunk) {
-          size += chunk.length
-          if (size > 2 * 1024 * 1024) finish('limit')
-        }
-        stream.stderr.on('data', count)
-        stream.on('data', (chunk) => {
-          count(chunk)
-          if (!finished) chunks.push(chunk)
-        })
-        stream.once('exit', (code) => {
-          exit = code
-        })
-        stream.on('error', () => finish(failure))
-        stream.once('close', () => {
-          if (finished || exit !== 0) return finish(failure)
-          try {
-            const result = normalize(
-              JSON.parse(Buffer.concat(chunks).toString('utf8')),
-              target.opnsenseVmid,
-            )
-            requireValue(result.guests.length <= 3000)
-            finish(null, result)
-          } catch {
-            finish(failure)
+      failure = detailed ? 'report' : 'inventory'
+      client.exec(
+        detailed ? reportCommand : command,
+        { pty: false, agentForward: false },
+        (error, stream) => {
+          if (error) return finish(failure)
+          let size = 0,
+            exit
+          const chunks = []
+          function count(chunk) {
+            size += chunk.length
+            if (size > 2 * 1024 * 1024) finish('limit')
           }
-        })
-        stream.end()
-      })
+          stream.stderr.on('data', count)
+          stream.on('data', (chunk) => {
+            count(chunk)
+            if (!finished) chunks.push(chunk)
+          })
+          stream.once('exit', (code) => {
+            exit = code
+          })
+          stream.on('error', () => finish(failure))
+          stream.once('close', () => {
+            if (finished || exit !== 0) return finish(failure)
+            try {
+              const result = normalize(
+                JSON.parse(Buffer.concat(chunks).toString('utf8')),
+                target.opnsenseVmid,
+              )
+              requireValue(result.guests.length <= 3000)
+              finish(null, result)
+            } catch {
+              finish(failure)
+            }
+          })
+          stream.end(script)
+        },
+      )
     })
     try {
       client.connect({
@@ -128,7 +136,7 @@ export function sshConnector({ directory = dataDir(), agent = localAgent(), idle
         signer = new SelectedIdentity(entry, agent)
       }
     }
-    const result = await collect(target, signer)
+    const result = await collect(target, signer, body.detailed === true)
     if (body.remember === true && method !== 'once') store.remember({ ...target, method, identity })
     return result
   }

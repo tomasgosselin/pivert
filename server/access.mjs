@@ -116,6 +116,11 @@ export function auth({ users, proxyToken, publicOrigin, ldap, sso, localAI }, st
     lastTick = new Map()
   let active = 0
   const cookie = '__Host-pivert'
+  const sessionId = (req) =>
+    req.headers.cookie
+      ?.split(/;\s*/)
+      .find((s) => s.startsWith(cookie + '='))
+      ?.slice(cookie.length + 1)
   function log(user, action) {
     store().log({ id: 'system', kind: 'access', text: user + ' · ' + action, at: Date.now() })
   }
@@ -125,10 +130,7 @@ export function auth({ users, proxyToken, publicOrigin, ldap, sso, localAI }, st
       const u = users.get(req.headers['x-pivert-user'])
       if (u?.proxy) return u
     }
-    const id = req.headers.cookie
-      ?.split(/;\s*/)
-      .find((s) => s.startsWith(cookie + '='))
-      ?.slice(cookie.length + 1)
+    const id = sessionId(req)
     const session = sessions.get(id)
     if (session?.end > Date.now()) return session.user
     sessions.delete(id)
@@ -166,7 +168,12 @@ export function auth({ users, proxyToken, publicOrigin, ldap, sso, localAI }, st
       res.writeHead(303, { 'Set-Cookie': cookies, Location: location })
       return res.end()
     }
-    if (req.method === 'GET' && req.url === '/api/session') return json(200, describe(user))
+    if (req.method === 'GET' && req.url === '/api/session') {
+      const session = sessions.get(sessionId(req))
+      const data = describe(user)
+      if (session && session.user === user) data.remaining = Math.max(0, session.end - Date.now())
+      return json(200, data)
+    }
     if (!users || req.method !== 'POST' || req.headers.origin !== publicOrigin) return json(403, {})
     const set = (value, ttl) =>
       res.setHeader(
@@ -179,10 +186,7 @@ export function auth({ users, proxyToken, publicOrigin, ldap, sso, localAI }, st
       return json(200, { url: flow.url })
     }
     if (req.url === '/api/session/logout') {
-      const id = req.headers.cookie
-        ?.split(/;\s*/)
-        .find((s) => s.startsWith(cookie + '='))
-        ?.slice(cookie.length + 1)
+      const id = sessionId(req)
       sessions.delete(id)
       set('', 0)
       if (user) log(user.name, 'logout')

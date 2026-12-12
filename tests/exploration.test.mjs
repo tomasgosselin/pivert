@@ -84,6 +84,12 @@ test('Les zones dessinées précèdent le relevé, les exemples n’y sont jamai
   assert.equal(placements(b)[0].lane.name, 'Web')
   assert.ok(!JSON.stringify(summary(b)).includes('caddy'))
 })
+test('Un pare-feu de datacenter explicitement désactivé évite les alertes par interface', () => {
+  const parsed = parseReport(JSON.stringify(report))
+  assert.equal(review({ ...parsed, firewall: { datacenter: false } }).length, 1)
+  assert.equal(review({ ...parsed, firewall: { datacenter: null } }).length, 2)
+  assert.equal(review({ ...parsed, firewall: { datacenter: true } }).length, 2)
+})
 test('Les relevés ambigus ou trop volumineux sont rejetés', () => {
   for (const input of [
     [...raw, raw[0]],

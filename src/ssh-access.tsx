@@ -13,7 +13,8 @@ import {
   Vault,
 } from 'lucide-react'
 import { l } from './locale.ts'
-import { inventoryCommand } from './host.ts'
+import { inventoryCommand, reportCommand } from './host.ts'
+import collector from '../scripts/releve.py?raw'
 import { Notice, useUI } from './ui.tsx'
 import {
   launched,
@@ -24,7 +25,7 @@ import {
   type Profile,
   type VaultStatus,
 } from './ssh-client.ts'
-import type { Inventory } from './ssh.tsx'
+import type { ReceiveInventory } from './ssh-client.ts'
 import './ssh.css'
 
 function PrivateInput({ form }: { form?: string }) {
@@ -236,13 +237,14 @@ function takeForm(event: FormEvent<HTMLFormElement>) {
   return values
 }
 
-export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
+export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
   const { notify } = useUI()
   const [state, setState] = useState<VaultStatus>()
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [profile, setProfile] = useState<Profile>()
   const [account, setAccount] = useState('')
+  const [detailed, detail] = useState(false)
   const [method, setMethod] = useState<Method>('agent')
   const [agents, setAgents] = useState<Identity[]>()
   const [identity, select] = useState('')
@@ -260,6 +262,7 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
     onRead()
   }
   function choose(saved?: Profile) {
+    detail(false)
     setProfile(saved)
     setAccount(saved?.user ?? '')
     change(saved?.method ?? 'agent', saved)
@@ -301,11 +304,11 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
           Profile,
           'host' | 'port' | 'opnsenseVmid'
         > & { remember: boolean }
-        if (remember)
-          setProfile(
-            profiles.find((p) => p.host === host.toLowerCase().replace(/\.$/, '') && p.port === port),
-          )
-        onRead({ ...data, requestedVmid: opnsenseVmid })
+        const saved = remember
+          ? profiles.find((p) => p.host === host.toLowerCase().replace(/\.$/, '') && p.port === port)
+          : undefined
+        if (saved) setProfile(saved)
+        onRead({ ...data, requestedVmid: opnsenseVmid }, saved && { ...saved, detailed })
       }
     } catch (reason) {
       const code = (reason as Error).message
@@ -337,6 +340,7 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
       hostKey,
       method,
       identity,
+      detailed,
       remember: method !== 'once' && !!remember,
       ...(method === 'once' ? { input, passphrase } : {}),
     })
@@ -412,6 +416,36 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
             onSubmit={read}
           >
             <Host profile={profile} setAccount={setAccount} />
+            <label className="ssh-check">
+              <input type="checkbox" checked={detailed} onChange={(e) => detail(e.target.checked)} />
+              {l('Relevé détaillé par SSH', 'Detailed inventory over SSH')}
+            </label>
+            <small>
+              {l(
+                'Ajoute les cartes réseau, bridges, VLAN, disques et la synthèse du pare-feu. Une clé limitée aux ressources garde son périmètre.',
+                'Adds interfaces, bridges, VLANs, disks and firewall summary. A key restricted to resources keeps its existing scope.',
+              )}
+            </small>
+            {detailed && (
+              <small>
+                {l(
+                  'Exécute le script PiVErt avec Python 3 dans ta session d’administration existante.',
+                  'Runs the PiVErt script with Python 3 in your existing admin session.',
+                )}
+              </small>
+            )}
+            {detailed && (
+              <details className="script-details">
+                <summary>{l('Examiner le script de lecture', 'Review collection script')}</summary>
+                <p>
+                  {l(
+                    'PiVErt envoie ce script à Python 3 dans ta session SSH. Utilise un accès administrateur existant. Ne délègue jamais un interpréteur Python privilégié à une clé dédiée. Délai maximal de trois minutes.',
+                    'PiVErt sends this script to Python 3 in your SSH session. Use an existing admin connection. Never grant a dedicated key access to a privileged Python interpreter. Timeout is three minutes.',
+                  )}
+                </p>
+                <pre>{collector}</pre>
+              </details>
+            )}
             {method !== 'once' && (
               <label className="ssh-check">
                 <input type="checkbox" name="remember" defaultChecked />
@@ -672,7 +706,7 @@ export function SshAccess({ onRead }: { onRead: (data?: Inventory) => void }) {
             <ShieldCheck size={16} />
             {l('Commande unique en lecture seule', 'Single read-only command')}
           </small>
-          <code>{inventoryCommand}</code>
+          <code>{detailed ? reportCommand : inventoryCommand}</code>
         </div>
         <button form="ssh-connect" className="primary" type="submit" disabled={!ready || !!adding}>
           {busy ? <RefreshCw size={16} /> : <Check size={16} />}

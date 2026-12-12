@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import ssh2 from 'ssh2'
 import { command } from '../server/inventory.mjs'
+import { reportCommand } from '../src/host.ts'
 import { makeServer } from '../server/app.mjs'
 import { accounts } from '../server/access.mjs'
 import { agentPath, fingerprint } from '../server/ssh-keys.mjs'
@@ -19,6 +20,34 @@ async function setup(t, options) {
   t.after(() => f.close())
   return f
 }
+test('Mode personnel · le lien ouvre la bibliothèque, le cookie seul ne donne pas accès à SSH', async (t) => {
+  const { base, headers } = await setup(t)
+  const local = { 'x-pve-request': 'local', origin: base }
+  const get = (path, h = local, method = 'GET') => fetch(base + '/api/' + path, { method, headers: h })
+  assert.equal((await (await get('session')).json()).locked, true)
+  for (const path of [
+    'projects/index',
+    'projects/overview',
+    'connections',
+    'status',
+    'assistant/session',
+  ])
+    assert.equal((await get(path)).status, 403, path)
+  for (const path of ['projects', 'connections/sample/sync', 'inventory'])
+    assert.equal((await get(path, local, 'POST')).status, 403, path)
+  const login = await get('session', headers)
+  const cookie = login.headers.get('set-cookie')
+  assert.match(cookie, /Path=\/api\/; HttpOnly; SameSite=Strict/)
+  assert.ok(!cookie.includes(headers['x-pivert-ssh']))
+  const browser = { ...local, cookie: cookie.split(';')[0] }
+  assert.equal((await get('projects/index', browser)).status, 200)
+  assert.equal((await get('inventory', browser, 'POST')).status, 403)
+  assert.equal(
+    (await get('ssh/status', { ...browser, 'x-pivert-tab': headers['x-pivert-tab'] }, 'POST')).status,
+    403,
+  )
+  assert.equal((await get('inventory', headers, 'POST')).status, 409)
+})
 test('SSH · agent et coffre indisponibles en équipe, même pour un administrateur', async (t) => {
   const proxyToken = 'p'.repeat(32)
   const users = accounts({ users: [{ name: 'admin', role: 'admin', proxy: true }] })
@@ -69,6 +98,52 @@ test('SSH · signatures RSA et ECDSA sur des clés à usage unique', async (t) =
       200,
     )
   }
+})
+test('SSH · relevé détaillé fixe, données filtrées et clé restreinte compatible', async (t) => {
+  const { request, keys, auth, target, events } = await setup(t)
+  auth.users = [keys[0]]
+  const body = {
+    ...target,
+    method: 'agent',
+    identity: fingerprint(keys[0].getPublicSSH()),
+    detailed: true,
+    command: 'ignored',
+    script: 'ignored',
+  }
+  const limited = await request('inventory', body)
+  assert.equal(limited.json.data.guests[0].ports, null)
+  assert.equal(limited.json.data.guests[0].metrics.status, 'running')
+  auth.output = JSON.stringify({
+    format: 'pve-manager-inventory-v1',
+    name: 'node-test',
+    metrics: { cpu: 0, maxcpu: 8, mem: 1, maxmem: 2, other: 'PRIVATE' },
+    guests: [
+      {
+        name: 'demo',
+        kind: 'CT',
+        id: 125,
+        metrics: { cpu: 0.3, status: 'running' },
+        ports: [
+          { nic: 'net0', bridge: 'vmbr0', tag: 42, trunk: false, firewall: false, extra: 'PRIVATE' },
+        ],
+        disks: [{ slot: 'rootfs', storage: 'nvme', path: 'PRIVATE' }],
+      },
+    ],
+    firewall: { datacenter: false, host: true, raw: 'PRIVATE' },
+  })
+  for (const detailed of [true, false]) {
+    const result = await request('inventory', { ...body, detailed })
+    assert.equal(result.status, 200)
+    const { data } = result.json
+    assert.equal(data.metrics.cpu, 0)
+    assert.equal(data.guests[0].ports[0].tag, 42)
+    assert.equal(data.guests[0].disks[0].storage, 'nvme')
+    assert.equal(data.firewall.datacenter, false)
+    assert.doesNotMatch(JSON.stringify(data), /PRIVATE/)
+  }
+  assert.deepEqual(events.commands, [reportCommand, reportCommand, command])
+  auth.output = '{"format":"unsupported"}'
+  assert.equal((await request('inventory', body)).json.error, 'report')
 })
 test('SSH · ouverture locale explicite et agent limité à la clé choisie', async (t) => {
   const { request, keys, events, auth, target } = await setup(t)

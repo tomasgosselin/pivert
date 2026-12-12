@@ -1,0 +1,143 @@
+.inv-start {
+  padding: clamp(24px, 6vw, 76px) clamp(16px, 4vw, 60px);
+  text-align: center;
+  background: radial-gradient(ellipse at top, var(--accent-light), transparent 68%), var(--surface);
+}
+.inv-start .pv-hub {
+  background: var(--accent-soft);
+  border-radius: 15px;
+  margin-bottom: 20px;
+  padding: 16px;
+}
+.inv-start .pv-hub::after {
+  display: none;
+}
+.inv-start h2 {
+  justify-content: center;
+  font-size: clamp(20px, 2vw, 26px);
+  margin-bottom: 6px;
+}
+.inv-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px;
+  max-width: 880px;
+  margin: 34px auto 0;
+}
+.inv-options button {
+  display: grid;
+  gap: 10px;
+  text-align: left;
+  padding: 21px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--field-line);
+}
+.inv-options svg,
+.inv-host[aria-pressed='true'],
+.inv-stats svg,
+.inv-switch {
+  color: var(--accent-text);
+}
+.inv-options b {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.inv-options button:hover,
+.inv-host[aria-pressed='true'],
+.inv-tree button:hover {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+.inv-host {
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.inv-host > span:last-child {
+  margin-left: 0;
+}
+.inv-overview,
+.inv-stats > section,
+.heading,
+.option {
+  overflow-wrap: anywhere;
+}
+.inv-stats .metric-sub {
+  display: block;
+}
+.inv-bar {
+  margin: 0 21px 17px;
+  display: flex;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--line);
+}
+.inv-bar i:first-child {
+  background: var(--accent);
+}
+.inv-bar i + i {
+  background: var(--muted);
+}
+.inv-links {
+  display: flex;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.inv-links button {
+  display: flex;
+  flex: 1 1 240px;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 15px 20px;
+  font-size: 13px;
+}
+.inv-links button:hover {
+  background: var(--hover);
+}
+.inv-links button small {
+  margin-left: auto;
+  max-width: 50%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.inv-links button:first-child {
+  flex-grow: 1.5;
+}
+.inv-links button:first-child small {
+  max-width: 65%;
+}
+.inv-filters,
+.inv-filters input,
+.crumb {
+  min-width: 0;
+}
+.crumb span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+.crumb b {
+  white-space: nowrap;
+}
+@media (max-width: 550px) {
+  .inv-stats .metric-name {
+    font-size: 12px;
+  }
+  .inv-stats .metric-value {
+    font-size: 21px;
+  }
+  .inv-stats .metric {
+    padding: 14px 11px;
+  }
+  .inv-stats .metric-sub {
+    font-size: 11px;
+  }
+  .inv-filters > * {
+    flex: 1 1 100%;
+  }
+}

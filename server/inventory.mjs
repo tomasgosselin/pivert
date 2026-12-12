@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { inventoryCommand, resourceStores, isTemplate } from '../src/host.ts'
+import { inventoryCommand } from '../src/host.ts'
+import { parseReport } from '../src/exploration.ts'
 
 const run = promisify(execFile)
 const configURL = new URL('../host.local.json', import.meta.url)
@@ -88,39 +89,23 @@ export function sshArgs(config) {
   ]
 }
 export function normalize(data, opnsenseVmid) {
-  if (!Array.isArray(data)) throw new Error('Format d’inventaire inconnu')
-  const nodes = data.filter((r) => r.type === 'node')
-  if (nodes.length !== 1 || !nodes[0].node) throw new Error('Un seul nœud est attendu')
-  const node = nodes[0]
-  const number = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
-  const label = (v) => String(v ?? '').slice(0, 100)
-  const guests = data
-    .filter(
-      (r) =>
-        ['lxc', 'qemu'].includes(r.type) &&
-        !isTemplate(r.template) &&
-        r.node === node.node &&
-        Number.isInteger(r.vmid),
-    )
-    .map((r) => ({
-      name: label(r.name || r.id),
-      id: r.vmid,
-      kind: r.type === 'lxc' ? 'CT' : 'VM',
-      firewall: r.type === 'qemu' && r.vmid === opnsenseVmid,
-      active: r.status === 'running',
-      status: label(r.status),
-      cpu: number(r.cpu),
-      mem: number(r.mem),
-      maxmem: number(r.maxmem),
-    }))
-    .sort((a, b) => a.id - b.id)
+  // A forced command may return either the resource list or a filtered PiVErt report.
+  // Keep the original API fields for clients using host.local.json.
+  const report = parseReport(JSON.stringify(data))
+  const usage = (m) => ({ cpu: m?.cpu ?? null, mem: m?.mem ?? null, maxmem: m?.maxmem ?? null })
   return {
-    name: label(node.node),
-    cpu: number(node.cpu),
-    mem: number(node.mem),
-    maxmem: number(node.maxmem),
-    storage: resourceStores(data, node.node),
-    guests,
+    ...report,
+    collectedAt: report.collectedAt ?? Date.now(),
+    ...usage(report.metrics),
+    guests: report.guests
+      .sort((a, b) => a.id - b.id)
+      .map((g) => ({
+        ...g,
+        ...usage(g.metrics),
+        firewall: g.kind === 'VM' && g.id === opnsenseVmid,
+        active: g.metrics?.status === 'running',
+        status: g.metrics?.status ?? '',
+      })),
   }
 }
 export async function readInventory(config, exec = run) {

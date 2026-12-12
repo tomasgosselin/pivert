@@ -20,7 +20,6 @@ mkdirSync(stage)
 const copy = (from, to = from) => cpSync(from, join(stage, to), { recursive: true, dereference: true })
 for (const file of [
   'deploy/pivert.service',
-  'dist/assets',
   'dist/index.html',
   'dist/pivert.svg',
   'dist/PiVErt.html',
@@ -43,6 +42,7 @@ for (const file of [
   'scripts/releve.py',
 ])
   copy(file)
+execFileSync(process.execPath, ['scripts/portable-assets.mjs', stage])
 for (const pkg of ['jose', 'fflate', 'nodemailer', 'yaml']) {
   for (const file of ['package.json', 'LICENSE', 'LICENSE.md', 'dist', 'lib', 'esm']) {
     const path = 'node_modules/' + pkg + '/' + file

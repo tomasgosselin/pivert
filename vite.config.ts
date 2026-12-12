@@ -19,5 +19,6 @@ export default defineConfig({
       ],
     },
   },
-  build: { assetsInlineLimit: 0 },
+  // The download folder can also contain an extracted, running Windows application.
+  build: { assetsInlineLimit: 0, emptyOutDir: false, manifest: true },
 })

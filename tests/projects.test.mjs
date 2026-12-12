@@ -23,6 +23,7 @@ test('Import autonome, champs filtrés, identités indépendantes et refus des r
   assert.notEqual(copy.id, project.id)
   assert.equal(copy.auto, false)
   assert.equal(copy.board.origin, 'report')
+  assert.equal(copy.board.report.sample, true)
   assert.equal(copy.board.report.secret, undefined)
   assert.deepEqual(copy.board.moves, project.board.moves)
   for (const bad of [

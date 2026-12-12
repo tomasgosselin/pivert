@@ -4,22 +4,34 @@ import { UserContext } from './Gate.tsx'
 import { Notice, Shell } from './ui.tsx'
 import { l } from './locale.ts'
 import { offline } from './runtime.ts'
-import type { Board } from './exploration.ts'
-import { fields, type Project } from './projects.ts'
+import { blank, type Board } from './exploration.ts'
+import { fields, isId, type Project } from './projects.ts'
 import { fieldNames } from './fleet.ts'
-import { saveProject } from './library.ts'
+import { latestProject, saveProject } from './library.ts'
 
 export const problem = (e: unknown) =>
   e instanceof Error ? e.message : l('Stockage indisponible.', 'Storage unavailable.')
-export function useLibrary(board: Board, update: (b: Board) => void, notify: (message: string) => void) {
+const lastKey = 'pivert.last-project'
+export function useLibrary(notify: (message: string) => void) {
   const user = useContext(UserContext)
   const admin = !user || user.role === 'admin'
-  const [linked, link] = useState<Project>()
+  const [board, setBoard] = useState(blank)
+  const [active, link] = useState<Project>()
+  const [restore, setRestore] = useState(() => {
+    try {
+      const id = !user && localStorage.getItem(lastKey)
+      if (isId(id)) return id
+    } catch {
+      /* Browser storage is optional. */
+    }
+  })
   const [draft, edit] = useState<Project>()
   const [busy, working] = useState(false)
   const [error, warn] = useState('')
   const [serial, refresh] = useState(0)
-  const active = linked?.board.report === board.report ? linked : undefined
+  const empty =
+    !active && board.origin === 'drawing' && !board.lanes.length && board.report.name === 'Proxmox'
+  const dirty = active ? active.board !== board : !empty && board.origin !== 'example'
   const [archived, archive] = useState(false)
   const writable = admin || (user?.role === 'editor' && !!active && !archived)
   const saving = useRef(false)
@@ -27,7 +39,54 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
   function attach(project: Project, historic = false) {
     archive(historic)
     link(project)
-    update(project.board)
+    setBoard(project.board)
+    warn('')
+  }
+  // Only remember a project id. Reload the current revision through the normal library checks.
+  useEffect(() => {
+    if (!restore) return
+    let live = true
+    latestProject(restore)
+      .then((p) => {
+        if (live && p) attach(p)
+      })
+      .catch((e) => {
+        if (live) warn(problem(e))
+      })
+      .finally(() => {
+        if (live) setRestore(undefined)
+      })
+    return () => {
+      live = false
+    }
+  }, [restore])
+  useEffect(() => {
+    if (user || restore) return
+    try {
+      if (active) localStorage.setItem(lastKey, active.id)
+      else localStorage.removeItem(lastKey)
+    } catch {
+      /* Private browsing. */
+    }
+  }, [active?.id, user, restore])
+  function confirmReplace() {
+    if (saving.current) {
+      notify(l('Enregistrement en cours.', 'Saving in progress.'))
+      return false
+    }
+    return !dirty || confirm(l('Remplacer la carte non enregistrée ?', 'Replace unsaved map?'))
+  }
+  function update(next: Board) {
+    if (board.report !== next.report) {
+      const retainDrawing =
+        board.origin === 'drawing' && (next.origin === 'report' || next.origin === 'ssh')
+      if (!retainDrawing && !confirmReplace()) return false
+      if (saving.current) return false
+      link(undefined)
+      warn('')
+    }
+    setBoard(next)
+    return true
   }
   function showSave(copy = false) {
     warn('')
@@ -71,14 +130,14 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
     return () => clearTimeout(handle)
   }, [active, board, busy, error, draft, writable])
   useEffect(() => {
-    if (!active || active.board === board) return
+    if (!dirty) return
     const protect = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = true
     }
     window.addEventListener('beforeunload', protect)
     return () => window.removeEventListener('beforeunload', protect)
-  }, [board, active])
+  }, [dirty])
   const close = () => {
     if (!busy) {
       edit(undefined)
@@ -179,6 +238,12 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
     </Shell>
   )
   return {
+    board,
+    empty,
+    update,
+    refreshBoard: setBoard,
+    confirmReplace,
+    restoring: !!restore,
     dialog,
     showSave,
     writable,
@@ -189,7 +254,7 @@ export function useLibrary(board: Board, update: (b: Board) => void, notify: (me
     link,
     busy,
     error: draft ? '' : error,
-    dirty: !!active && active.board !== board,
+    dirty,
   }
 }
 export type Library = ReturnType<typeof useLibrary>

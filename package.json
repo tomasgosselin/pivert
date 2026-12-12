@@ -18,7 +18,7 @@
     "releve": "node scripts/releve.mjs",
     "pivert": "node scripts/pivert.mjs",
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "node tests/browser.cjs && node tests/library.cjs && node tests/fleet-browser.cjs && node tests/ssh-browser.mjs",
+    "test:browser": "node tests/browser.cjs && node tests/library.cjs && node tests/fleet-browser.cjs && node tests/ssh-browser.mjs && node tests/host-browser.mjs",
     "format": "prettier --write src server tests scripts index.html vite.config.ts"
   },
   "dependencies": {

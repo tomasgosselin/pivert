@@ -330,11 +330,11 @@ export function Diagnostics({
         <div className="actions">
           <Server size={17} />
           <b>{report.name}</b>
-          <span className={'tag ' + (origin === 'example' ? 'amber' : 'blue')}>
-            {origin === 'example'
+          <span className={'tag ' + (report.sample ? 'amber' : 'blue')}>
+            {report.sample
               ? l('Exemple fictif', 'Example data')
               : origin === 'ssh'
-                ? l('Inventaire SSH limité', 'Limited SSH inventory')
+                ? l('Inventaire SSH', 'SSH inventory')
                 : origin === 'drawing'
                   ? l('Dessin libre', 'Blank canvas')
                   : l('Relevé local', 'Local report')}

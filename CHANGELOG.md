@@ -2,6 +2,10 @@
 
 ## En préparation
 
+- La vue d’ensemble, les instances, la recherche et la topologie utilisent le relevé de l’hôte sélectionné. Le sélecteur ouvre aussi les inventaires enregistrés. La simulation se lance depuis une entrée dédiée. En mode personnel et hors ligne, le navigateur rouvre le dernier projet enregistré sans lancer de connexion SSH.
+- La lecture SSH détaillée facultative collecte les interfaces, les bridges, les VLAN, les disques et une synthèse du filtrage. Une clé limitée aux ressources garde son périmètre. Le parcours a été testé avec un serveur SSH local et 16 instances fictives. La validation sur un nœud Proxmox réel reste à faire.
+- En mode personnel, le lien privé du lanceur ouvre une session pour l’API locale. La lecture par `host.local.json` exige aussi ce lien. En équipe, un rappel invite à enregistrer la carte dans les dix dernières minutes de la session.
+- Mon parc respecte l’annulation avant de copier une ancienne version, réinitialise un filtre client devenu invalide et conserve les actions en cours lors du rafraîchissement. Quand le pare-feu du datacenter est désactivé, le diagnostic regroupe les alertes par interface.
 - Le nom s’écrit désormais **PiVErt**. Les majuscules reprennent les initiales de Proxmox VE. L’interface, la documentation et les nouvelles distributions adoptent cette graphie. Le dossier de données, les formats des projets et la commande `pivert` restent inchangés.
 - En équipe, un profil en conflit avec le client enregistré suspend la synchronisation. Les données globales du cluster et de PBS restent réservées aux administrateurs, y compris dans les anciennes révisions. Les éditeurs préservent ces champs.
 - Vérification de l’aperçu IA avant envoi, du périmètre des notifications et de la longueur des jetons configurés. Le mode IA locale désactive aussi la connexion ChatGPT dans l’interface.

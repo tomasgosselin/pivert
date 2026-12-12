@@ -63,11 +63,22 @@ export type Guest = {
   unprivileged: boolean | null
 }
 export type Report = {
+  collectedAt?: number
+  // Display hint only. Only an in-memory Board with origin 'example' is a trusted example.
+  sample?: true
   metrics?: Metrics
   name: string
   guests: Guest[]
   storage?: Store[]
   firewall?: Firewall
+}
+export function collectionTime(value: unknown) {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value < 8640000000000000
+    ? value
+    : undefined
 }
 export type Segment = { bridge: string; tag: number | null }
 export type Lane = Segment & { name: string }
@@ -163,6 +174,7 @@ export function parseReport(text: string): Report {
   )
     return {
       ...normalizeReport(parsed.name, parsed.guests),
+      collectedAt: collectionTime(parsed.collectedAt),
       metrics: metrics(parsed.metrics),
       storage: stores(parsed.storage),
       firewall: filterSummary(parsed.firewall),
@@ -242,7 +254,7 @@ export function example(): Board {
     { kind: 'CT', id: 105, name: 'grafana', ports: [single(20)], unprivileged: true },
     { kind: 'VM', id: 106, name: 'docker-lab', ports: null },
   ])
-  Object.assign(report, demoHost())
+  Object.assign(report, demoHost(), { sample: true })
   for (const g of report.guests)
     g.disks = [
       { slot: g.kind === 'CT' ? 'rootfs' : 'scsi0', storage: g.id === 104 ? 'data-zfs' : 'local-lvm' },
@@ -299,7 +311,7 @@ export function relane(board: Board, lane: Lane, item: Lane | null): Board {
     : board.lanes.filter((z) => z !== lane)
   return { ...board, lanes, moves, pendingMoves }
 }
-export function describePort(p: Placement) {
+export function describePort(p: Pick<Placement, 'actual' | 'guest' | 'port'>) {
   if (p.actual) return segmentTitle(p.actual)
   if (!p.port) return p.guest.ports === null ? tr('Configuration non lue') : tr('Aucune carte déclarée')
   return [
@@ -319,7 +331,7 @@ export function review(report: Report) {
         ),
       })
     for (const p of g.ports ?? [])
-      if (p.firewall === false)
+      if (p.firewall === false && report.firewall?.datacenter !== false)
         checks.push({
           name: g.kind + ' ' + g.id + ' · ' + g.name + ' · ' + p.nic,
           evidence: tr('Filtre de la carte désactivé · firewall=0'),

@@ -3,10 +3,16 @@ import { l } from './locale.ts'
 import { advance, conflict, ensure, normalizeProject, type Project } from './projects.ts'
 
 import { offline } from './runtime.ts'
+import { launchHeaders } from './ssh-client.ts'
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch('/api/' + path, {
     method,
-    headers: { 'X-PVE-Request': 'local', 'Content-Type': 'application/json' },
+    redirect: 'error',
+    headers: {
+      'X-PVE-Request': 'local',
+      'Content-Type': 'application/json',
+      ...(path === 'session' ? launchHeaders() : {}),
+    },
     body: JSON.stringify(body),
   })
   if (res.status === 409) throw conflict()
@@ -68,7 +74,14 @@ export async function insertDemo(fleet: Project[][]) {
     }
   })
 }
-type Head = Pick<Project, 'id' | 'rev' | 'saved'>
+export type Head = Pick<Project, 'id' | 'rev' | 'saved' | 'name'>
+export const projectIndex = async (): Promise<Head[]> =>
+  offline ? listProjects() : api<Head[]>('projects/index')
+export async function latestProject(id: string) {
+  const heads = await projectIndex()
+  const head = heads.find((p) => p.id === id)
+  return head && loadDetail(head)
+}
 export async function listProjects(previous: Overview[] = []) {
   if (offline)
     return local(false, async (heads) =>

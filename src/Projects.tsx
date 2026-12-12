@@ -19,7 +19,6 @@ import { lazy, Suspense, useContext, useState, useEffect, useRef } from 'react'
 import { Archive, CalendarClock, Download, FolderOpen, Save, Upload, RefreshCw } from 'lucide-react'
 import { Heading, Notice, Shell, download, useUI } from './ui.tsx'
 import { l } from './locale.ts'
-import type { Board } from './exploration.ts'
 import { importProject, projectFormat, projectLimit, type Project, mergeReport } from './projects.ts'
 import {
   listProjects,
@@ -42,14 +41,17 @@ function History({
   project,
   close,
   open,
+  confirmReplace,
 }: {
   project: Overview
   close: () => void
   open: (p: Project) => void
+  confirmReplace: () => boolean
 }) {
   const user = useContext(UserContext)
   const admin = !user || user.role === 'admin'
   const [rows, set] = useState<Point[]>([])
+  const [busy, block] = useState(false)
   const [error, warn] = useState('')
   useEffect(() => {
     versions(project.id)
@@ -57,7 +59,12 @@ function History({
       .catch((e) => warn(problem(e)))
   }, [project.id])
   return (
-    <Shell wide title={project.name} kicker={l('Versions de la carte', 'Map versions')} onClose={close}>
+    <Shell
+      wide
+      title={project.name}
+      kicker={l('Versions de la carte', 'Map versions')}
+      onClose={() => !busy && close()}
+    >
       {error && <Notice error>{error}</Notice>}
       {rows.length > 0 && <Comparison rows={rows} id={project.id} />}
       <p>
@@ -75,7 +82,10 @@ function History({
         <button
           key={v.rev}
           className="option"
+          disabled={busy}
           onClick={async () => {
+            if (!confirmReplace()) return
+            block(true)
             try {
               const p = await loadVersion(project.id, v.rev)
               open(
@@ -93,6 +103,8 @@ function History({
               )
             } catch (e) {
               warn(problem(e))
+            } finally {
+              block(false)
             }
           }}
         >
@@ -103,7 +115,7 @@ function History({
     </Shell>
   )
 }
-export default function Projects({ library, board }: { library: Library; board: Board }) {
+export default function Projects({ library }: { library: Library }) {
   const { go, notify } = useUI()
   const user = useContext(UserContext)
   const admin = !user || user.role === 'admin'
@@ -155,6 +167,7 @@ export default function Projects({ library, board }: { library: Library; board: 
       .then((rows) => {
         if (live) {
           set(rows)
+          filter((value) => (rows.some((p) => p.meta?.client === value) ? value : ''))
           warn('')
         }
       })
@@ -166,15 +179,15 @@ export default function Projects({ library, board }: { library: Library; board: 
       })
     return () => {
       live = false
-      pending.current++
     }
   }, [library.serial])
+  useEffect(
+    () => () => {
+      pending.current++
+    },
+    [],
+  )
   function open(p: Project) {
-    if (
-      (library.dirty || (!library.active && board.origin !== 'example')) &&
-      !confirm(l('Remplacer la carte non enregistrée ?', 'Replace unsaved map?'))
-    )
-      return
     library.attach(p, !!history && !admin && history.id === p.id && history.rev !== p.rev)
     go('explore')
   }
@@ -183,8 +196,9 @@ export default function Projects({ library, board }: { library: Library; board: 
     try {
       const project = await loadDetail(p)
       if (request !== pending.current) return
-      if (task === 'open') open(project)
-      else if (task === 'export') download('pivert-' + p.id, { format: projectFormat, project })
+      if (task === 'open') {
+        if (library.confirmReplace()) open(project)
+      } else if (task === 'export') download('pivert-' + p.id, { format: projectFormat, project })
       else select({ p: project, task })
     } catch (e) {
       if (request === pending.current) warn(problem(e))
@@ -291,7 +305,7 @@ export default function Projects({ library, board }: { library: Library; board: 
         </button>
         <button
           className="primary"
-          disabled={library.busy || !library.writable}
+          disabled={library.empty || library.busy || !library.writable}
           onClick={() => library.showSave()}
         >
           <Save size={15} />
@@ -453,7 +467,14 @@ export default function Projects({ library, board }: { library: Library; board: 
           )}
         </>
       )}
-      {history && <History project={history} open={open} close={() => show(undefined)} />}
+      {history && (
+        <History
+          project={history}
+          open={open}
+          confirmReplace={library.confirmReplace}
+          close={() => show(undefined)}
+        />
+      )}
     </div>
   )
 }

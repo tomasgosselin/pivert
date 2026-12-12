@@ -66,6 +66,7 @@ export const pages = {
 } as const
 export type Page = keyof typeof pages
 export type Popup =
+  | { type: 'guest'; id: number }
   | { type: 'deploy'; app?: string; zone?: string; edit?: Instance }
   | { type: 'zone'; zone?: Zone }
   | { type: 'instance'; item: Instance }

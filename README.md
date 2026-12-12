@@ -40,13 +40,17 @@ Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons
 Télécharge le [paquet portable Windows](docs/distribution.md) ou [construis-le depuis les sources](#développement).
 
 1. Décompresse **PiVErt-Windows-x64.zip** dans un dossier privé sur ton PC d’administration. Double-clique sur **Start.cmd**. Node.js est inclus. Laisse la fenêtre de commande ouverte pendant l’utilisation. Ctrl+C arrête le serveur.
-2. Le navigateur ouvre **Exploration** sur ton PC. L’hôte de démonstration est fictif. Pour tester sans aucune connexion SSH du gestionnaire, choisis **Importer un relevé → Dans le terminal Proxmox**, examine le script, exécute-le dans ta session d’administration de confiance, puis colle le JSON et choisis **Vérifier le JSON → Tracer la carte**.
-3. Si ton poste dispose déjà d’un accès administrateur OpenSSH par clé et d’une empreinte vérifiée, tu peux aussi ouvrir **Inventory.cmd** et saisir ton alias SSH. Dépose le fichier `inventory-pve-*.json` obtenu dans **Importer un relevé**. Le script s’exécute une fois. Le site ne conserve pas cet accès.
-4. Consulte **Stockages** et **Pare-feu hôte**. Les trois pages utilisent le même relevé en mémoire. Les pages de simulation restent indépendantes. Le bouton **EN** en haut de page passe le site en anglais. Le bouton **FR** rétablit le français.
+2. Dans **Vue d’ensemble**, choisis **Connexion SSH**, **Importer un relevé** ou **Mon parc**. Si tu as déjà configuré un profil SSH, sélectionne-le et déverrouille le coffre si nécessaire. Pour lire les interfaces et les VLAN avec un accès administrateur existant, coche **Relevé détaillé par SSH** et examine le script avant de cliquer sur **Lire l’inventaire**.
+3. La première lecture active l’hôte. Si tu as déjà une carte, choisis **Actualiser la carte active** pour le même nœud ou **Ouvrir séparément**. Vérifie le nom et la date du relevé. **Instances**, **Topologie**, **Zones réseau**, **Stockages**, **Pare-feu hôte**, **Exploration** et la recherche rapide utilisent le même inventaire. **Topologie** montre les interfaces observées. Les déplacements dans **Exploration** modifient seulement la cible du dessin.
+4. Clique sur **Enregistrer** pour créer un projet. En mode personnel et hors ligne, PiVErt mémorise son identifiant dans ce navigateur et rouvre sa dernière version à la même adresse. Une carte non enregistrée reste en mémoire. Pour changer de projet, clique sur le sélecteur d’hôte ou ouvre **Mon parc → Inventaires**.
+
+**Actualiser par SSH** relit l’hôte avec le profil mémorisé dans l’onglet de la lecture. Cette action conserve les zones et les affectations compatibles. Si l’enregistrement automatique est actif, elle enregistre la nouvelle version du projet. Après un rechargement, rouvre le lien privé du lanceur pour une nouvelle lecture SSH. La réouverture d’un projet ne déclenche aucune connexion au nœud.
+
+Pour travailler sans donner de clé au gestionnaire, choisis **Importer un relevé → Dans le terminal Proxmox** ou utilise **Inventory.cmd** avec ton alias OpenSSH déjà vérifié. Voir [Obtenir un relevé ponctuel](#obtenir-un-relevé-ponctuel).
 
 Pour lire régulièrement les instances d’un nœud, ouvre **Administration → [Connexion SSH](#inventaire-ssh-facultatif)** dans l’onglet du lanceur. Tu peux choisir une clé de l’agent Windows, en générer une dans un coffre chiffré ou en utiliser une seule fois.
 
-Le site écoute sur l’interface locale du PC, par défaut sur [127.0.0.1:4310](http://127.0.0.1:4310/#explore). Le lanceur choisit un port local libre si ce port est occupé. Rien à installer sur Proxmox. Le site ne s’ouvre pas aux autres appareils du LAN.
+Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310`. Le lanceur choisit un port local libre si ce port est occupé. Rien à installer sur Proxmox. Le site ne s’ouvre pas aux autres appareils du LAN.
 
 ## English quick start
 
@@ -64,7 +68,7 @@ The standalone file accepts JSON imports and stores projects in your browser. Th
 
 On Windows, extract **PiVErt-Windows-x64.zip** on your admin PC, run **Start.cmd** and select **EN**. The personal server listens on loopback. Keep the terminal open and press Ctrl+C to stop it.
 
-In **Discovery**, choose **Import report** to collect a one-time inventory. For recurring single-host reads, open **SSH connection** in the launcher tab. Keep the private launch link to yourself. The [installation guide](docs/distribution.md) also covers Linux, macOS and Docker.
+Use the private link printed by the launcher. In **Overview**, select **SSH connection**, **Import report** or **My fleet**. **Detailed inventory over SSH** sends the bundled read-only script to Python 3 in an existing admin session. A key restricted to the resource list still returns a limited inventory. Save the map to reopen the latest revision in the same browser. Use the host selector to switch projects. **Open simulation** takes you to the separate deployment demo. The [installation guide](docs/distribution.md) also covers Linux, macOS and Docker.
 
 Network maps show observed bridges and VLANs. Verify physical links and trunk settings separately. The simulator makes no changes to Proxmox. [Live operations](docs/operations.md) are experimental, disabled by default and require an authenticated administrator, a separate token and explicit confirmation.
 
@@ -80,7 +84,7 @@ pnpm build
 pnpm start
 ```
 
-Ouvre [PiVErt en local](http://127.0.0.1:4310). Le mode personnel écoute sur `127.0.0.1` et ne demande aucune authentification. La variable `PVE_MANAGER_PORT` permet de changer le port. Réserve ce mode à un poste de confiance. Pour accueillir plusieurs utilisateurs, configure le [mode serveur avec authentification](docs/serveur.md) derrière un proxy HTTPS.
+Ouvre le lien privé affiché par `pnpm start`. Le serveur personnel écoute sur `127.0.0.1`. À l’ouverture, il donne au navigateur un cookie de session HttpOnly pour l’API locale. Ce cookie cesse de fonctionner au redémarrage du serveur. L’utilisation des clés SSH requiert en plus l’onglet du lien privé, y compris pour `host.local.json`. La variable `PVE_MANAGER_PORT` permet de changer le port. Réserve ce mode à un poste de confiance. Pour accueillir plusieurs utilisateurs, configure le [mode serveur avec authentification](docs/serveur.md) derrière un proxy HTTPS.
 
 Le thème sombre et le français sont activés au premier démarrage. Le navigateur mémorise le thème, la langue et le dernier modèle choisi pour cette adresse locale.
 
@@ -88,7 +92,7 @@ Le thème sombre et le français sont activés au premier démarrage. Le navigat
 
 ![Carte ouverte avec le panneau PiVErt en thème sombre](docs/assistant.png)
 
-1. Sur le même poste que le serveur Node, ouvre [Exploration avec PiVErt](http://127.0.0.1:4310/?assistant#explore). Le bouton avec les étincelles ouvre le même panneau depuis toutes les pages. Le fichier autonome et le serveur de développement Vite ne fournissent aucune connexion ChatGPT.
+1. Dans l’onglet du lanceur, clique sur le bouton avec les étincelles. Le fichier autonome et le serveur de développement Vite ne fournissent aucune connexion ChatGPT.
 2. Choisis **Continuer avec ChatGPT**. Identifie-toi dans l’onglet OpenAI et autorise l’utilisation de ton forfait si ton compte est éligible. Termine dans le navigateur qui a ouvert PiVErt. Aucun compte ChatGPT n’est nécessaire pour le reste de l’application.
 3. Choisis un modèle parmi [ceux proposés à ton compte](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). Si ton dernier choix est absent, le gestionnaire propose un modèle mini ou nano quand il y en a un, sinon le premier de la liste. Les suggestions remplissent le champ sans envoyer de message.
 4. Ouvre **Voir les données**. Pour ton propre dessin ou un relevé importé, coche **Joindre la carte** si tu veux l’analyser. Le choix reste actif pour cette carte jusqu’à sa désactivation ou un changement de contexte. L’exemple et la simulation sont joints par défaut. Vérifie le JSON puis envoie ta question.
@@ -108,7 +112,7 @@ Le **mode éco** est actif à l’ouverture. Il compacte la carte lorsque cela r
 
 ## Explorer ton propre hôte
 
-Ouvre **Exploration**. L’exemple fictif illustre le classement des cartes réseau. Pour commencer ton dessin, choisis **Nouvelle carte → Partir de zéro** puis ajoute des zones. Pour partir de l’existant, importe directement un relevé. Chaque zone est repérée par son bridge et son tag VLAN éventuel.
+Ouvre **Exploration**. Pour commencer ton dessin, choisis **Nouvelle carte → Partir de zéro** puis ajoute des zones. Pour partir de l’existant, importe directement un relevé. Chaque zone est repérée par son bridge et son tag VLAN éventuel. **Nouvelle carte → Reprendre l’exemple** charge une carte fictive.
 
 ![Carte d’exemple et identification de la VM OPNsense](docs/exploration.png)
 
@@ -150,7 +154,7 @@ Les règles brutes, adresses et commentaires du pare-feu restent sur le nœud. L
 
 ![Vue d’ensemble de la simulation PiVErt](docs/apercu.png)
 
-1. Dans **Déployer**, sélectionne **Nginx**, nomme le CT `vitrine-01` et garde la zone **Web**.
+1. Choisis **Ouvrir la simulation** en bas du menu. Dans **Déployer**, sélectionne **Nginx**, nomme le CT `vitrine-01` et garde la zone **Web**. **Quitter la simulation** te ramène à ta carte.
 2. Sous **Accès réseau**, coche **Zone Management**, puis **Instances → caddy-proxy**.
 3. Examine le plan. Caddy partage le VLAN du CT. Pour Management, une règle supplémentaire est prévue sur l’interface d’entrée d’OPNsense. Tu peux exporter un plan JSON avant de l’appliquer à la démo.
 4. Ouvre **Topologie** et glisse `vitrine-01` dans **Applications**. Au clavier ou sur mobile, ouvre sa fiche, puis **Modifier**. Compare les adresses et les règles qui changent.
@@ -200,13 +204,17 @@ Le fichier `~/.pivert/ssh.sqlite` (ou `PIVERT_DATA_DIR/ssh.sqlite`) est séparé
 
 ### Portée de la lecture
 
-La commande distante du connecteur web est fixe. Le bouton **Explorer ces instances** permet de copier en mémoire dans la carte les noms, types, VMID et métriques des stockages disponibles. Ce mode limité ne collecte ni configuration réseau, ni affectation des disques, ni pare-feu.
+Par défaut, le connecteur utilise la commande fixe ci-dessous. Elle retourne les ressources et les mesures disponibles. Les configurations réseau, les affectations des disques et le pare-feu restent inconnus.
 
 ```sh
 /usr/bin/pvesh get /cluster/resources --output-format json
 ```
 
 Proxmox fournit cette liste de ressources y compris pour un hôte indépendant. PiVErt exige une réponse JSON comportant exactement un nœud. La page affiche les invités, leur état et les métriques CPU et mémoire disponibles. Le VMID choisi signale la VM OPNsense sans inspecter son système invité. Ces données restent séparées de la simulation. Pour les conserver, enregistre la carte dans **Mon parc**.
+
+**Relevé détaillé par SSH** envoie uniquement [le script fourni avec PiVErt](scripts/releve.py) à `/usr/bin/python3 -I -B -` sur le nœud. Le serveur lit ce script dans son installation. Le navigateur ne fournit jamais de code à exécuter. Cette option demande Python 3 et les droits de lecture nécessaires. Elle ajoute les configurations courantes des invités, les disques reconnus et une synthèse du filtrage. La limite est de trois minutes et 2 Mio. Les configurations non lues et les trunks restent à vérifier.
+
+Une clé restreinte à la liste des ressources peut uniquement donner cet inventaire limité, même si tu coches l’option détaillée. Garde cette restriction. Pour la cartographie, importe un relevé ponctuel ou utilise un profil HTTPS en lecture seule dans [Mon parc](docs/parc.md). Le connecteur accepte aussi un rapport PiVErt filtré si la commande fixe du nœud en fournit déjà un. Ne délègue jamais un interpréteur Python privilégié à une clé dédiée.
 
 ### Préparer l’accès
 
@@ -229,7 +237,7 @@ Le connecteur historique reste indépendant. Ouvre **Lire via le fichier** si tu
 
 ## Développement
 
-Pour fabriquer le ZIP Windows x64 à partir des sources, lance `pnpm build`, puis `.\scripts\portable.ps1` dans PowerShell sous Windows. Le script vérifie l’empreinte SHA-256 et la signature du binaire [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/), inclut uniquement les fichiers prévus et teste le serveur en boucle locale. Le ZIP se trouve dans `dist`. Chaque nouvelle compilation remplace le contenu de ce dossier. Le [guide de distribution](docs/distribution.md) décrit les autres plateformes.
+Pour fabriquer le ZIP Windows x64 à partir des sources, lance `pnpm build`, puis `.\scripts\portable.ps1` dans PowerShell sous Windows. Le script vérifie l’empreinte SHA-256 et la signature du binaire [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/), inclut uniquement les fichiers prévus et teste le serveur en boucle locale. Le ZIP se trouve dans `dist`. Utilise le paramètre `-ArchiveName` pour choisir un autre nom et conserver l’archive précédente. Le [guide de distribution](docs/distribution.md) décrit les autres plateformes.
 
 ```sh
 pnpm dev

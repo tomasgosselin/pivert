@@ -29,6 +29,8 @@ async function run() {
       const button = (name, target = page) => target.getByRole('button', { name, exact: true })
       const dialog = page.getByRole('dialog')
       await page.goto(base + '#explore')
+      await button('Nouvelle carte').click()
+      await button('Reprendre l’exemple', dialog).click()
       await button('Enregistrer').click()
       await dialog.getByLabel('Nom du projet').fill('Test Bruxelles')
       await dialog.getByRole('checkbox').first().check()

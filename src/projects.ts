@@ -4,6 +4,7 @@ import { normalizeInfra, type Infra } from './infra.ts'
 import { l } from './locale.ts'
 import {
   observed,
+  collectionTime,
   type Report,
   type Guest,
   metrics,
@@ -39,7 +40,7 @@ export type Project = {
   auto: boolean
   board: Board
 }
-export function mergeReport(previous: Project | null, report: Report) {
+export function mergeReport(previous: Pick<Project, 'board'> | null, report: Report) {
   const old = previous?.board
   ensure(!old || old.report.name === report.name)
   const zones = new Map((old?.lanes ?? []).map((z) => [segmentKey(z), z]))
@@ -85,6 +86,8 @@ export function caption(v: unknown) {
 export function cleanBoard(b: Board): Board {
   ensure(b?.report && Array.isArray(b.lanes) && b.lanes.length <= 10000)
   const report = normalizeReport(b.report.name, b.report.guests)
+  if (b.report.sample === true || b.origin === 'example') report.sample = true
+  report.collectedAt = collectionTime(b.report.collectedAt)
   report.metrics = metrics(b.report.metrics)
   report.storage = stores(b.report.storage)
   report.firewall = filterSummary(b.report.firewall)

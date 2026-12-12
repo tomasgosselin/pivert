@@ -1,6 +1,10 @@
 import { useLibrary } from './useLibrary.tsx'
 import { tr } from './messages.ts'
-import { Gate, UserContext } from './Gate.tsx'
+import { Gate, UserContext, RuntimeContext } from './Gate.tsx'
+import { GuestDetails, InventoryView, sourceName } from './Inventory.tsx'
+import { useHost } from './useHost.tsx'
+import { HostPicker } from './HostPicker.tsx'
+import type { Library } from './useLibrary.tsx'
 import { lazy, Suspense, useContext, useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -13,7 +17,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   CircleHelp,
-  Download,
+  LogOut,
   HardDrive,
   Shield,
   History as HistoryIcon,
@@ -40,7 +44,6 @@ import {
   Logo,
   Wordmark,
   PlanList,
-  exportLab,
   Notice,
   type Popup,
   type Page,
@@ -56,21 +59,27 @@ import { Exploration } from './explore.tsx'
 import { Diagnostics } from './diagnostics.tsx'
 import { language, setLanguage, l } from './locale.ts'
 import { Assistant } from './assistant.tsx'
-import { example, withReport, type Board } from './exploration.ts'
+import { observed, segmentKey, segmentTitle, type Board } from './exploration.ts'
 import './style.css'
 import './forms.css'
 import './explore.css'
 import './theme.css'
 import './assistant.css'
 import './fleet.css'
+import './inventory.css'
 
 const Projects = lazy(() => import('./Projects.tsx'))
 const SSH = lazy(() => import('./ssh.tsx'))
 const storageKey = 'pve-manager.demo.v1'
 const groups: [string, Page[]][] = [
-  ['Infrastructure', ['home', 'projects', 'explore', 'instances', 'storage', 'catalog']],
-  ['Réseau', ['map', 'zones', 'access', 'firewall']],
-  ['Administration', ['history', 'ssh']],
+  ['Infrastructure', ['home', 'projects', 'explore', 'instances', 'storage']],
+  ['Réseau', ['map', 'zones', 'firewall']],
+  ['Administration', ['ssh']],
+]
+const demoGroups: [string, Page[]][] = [
+  ['Simulation', ['home', 'instances', 'catalog']],
+  ['Réseau', ['map', 'zones', 'access']],
+  ['Administration', ['history']],
 ]
 const icons = {
   projects: Folders,
@@ -95,9 +104,13 @@ const views = {
   access: Access,
   history: History,
 }
-function fromHash(): Page {
-  const path = window.location.hash.slice(1)
-  return Object.hasOwn(pages, path) ? (path as Page) : 'home'
+function fromHash() {
+  const demo = location.hash.startsWith('#demo/')
+  const path = location.hash.slice(demo ? 6 : 1) as Page
+  const page: Page = (demo ? demoGroups : groups).some(([, items]) => items.includes(path))
+    ? path
+    : 'home'
+  return { page, demo }
 }
 function initial(): Lab {
   try {
@@ -117,8 +130,24 @@ function initial(): Lab {
   }
   return initLab()
 }
-function Sidebar({ page, close, map }: { page: Page; close: () => void; map?: Board }) {
+function Sidebar({
+  page,
+  close,
+  map,
+  demo,
+  switchMode,
+}: {
+  page: Page
+  close: () => void
+  map?: Board
+  demo: boolean
+  switchMode: (demo: boolean) => void
+}) {
   const { lab, go, open, focus } = useUI()
+  const { team } = useContext(RuntimeContext)
+  const name = demo
+    ? host.name + ' ' + tr('· démo')
+    : (map?.report.name ?? l('Choisir un hôte', 'Choose a host'))
   return (
     <aside>
       <div className="brand">
@@ -133,57 +162,62 @@ function Sidebar({ page, close, map }: { page: Page; close: () => void; map?: Bo
         onClick={() => open({ type: 'host' })}
         aria-label={tr('Hôte et mode de connexion')}
       >
-        <span className="host-icon">
-          <Server size={19} />
-          {!map && page !== 'ssh' && <i className="green-dot" />}
-        </span>
+        <span className="host-icon">{demo ? <FlaskConical size={19} /> : <Server size={19} />}</span>
         <span className="host-caption">
-          <b title={map?.report.name}>
-            {map
-              ? map.report.name
-              : page === 'ssh'
-                ? tr('Connexion SSH')
-                : host.name + ' ' + tr('· démo')}
-          </b>
+          <b title={name}>{name}</b>
           <small>
-            {map
-              ? tr('Carte locale')
-              : page === 'ssh'
-                ? tr('Lecture seule')
-                : 'Proxmox VE ' + host.version}
+            {demo ? 'Simulation' : map ? sourceName(map) : l('Aucun relevé', 'No inventory')}
           </small>
         </span>
         <ChevronsUpDown size={15} />
       </button>
       <nav>
-        {groups.map(([group, items]) => (
-          <div className="nav-group" key={group}>
-            <div className="nav-title">{tr(group)}</div>
-            {items.map((key) => {
-              const Icon = icons[key]
-              return (
-                <button
-                  key={key}
-                  title={pages[key]}
-                  aria-label={pages[key]}
-                  aria-current={page === key ? 'page' : undefined}
-                  onClick={() => {
-                    focus('')
-                    go(key)
-                  }}
-                >
-                  <Icon size={18} />
-                  <span>{pages[key]}</span>
-                  {key === 'instances' && !map && page !== 'ssh' && (
-                    <small>{lab.instances.length}</small>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        ))}
+        {(demo ? demoGroups : groups)
+          .filter(([, items]) => !team || !items.includes('ssh'))
+          .map(([group, items]) => (
+            <div className="nav-group" key={group}>
+              <div className="nav-title">{tr(group)}</div>
+              {items.map((key) => {
+                const Icon = icons[key]
+                return (
+                  <button
+                    key={key}
+                    title={pages[key]}
+                    aria-label={pages[key]}
+                    aria-current={page === key ? 'page' : undefined}
+                    onClick={() => {
+                      focus('')
+                      go(key)
+                    }}
+                  >
+                    <Icon size={18} />
+                    <span>{pages[key]}</span>
+                    {key === 'instances' && (demo || map) && (
+                      <small>{demo ? lab.instances.length : map?.report.guests.length}</small>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
       </nav>
       <div className="sidebar-bottom">
+        <button
+          className="guide inv-switch"
+          title={
+            demo
+              ? l('Quitter la simulation', 'Exit simulation')
+              : l('Ouvrir la simulation', 'Open simulation')
+          }
+          onClick={() => switchMode(!demo)}
+        >
+          {demo ? <LogOut size={17} /> : <FlaskConical size={17} />}
+          <span>
+            {demo
+              ? l('Quitter la simulation', 'Exit simulation')
+              : l('Ouvrir la simulation', 'Open simulation')}
+          </span>
+        </button>
         <button
           className="guide"
           title={tr('Guide de démarrage')}
@@ -200,40 +234,65 @@ function Sidebar({ page, close, map }: { page: Page; close: () => void; map?: Bo
     </aside>
   )
 }
-function SearchDialog() {
-  const { lab, go, inspect, deploy, focus } = useUI()
+function SearchDialog({ demo, board }: { demo: boolean; board: Board }) {
+  const { lab, go, inspect, deploy, focus, open } = useUI()
+  const { team } = useContext(RuntimeContext)
   const [query, set] = useState('')
+  const items = demo
+    ? [
+        ...lab.instances.map((i) => ({
+          title: i.name,
+          detail: i.ip + ' · ' + i.id,
+          icon: <Logo id={i.app} size={19} />,
+          click: () => inspect(i),
+        })),
+        ...lab.zones.map((z) => ({
+          title: z.name,
+          detail: 'VLAN ' + z.vlan,
+          icon: <Layers size={18} />,
+          click: () => {
+            focus(z.id)
+            go('map')
+          },
+        })),
+        ...catalog.map((r) => ({
+          title: r.name,
+          detail: tr('Catalogue'),
+          icon: <Logo id={r.id} size={19} />,
+          click: () => deploy(r.id),
+        })),
+      ]
+    : [
+        ...board.report.guests.map((g) => ({
+          title: g.name,
+          detail: g.kind + ' · ' + g.id,
+          icon: <Boxes size={18} />,
+          click: () => open({ type: 'guest', id: g.id }),
+        })),
+        ...observed(board.report).map((s) => ({
+          title: segmentTitle(s),
+          detail: pages.map,
+          icon: <Layers size={18} />,
+          click: () => {
+            focus(segmentKey(s))
+            go('map')
+          },
+        })),
+      ]
   const entries = [
-    ...lab.instances.map((i) => ({
-      title: i.name,
-      detail: i.ip + ' · ' + i.id,
-      icon: <Logo id={i.app} size={19} />,
-      click: () => inspect(i),
-    })),
-    ...lab.zones.map((z) => ({
-      title: z.name,
-      detail: 'VLAN ' + z.vlan,
-      icon: <Layers size={18} />,
-      click: () => {
-        focus(z.id)
-        go('map')
-      },
-    })),
-    ...catalog.map((r) => ({
-      title: r.name,
-      detail: tr('Catalogue'),
-      icon: <Logo id={r.id} size={19} />,
-      click: () => deploy(r.id),
-    })),
-    ...Object.entries(pages).map(([id, title]) => ({
-      title,
-      detail: 'Page',
-      icon: <ArrowIcon />,
-      click: () => {
-        focus('')
-        go(id as Page)
-      },
-    })),
+    ...items,
+    ...(demo ? demoGroups : groups)
+      .flatMap(([, keys]) => keys)
+      .filter((id) => !team || id !== 'ssh')
+      .map((id) => ({
+        title: pages[id],
+        detail: 'Page',
+        icon: <ArrowIcon />,
+        click: () => {
+          focus('')
+          go(id as Page)
+        },
+      })),
   ].filter((e) => (e.title + ' ' + e.detail).toLowerCase().includes(query.toLowerCase()))
   return (
     <Shell title={tr('Recherche rapide')}>
@@ -244,9 +303,16 @@ function SearchDialog() {
           aria-label={tr('Recherche rapide')}
           value={query}
           onChange={(e) => set(e.target.value)}
-          placeholder={tr('Instance, IP, zone ou application…')}
+          placeholder={
+            demo
+              ? tr('Instance, IP, zone ou application…')
+              : l('Instance, VMID, réseau ou page…', 'Instance, VMID, network or page…')
+          }
           onKeyDown={(e) => {
-            if (e.key === 'Enter') entries[0]?.click()
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              entries[0]?.click()
+            }
           }}
         />
       </label>
@@ -266,7 +332,18 @@ function SearchDialog() {
 function ArrowIcon() {
   return <ChevronRight size={17} />
 }
-function Dialogs({ popup: p, board }: { popup: Popup; board: Board }) {
+function Dialogs({
+  popup: p,
+  library,
+  demo,
+  switchMode,
+}: {
+  popup: Popup
+  library: Library
+  demo: boolean
+  switchMode: (demo: boolean, page?: Page) => void
+}) {
+  const { board } = library
   const { lab, go, open, save, deploy } = useUI()
   switch (p.type) {
     case 'deploy':
@@ -280,7 +357,9 @@ function Dialogs({ popup: p, board }: { popup: Popup; board: Board }) {
     case 'rules':
       return <Rules item={p.item} />
     case 'search':
-      return <SearchDialog />
+      return <SearchDialog demo={demo} board={board} />
+    case 'guest':
+      return <GuestDetails board={board} id={p.id} />
     case 'event':
       return (
         <Shell title={lab.events[p.index].title} kicker={tr('Historique · Simulation')}>
@@ -288,105 +367,56 @@ function Dialogs({ popup: p, board }: { popup: Popup; board: Board }) {
         </Shell>
       )
     case 'host':
-      return (
-        <Shell title={tr('Hôte et mode de connexion')}>
-          <div className="identity">
-            <Workflow size={22} />
-            <div>
-              <h3>{board.report.name}</h3>
-              <p>
-                {tr('Carte locale')} · {board.report.guests.length} instances ·{' '}
-                {board.origin === 'example'
-                  ? tr('Exemple fictif')
-                  : board.origin === 'drawing'
-                    ? tr('Dessin libre')
-                    : board.origin === 'ssh'
-                      ? tr('Inventaire SSH')
-                      : tr('Relevé local')}
-              </p>
-            </div>
-          </div>
-          <div className="actions">
-            <button className="secondary" onClick={() => go('storage')}>
-              <HardDrive size={16} />
-              {tr('Stockages')}
-            </button>
-            <button className="secondary" onClick={() => go('firewall')}>
-              <Shield size={16} />
-              {tr('Pare-feu hôte')}
-            </button>
-          </div>
-          <div className="identity">
-            <Server size={22} />
-            <div>
-              <h3>
-                {host.name} {tr('· démo')}
-              </h3>
-              <p>
-                {host.ip} · Proxmox VE {host.version}
-              </p>
-            </div>
-            <Check size={18} />
-          </div>
-          <Notice>
-            {tr(
-              'Les déploiements, mesures, réseaux et règles de cette démo sont fictifs. Toute modification reste dans ce navigateur.',
-            )}
-          </Notice>
-          <button className="option" onClick={() => go('ssh')}>
-            <KeyRound size={17} />
-            {tr('Ouvrir l’inventaire SSH en lecture seule')}
-            <ChevronRight size={16} />
-          </button>
-          <button className="option" onClick={() => go('explore')}>
-            <Workflow size={17} />
-            {tr('Explorer un relevé ou dessiner une carte')}
-            <ChevronRight size={16} />
-          </button>
-          <button className="option" onClick={() => exportLab(lab)}>
-            <Download size={17} />
-            {tr('Exporter la simulation en JSON')}
-          </button>
-        </Shell>
-      )
+      return <HostPicker demo={demo} library={library} switchMode={switchMode} />
     case 'guide':
       return (
-        <Shell title={tr('Prendre en main PiVErt')} kicker={tr('Un hôte · Une VM OPNsense')}>
+        <Shell title={tr('Prendre en main PiVErt')}>
           <Notice>
-            {tr(
-              'La démo et l’exploration sont séparées. Les changements sur les cartes restent locaux.',
+            {l(
+              'Ouvre un projet dans Mon parc, importe un relevé ou lis ton hôte en SSH. Enregistre la carte pour retrouver cet inventaire au prochain démarrage.',
+              'Open a project in My fleet, import a report or read a host over SSH. Save your map to keep this inventory for next time.',
             )}
           </Notice>
-          <button className="option" onClick={() => go('explore')}>
+          <button className="option" onClick={() => switchMode(false, 'explore')}>
             <Workflow size={17} />
             {tr('Explorer un relevé ou dessiner mon infrastructure')}
             <ChevronRight size={15} />
           </button>
-          <h3>{tr('Essayer un déploiement simulé')}</h3>
-          <ol className="setup">
-            <li>
-              {tr('Choisis Nginx dans le catalogue. Donne un nom au CT et sélectionne la zone Web.')}
-            </li>
-            <li>
-              {tr(
-                'Autorise Management dans les zones, puis caddy-proxy dans les instances. Compare les deux chemins de filtrage dans le plan.',
-              )}
-            </li>
-            <li>
-              {tr(
-                'Applique le plan à la démo, ouvre la topologie et déplace ton CT dans Applications avec « Modifier ».',
-              )}
-            </li>
-            <li>
-              {tr(
-                'Retrouve les anciennes et nouvelles règles dans l’historique. Tu peux y réinitialiser la démo.',
-              )}
-            </li>
-          </ol>
-          <button className="primary" onClick={() => deploy('nginx')}>
-            {tr('Essayer avec Nginx')}
-            <ChevronRight size={16} />
-          </button>
+          {!demo ? (
+            <button className="option" onClick={() => switchMode(true)}>
+              <FlaskConical size={17} />
+              {l('Ouvrir la simulation', 'Open simulation')}
+              <ChevronRight size={15} />
+            </button>
+          ) : (
+            <>
+              <h3>{tr('Essayer un déploiement simulé')}</h3>
+              <ol className="setup">
+                <li>
+                  {tr('Choisis Nginx dans le catalogue. Donne un nom au CT et sélectionne la zone Web.')}
+                </li>
+                <li>
+                  {tr(
+                    'Autorise Management dans les zones, puis caddy-proxy dans les instances. Compare les deux chemins de filtrage dans le plan.',
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    'Applique le plan à la démo, ouvre la topologie et déplace ton CT dans Applications avec « Modifier ».',
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    'Retrouve les anciennes et nouvelles règles dans l’historique. Tu peux y réinitialiser la démo.',
+                  )}
+                </li>
+              </ol>
+              <button className="primary" onClick={() => deploy('nginx')}>
+                {tr('Essayer avec Nginx')}
+                <ChevronRight size={16} />
+              </button>
+            </>
+          )}
         </Shell>
       )
     case 'reset':
@@ -425,7 +455,6 @@ function App() {
   useLayoutEffect(() => {
     setLanguage(lang)
   }, [lang])
-  const [board, setBoard] = useState(example)
   const [assistant, showAssistant] = useState(() =>
     new URLSearchParams(location.search).has('assistant'),
   )
@@ -453,7 +482,7 @@ function App() {
       /* Private browsing. */
     }
   }, [dark])
-  const [page, setPage] = useState<Page>(fromHash)
+  const [{ page, demo }, setRoute] = useState(fromHash)
   const [lab, setLab] = useState<Lab>(initial)
   const [popup, setPopup] = useState<Popup | null>(null)
   const [focusZone, focus] = useState('')
@@ -465,11 +494,17 @@ function App() {
     showMenu(false)
     setPopup(p)
   }
-  const go = (next: Page) => {
+  const navigate = (next: Page, simulation: boolean) => {
     open(null)
-    setPage(next)
-    if (fromHash() !== next) location.hash = next
+    const hash = '#' + (simulation ? 'demo/' : '') + next
+    setRoute({ page: next, demo: simulation })
+    if (location.hash !== hash) location.hash = hash
     window.scrollTo(0, 0)
+  }
+  const go = (next: Page) => navigate(next, demo)
+  const switchMode = (simulation: boolean, next: Page = 'home') => {
+    focus('')
+    navigate(next, simulation)
   }
   const notify = (text: string) => {
     setMessage(text)
@@ -495,7 +530,7 @@ function App() {
       if (e.key === 'Escape') showMenu(false)
     }
     function hash() {
-      setPage(fromHash())
+      setRoute(fromHash())
       open(null)
       window.scrollTo(0, 0)
     }
@@ -517,12 +552,21 @@ function App() {
     focusZone,
     focus,
   }
-  const library = useLibrary(board, setBoard, notify)
+  const library = useLibrary(notify)
+  const { board, update: setBoard } = library
+  const activeHost = useHost(library)
   const fleet = page === 'projects'
   const diagnostic = page === 'storage' || page === 'firewall'
-  const map = fleet || page === 'explore' || diagnostic ? board : undefined
-  const View =
-    page === 'projects' || page === 'explore' || page === 'ssh' || diagnostic ? null : views[page]
+  const View = demo && page in views ? views[page as keyof typeof views] : null
+  const name = demo
+    ? host.name
+    : page === 'ssh'
+      ? 'Administration'
+      : fleet || library.empty
+        ? 'Infrastructure'
+        : board.report.name
+  if (library.restoring)
+    return <main role="status">{l('Ouverture du projet…', 'Opening project…')}</main>
   return (
     <AppContext.Provider value={ui}>
       <div
@@ -536,7 +580,13 @@ function App() {
         {mobile && (
           <button aria-label={tr('Fermer le menu')} className="veil" onClick={() => showMenu(false)} />
         )}
-        <Sidebar page={page} map={map} close={() => showMenu(false)} />
+        <Sidebar
+          page={page}
+          demo={demo}
+          switchMode={switchMode}
+          map={library.empty ? undefined : board}
+          close={() => showMenu(false)}
+        />
         <div className="workspace">
           <header className="topbar">
             <button
@@ -550,13 +600,7 @@ function App() {
               <Menu size={21} />
             </button>
             <div className="crumb">
-              <span>
-                {page === 'ssh'
-                  ? 'Administration'
-                  : fleet || page === 'explore' || diagnostic
-                    ? 'Infrastructure'
-                    : host.name}
-              </span>
+              <span title={name}>{name}</span>
               <ChevronRight size={14} />
               <b>{pages[page]}</b>
             </div>
@@ -571,20 +615,15 @@ function App() {
               <kbd>Ctrl K</kbd>
             </button>
             <span className="divider" />
-            {fleet || page === 'explore' || diagnostic ? (
-              <span className="mode ssh-mode">
-                <ShieldCheck size={15} />
-                {tr('Carte locale')}
-              </span>
-            ) : page === 'ssh' ? (
-              <span className="mode ssh-mode">
-                <ShieldCheck size={15} />
-                {tr('Lecture seule')}
-              </span>
-            ) : (
+            {demo || (board.report.sample && !fleet && page !== 'ssh') ? (
               <button className="mode" onClick={() => open({ type: 'host' })}>
                 <FlaskConical size={14} />
-                Simulation
+                {demo ? 'Simulation' : tr('Exemple fictif')}
+              </button>
+            ) : (
+              <button className="mode ssh-mode" onClick={() => open({ type: 'host' })}>
+                <ShieldCheck size={15} />
+                {page === 'ssh' || board.origin === 'ssh' ? tr('Lecture seule') : tr('Carte locale')}
               </button>
             )}
             {!user && (
@@ -646,27 +685,18 @@ function App() {
             {library.dialog}
             <Suspense fallback={<p role="status">…</p>}>
               {page === 'projects' ? (
-                <Projects board={board} library={library} />
+                <Projects library={library} />
               ) : diagnostic ? (
                 <Diagnostics storage={page === 'storage'} board={board} update={setBoard} />
               ) : page === 'explore' ? (
                 <Exploration board={board} update={setBoard} library={library} />
               ) : page === 'ssh' ? (
-                <SSH
-                  explore={(report) => {
-                    if (
-                      board.origin !== 'example' &&
-                      board.origin !== 'drawing' &&
-                      !window.confirm(tr('Remplacer la carte et les affectations en mémoire ?'))
-                    )
-                      return
-                    setBoard(withReport(report, board, 'ssh'))
-                    go('explore')
-                  }}
-                />
+                <SSH host={activeHost} library={library} />
               ) : View ? (
                 <View />
-              ) : null}
+              ) : (
+                <InventoryView page={page} library={library} host={activeHost} />
+              )}
             </Suspense>
           </main>
         </div>
@@ -674,11 +704,11 @@ function App() {
           <Assistant
             open={assistant}
             close={() => showAssistant(false)}
-            source={fleet ? null : (map ?? (page === 'ssh' ? null : lab))}
+            source={demo ? lab : fleet || page === 'ssh' || library.empty ? null : board}
             update={setBoard}
           />
         )}
-        {popup && <Dialogs popup={popup} board={board} />}
+        {popup && <Dialogs popup={popup} library={library} demo={demo} switchMode={switchMode} />}
         {message && (
           <div className="toast" role="status">
             <Check size={16} />

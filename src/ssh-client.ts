@@ -1,5 +1,18 @@
 import { l } from './locale.ts'
-import type { Inventory } from './ssh.tsx'
+import { normalizeReport, type Guest, type Report } from './exploration.ts'
+
+type Usage = { cpu: number | null; mem: number | null; maxmem: number | null }
+export type Inventory = Omit<Report, 'guests'> &
+  Usage & {
+    requestedVmid?: number | null
+    guests: (Guest & Usage & { firewall: boolean; active: boolean; status: string })[]
+  }
+export type ReadProfile = Profile & { detailed: boolean }
+export type ReceiveInventory = (data?: Inventory, profile?: ReadProfile) => void
+export function sshReport(data: Inventory): Report {
+  const { metrics, storage, firewall, collectedAt } = data
+  return { ...normalizeReport(data.name, data.guests), metrics, storage, firewall, collectedAt }
+}
 
 export type Identity = { name: string; type: string; fingerprint: string; publicKey: string }
 export type Method = 'agent' | 'vault' | 'once'
@@ -22,10 +35,18 @@ export type Reply = VaultStatus & { agents?: Identity[]; added?: Identity; data?
 
 // Remove the private launcher fragment before the router and any share/export UI
 // read location. No key, passphrase or launch capability in browser storage.
-const launch =
-  location.hostname === '127.0.0.1' && /^#(explore|ssh)\?ssh=([\w-]{43})$/.exec(location.hash)
+const launcher = () =>
+  location.hostname === '127.0.0.1' && /^#(home|explore|ssh)\?ssh=([\w-]{43})$/.exec(location.hash)
+const launch = launcher()
 if (launch) history.replaceState(null, '', '#' + launch[1])
+// Pasting the private link in an already open tab can be a same-document navigation.
+window.addEventListener('hashchange', () => {
+  if (launcher()) location.reload()
+})
 export const launched = !!launch
+export function launchHeaders(): Record<string, string> {
+  return launch ? { 'X-Pivert-SSH': launch[2] } : {}
+}
 const tab = launch ? crypto.randomUUID() : ''
 
 export async function sshRequest(action: string, body: object): Promise<Reply> {
@@ -50,8 +71,8 @@ export async function sshRequest(action: string, body: object): Promise<Reply> {
 export function sshMessage(code: string) {
   const messages: Record<string, string> = {
     launch: l(
-      'Rouvre le lien privé affiché par Start.cmd ou pnpm start pour activer le coffre et l’agent dans cet onglet.',
-      'Reopen the private link from Start.cmd or pnpm start to enable the vault and agent in this tab.',
+      'Rouvre le lien privé affiché par Start.cmd ou pnpm start pour activer les lectures SSH dans cet onglet.',
+      'Reopen the private link from Start.cmd or pnpm start to enable SSH reads in this tab.',
     ),
     locked: l(
       'Le coffre est verrouillé. Déverrouille-le dans cet onglet.',
@@ -108,6 +129,10 @@ export function sshMessage(code: string) {
       'Authentication failed. Check the account, authorized public key and agent approval.',
     ),
     timeout: l('Délai de connexion SSH dépassé.', 'SSH connection timed out.'),
+    report: l(
+      'Relevé détaillé impossible. Vérifie Python 3, les droits de lecture et la présence d’un seul nœud. Tu peux décocher le relevé détaillé pour lire les ressources seules.',
+      'Detailed inventory unavailable. Check Python 3, read permissions and single-node configuration. Uncheck detailed inventory to read resources only.',
+    ),
     inventory: l(
       'Inventaire inaccessible. Vérifie les droits sur la commande pvesh et la présence d’un seul nœud.',
       'Inventory unavailable. Check permission for the pvesh command and that there is a single node.',

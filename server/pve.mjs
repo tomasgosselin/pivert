@@ -253,6 +253,7 @@ export async function collect(profile, get) {
   const node = rows.find((r) => r.type === 'node')
   ensure(node && node.status !== 'offline')
   const report = parseReport(JSON.stringify(rows))
+  report.collectedAt = Date.now()
   const base = '/nodes/' + profile.node
   const optional = (path) => get(path).catch(() => null)
   const [dc, local] = await Promise.all([

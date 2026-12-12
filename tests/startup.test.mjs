@@ -70,7 +70,7 @@ test('Un signal d’arrêt ferme le serveur sans attendre d’être tué', async
   // A real SIGTERM cannot be delivered to a child on Windows. The handler is the same.
   const script = "await import('./server/index.mjs'); setTimeout(() => process.emit('SIGTERM'), 600)"
   const { code, killed, stdout } = await start(t, {}, {}, ['--input-type=module', '-e', script])
-  assert.match(stdout, /http:\/\/127\.0\.0\.1:\d+\/#explore/)
+  assert.match(stdout, /http:\/\/127\.0\.0\.1:\d+\/#home/)
   assert.equal(killed, false)
   assert.equal(code, 0)
 })

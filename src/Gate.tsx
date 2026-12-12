@@ -5,6 +5,8 @@ import { capabilities, offline } from './runtime.ts'
 import { Notice, Wordmark } from './ui.tsx'
 
 type Session = {
+  locked?: boolean
+  remaining?: number
   sso?: boolean
   server: boolean
   localAI?: boolean
@@ -30,12 +32,35 @@ export function Gate({ children }: { children: ReactNode }) {
     return () => clearInterval(timer)
   }, [])
   const runtime = capabilities(offline, !!session?.server, !!session?.localAI)
+  if (session?.locked)
+    return (
+      <main className="pv-login">
+        <section className="panel store">
+          <h1>
+            <Wordmark />
+          </h1>
+          <h2>{l('Ouvre le lien privé du lanceur', 'Open your private launch link')}</h2>
+          <p>
+            {l(
+              'Utilise le lien affiché par Start.cmd ou pnpm start sur ce poste. Il change à chaque démarrage du serveur.',
+              'Use the link printed by Start.cmd or pnpm start on this computer. It changes each time the server starts.',
+            )}
+          </p>
+        </section>
+      </main>
+    )
   if (offline || (session && !session.server))
     return <RuntimeContext.Provider value={runtime}>{children}</RuntimeContext.Provider>
   if (session?.user)
     return (
       <>
         <div className="pv-user">
+          {session.remaining != null && session.remaining <= 10 * 60000 && (
+            <strong role="alert" className="danger">
+              {l('Enregistre ta carte. Fin de session dans ', 'Save your map. Session ends in ')}
+              {Math.ceil(session.remaining / 60000)} min.
+            </strong>
+          )}
           <b>{session.user.name}</b> · {session.user.role}
           {!session.user.proxy && (
             <button

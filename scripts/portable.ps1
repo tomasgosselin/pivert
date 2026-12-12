@@ -1,5 +1,6 @@
 # Build a self-contained Windows x64 release from the production build.
 # Nothing from the local configuration, key store or test fixtures is bundled.
+param([ValidatePattern('^[a-zA-Z0-9._-]+\.zip$')][string]$ArchiveName = 'PiVErt-Windows-x64.zip')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
@@ -78,11 +79,8 @@ foreach ($pkg in @('nodemailer','yaml','fflate')) {
 if ($LASTEXITCODE -ne 0) { throw 'Identity provider modules unavailable' }
 & (Join-Path $stage 'node.exe') (Join-Path $root 'scripts/ssh-runtime.mjs') $stage
 if ($LASTEXITCODE -ne 0) { throw 'SSH runtime packaging failed.' }
-$assets = Join-Path $stage 'dist/assets'
-$null = New-Item -ItemType Directory -Path $assets
-Get-ChildItem -LiteralPath (Join-Path $root 'dist/assets') -File |
-    Where-Object { $_.Name -match '^[\w.-]+\.(js|woff2|css|svg)$' } |
-    Copy-Item -Destination $assets
+& (Join-Path $stage 'node.exe') (Join-Path $root 'scripts/portable-assets.mjs') $stage
+if ($LASTEXITCODE -ne 0) { throw 'Browser assets unavailable' }
 $licenses = @('react/LICENSE','react-dom/LICENSE','lucide-react/LICENSE','@fontsource-variable/inter/LICENSE','simple-icons/LICENSE.md')
 foreach ($name in $licenses) {
     $license = Get-Content -LiteralPath (Join-Path $root "node_modules/$name") -Raw
@@ -90,7 +88,7 @@ foreach ($name in $licenses) {
 }
 & (Join-Path $stage 'node.exe') (Join-Path $stage 'server/index.mjs') --check
 if ($LASTEXITCODE -ne 0) { throw 'Local startup check failed.' }
-$release = 'PiVErt-Windows-x64.zip'
+$release = $ArchiveName
 $archive = Join-Path $work $release
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 Copy-Item -LiteralPath $archive -Destination (Join-Path $root "dist/$release") -Force

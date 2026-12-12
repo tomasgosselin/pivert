@@ -7,6 +7,7 @@ import { validateTokens, matchToken } from './tokens.mjs'
 import { collector } from './pve.mjs'
 import { openProjects, projectsAPI, sharedProject } from './projects.mjs'
 import { createServer } from 'node:http'
+import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { localConfig, readInventory } from './inventory.mjs'
 import { sshConnector } from './ssh.mjs'
@@ -55,6 +56,8 @@ export function makeServer({
   const journal = monitor(store, alerts)
   const pve = collector(profiles, store, connect, journal.update)
   const ssh = !users && !publicOrigin && sshToken ? sshConnector(sshOptions) : null
+  // Separate, process-lifetime browser access from the launch tab's SSH capability.
+  const personal = ssh ? randomBytes(32).toString('base64url') : null
   let loading = false
   const respond = async (req, res) => {
     const origin = publicOrigin ?? 'http://127.0.0.1:' + server.address().port
@@ -124,6 +127,21 @@ export function makeServer({
         return json(503, {})
       }
     }
+    if (personal && req.url.startsWith('/api/') && !callback) {
+      if (server.address().address !== '127.0.0.1' || req.socket.remoteAddress !== '127.0.0.1')
+        return json(403, {})
+      const launcher = matchToken('Bearer ' + (req.headers['x-pivert-ssh'] ?? ''), sshToken, 'api')
+      const cookie = 'pivert_local_' + server.address().port + '=' + personal
+      const session = req.method === 'GET' && req.url === '/api/session'
+      const sshOnly = req.url === '/api/inventory' || req.url.startsWith('/api/ssh/')
+      if (launcher && session && req.headers['x-pve-request'] === 'local')
+        res.setHeader('Set-Cookie', cookie + '; Path=/api/; HttpOnly; SameSite=Strict')
+      if (!launcher && (sshOnly || !req.headers.cookie?.split(/;\s*/).includes(cookie))) {
+        if (session && req.headers['x-pve-request'] === 'local')
+          return json(200, { server: false, locked: true, user: null })
+        return json(403, {})
+      }
+    }
     const user = security.current(req)
     if (req.url.startsWith('/api/session')) {
       if (!oidcCallback && req.headers['x-pve-request'] !== 'local') return json(403, {})
@@ -189,15 +207,7 @@ export function makeServer({
       }
       if (users) return json(403, {})
       if (req.url.startsWith('/api/ssh/')) {
-        if (
-          !ssh ||
-          server.address().address !== '127.0.0.1' ||
-          req.socket.remoteAddress !== '127.0.0.1' ||
-          req.method !== 'POST' ||
-          req.headers.origin !== origin ||
-          req.headers['x-pivert-ssh'] !== sshToken
-        )
-          return json(403, {})
+        if (!ssh || req.method !== 'POST' || req.headers.origin !== origin) return json(403, {})
         return ssh.route(req, json)
       }
       const status = req.url === '/api/status' && req.method === 'GET'

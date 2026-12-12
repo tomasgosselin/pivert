@@ -16,7 +16,7 @@ COPY --from=build /app/node_modules/ node_modules/
 COPY --from=build /app/dist/ dist/
 COPY --from=build /app/src/ src/
 COPY server/ server/
-COPY scripts/account.mjs scripts/pivert.mjs scripts/
+COPY scripts/account.mjs scripts/pivert.mjs scripts/releve.py scripts/
 COPY package.json LICENSE ./
 RUN mkdir -p /data && chown node:node /data
 USER node

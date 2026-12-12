@@ -1,8 +1,10 @@
 """Relevé PiVErt pour un seul nœud. Lecture locale, sans écriture ni accès aux invités."""
 import json
+import math
 import re
 import subprocess
 import sys
+import time
 
 
 def read_command(cmd):
@@ -33,6 +35,19 @@ def bit(value):
     if value in ("0", 0, "off", "no", "false"):
         return False
     return None
+
+
+def metrics(row):
+    result = {}
+    for key in ("cpu", "maxcpu", "mem", "maxmem", "disk", "maxdisk", "netin", "netout", "uptime"):
+        value = row.get(key)
+        if type(value) in (float, int) and 0 <= value <= 2**53 - 1 and math.isfinite(value):
+            result[key] = value
+    for key in ("status", "hastate"):
+        value = row.get(key)
+        if isinstance(value, str) and re.fullmatch(r"[a-z_-]{1,32}", value):
+            result[key] = value
+    return result
 
 
 def storage(host, resources):
@@ -120,10 +135,11 @@ def adapter(key, spec):
 
 def collect():
     resources = get("/cluster/resources")
-    nodes = [r["node"] for r in resources if r.get("type") == "node"]
-    if len(nodes) != 1 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", nodes[0]):
+    collected = int(time.time() * 1000)
+    nodes = [r for r in resources if r.get("type") == "node"]
+    if len(nodes) != 1 or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", nodes[0]["node"]):
         raise ValueError("Un seul nœud attendu")
-    host = nodes[0]
+    host = nodes[0]["node"]
     guests = []
     for row in resources:
         kind, vmid = row.get("type"), row.get("vmid")
@@ -132,7 +148,8 @@ def collect():
         if row.get("node") != host or not isinstance(vmid, int) or vmid < 100:
             raise ValueError("Inventaire incohérent")
         guest = {"kind": "CT" if kind == "lxc" else "VM", "id": vmid,
-                 "name": row.get("name") or f"{kind}-{vmid}", "ports": None}
+                 "name": row.get("name") or row.get("id") or f"{kind}-{vmid}", "ports": None,
+                 "metrics": metrics(row)}
         try:
             cfg = get(f"/nodes/{host}/{kind}/{vmid}/config", "--current", "1")
             if not isinstance(cfg, dict):
@@ -147,12 +164,13 @@ def collect():
             if "--progress" in sys.argv[1:]:
                 print("Configuration indisponible ·", vmid, file=sys.stderr, flush=True)
         guests.append(guest)
-    return {"format": "pve-manager-inventory-v1", "name": host, "guests": guests,
+    return {"format": "pve-manager-inventory-v1", "name": host, "guests": guests, "metrics": metrics(nodes[0]),
+            "collectedAt": collected,
             "storage": optional(storage, host, resources), "firewall": optional(firewall, host)}
 
 
 if __name__ == "__main__":
     try:
         print(json.dumps(collect(), ensure_ascii=True))
-    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, subprocess.SubprocessError):
         sys.exit("Lecture impossible. Vérifier pvesh, les droits et la présence d’un seul nœud.")

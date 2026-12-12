@@ -28,11 +28,12 @@ class CollectorTest(unittest.TestCase):
             self.assertEqual(args[-2:], ['--output-format', 'json'])
             if args[2] == '/cluster/resources':
                 data = [
-                    {'type': 'node', 'node': 'pve'},
+                    {'type': 'node', 'node': 'pve', 'cpu': 0.12, 'maxcpu': 8, 'mem': 1024, 'note': 'PRIVATE'},
                     {'type': 'storage', 'node': 'pve', 'storage': 'nvme', 'plugintype': 'zfspool',
                      'content': 'rootdir,images', 'status': 'available', 'shared': 0, 'disk': 90,
                      'maxdisk': 170, 'path': 'PRIVATE'},
-                    {'type': 'lxc', 'node': 'pve', 'vmid': 100, 'name': 'blog'},
+                    {'type': 'lxc', 'node': 'pve', 'vmid': 100, 'name': 'blog',
+                     'cpu': 0, 'maxmem': 1024, 'status': 'running', 'hastate': 'PRIVATE'},
                     {'type': 'qemu', 'node': 'pve', 'vmid': 101, 'name': 'router'},
                     {'type': 'qemu', 'node': 'pve', 'vmid': 102, 'template': 1},
                 ]
@@ -54,6 +55,9 @@ class CollectorTest(unittest.TestCase):
         self.assertNotIn('PRIVATE', json.dumps(data))
         self.assertEqual(len(data['guests']), 2)
         blog, router = data['guests']
+        self.assertEqual(data['metrics'], {'cpu': 0.12, 'maxcpu': 8, 'mem': 1024})
+        self.assertEqual(blog['metrics'], {'cpu': 0, 'maxmem': 1024, 'status': 'running'})
+        self.assertGreater(data['collectedAt'], 0)
         self.assertIsNone(router['ports'])
         self.assertIs(blog['unprivileged'], False)
         self.assertEqual(blog['ports'][0]['tag'], 10)

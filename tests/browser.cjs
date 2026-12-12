@@ -178,7 +178,7 @@ async function test() {
     await page.getByText('Suppression de vitrine-01', { exact: true }).waitFor()
     await button('Quitter la simulation').click()
     await go('Connexion SSH')
-    await page.getByText('Aucun accès SSH actif').waitFor()
+    await page.getByText('Le fichier host.local.json est facultatif.').waitFor()
     await snap('ssh')
     await example()
     await page.getByRole('status').waitFor({ state: 'hidden', timeout: 5500 })

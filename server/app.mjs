@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises'
 import { localConfig, readInventory } from './inventory.mjs'
 import { sshConnector } from './ssh.mjs'
 import { makeAssistant } from './assistant.mjs'
+import { release } from './updates.mjs'
 
 const mime = {
   html: 'text/html; charset=utf-8',
@@ -44,6 +45,7 @@ export function makeServer({
   inventory = readInventory,
   sshToken,
   sshOptions,
+  updateCheck = release,
   assistant = makeAssistant(),
 } = {}) {
   let db
@@ -133,7 +135,11 @@ export function makeServer({
       const launcher = matchToken('Bearer ' + (req.headers['x-pivert-ssh'] ?? ''), sshToken, 'api')
       const cookie = 'pivert_local_' + server.address().port + '=' + personal
       const session = req.method === 'GET' && req.url === '/api/session'
-      const sshOnly = req.url === '/api/inventory' || req.url.startsWith('/api/ssh/')
+      const sshOnly =
+        req.url === '/api/inventory' ||
+        req.url.startsWith('/api/ssh/') ||
+        req.url.startsWith('/api/opnsense/') ||
+        req.url === '/api/updates'
       if (launcher && session && req.headers['x-pve-request'] === 'local')
         res.setHeader('Set-Cookie', cookie + '; Path=/api/; HttpOnly; SameSite=Strict')
       if (!launcher && (sshOnly || !req.headers.cookie?.split(/;\s*/).includes(cookie))) {
@@ -206,7 +212,15 @@ export function makeServer({
         }
       }
       if (users) return json(403, {})
-      if (req.url.startsWith('/api/ssh/')) {
+      if (req.url === '/api/updates') {
+        if (!ssh || req.method !== 'POST' || req.headers.origin !== origin) return json(403, {})
+        try {
+          return json(200, await updateCheck())
+        } catch {
+          return json(502, { error: 'github' })
+        }
+      }
+      if (req.url.startsWith('/api/ssh/') || req.url.startsWith('/api/opnsense/')) {
         if (!ssh || req.method !== 'POST' || req.headers.origin !== origin) return json(403, {})
         return ssh.route(req, json)
       }

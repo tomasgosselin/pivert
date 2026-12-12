@@ -1,0 +1,63 @@
+import { randomUUID } from 'node:crypto'
+import { makeServer } from '../server/app.mjs'
+import { fixture } from './ssh-fixture.mjs'
+
+export async function appliance() {
+  const calls = []
+  const state = { writes: [], duplicate: false, fault: false, changed: false }
+  const uuid = randomUUID()
+  async function firewallRequest(url, options) {
+    const { method, body } = options
+    calls.push({ url, method })
+    if (url.endsWith('/getRule'))
+      return {
+        rule: {
+          interface: {
+            lan: { value: state.changed ? 'New LAN' : 'LAN' },
+            opt1: { value: 'DMZ' },
+            lo0: { value: 'Loopback' },
+          },
+        },
+      }
+    if (url.includes('/searchRule?'))
+      return { rows: state.duplicate ? [{ description: 'PiVErt - Portail' }] : [] }
+    if (url.endsWith('/addRule')) {
+      state.writes.push(JSON.parse(body).rule)
+      if (state.fault) throw new Error('dropped response')
+      return { uuid, result: 'saved' }
+    }
+    if (url.endsWith('/getRule/' + uuid)) return { rule: state.writes.at(-1) }
+    throw Error('Unexpected request')
+  }
+  const f = await fixture({
+    app: (options) =>
+      makeServer({
+        ...options,
+        sshOptions: { ...options.sshOptions, firewallRequest },
+        updateCheck: async () => ({ latest: 'v3.1.0', available: true, desktop: true }),
+      }),
+  })
+  async function api(action, body = {}, headers = {}) {
+    const reply = await fetch(f.base + '/api/opnsense/' + action, {
+      method: 'POST',
+      headers: { ...f.headers, ...headers },
+      body: JSON.stringify(body),
+    })
+    return { status: reply.status, ...(await reply.json()) }
+  }
+  return { ...f, api, calls, state, uuid }
+}
+export const login = {
+  origin: 'https://demo.invalid:444',
+  key: 'fake-lab-credential-123',
+  secret: 'fake-transient-secret-123',
+}
+export const rule = {
+  description: 'Portail',
+  source: '10.0.1.0/24',
+  destination: '10.0.2.20',
+  port: 443,
+  iface: 'lan',
+  protocol: 'TCP',
+  action: 'pass',
+}

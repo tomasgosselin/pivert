@@ -31,15 +31,15 @@ L’interface `net0` du conteneur est passée du VLAN 20 au VLAN 10. Dans **Mon 
 | Documenter une intervention | [Exporte les cartes et les inventaires](docs/parc.md#dossier-technique) en HTML, Excel, CSV ou Draw.io. |
 | Partager les projets | [Héberge PiVErt en équipe](docs/serveur.md) et attribue les accès par client ou par projet. |
 
-Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons physiques et les trunks sur tes équipements. Les collecteurs lisent l’infrastructure et les simulations restent locales. Les [opérations réelles](docs/operations.md) sont expérimentales et désactivées par défaut. Elles exigent une activation explicite, un administrateur en mode serveur, un profil autorisé et un jeton distinct.
+Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons physiques et les trunks sur tes équipements. Les collecteurs lisent l’infrastructure et les simulations restent locales. Les [opérations Proxmox](docs/operations.md) sont expérimentales et désactivées par défaut. Elles exigent une activation explicite, un administrateur en mode serveur, un profil autorisé et un jeton distinct. En mode personnel, le [connecteur OPNsense](docs/distribution.md#règles-opnsense) accepte des identifiants API distincts pour créer des règles désactivées après confirmation.
 
-**Version candidate 2.3.0-rc.2** · [Journal des versions](CHANGELOG.md) · [Feuille de route](ROADMAP.md) · [CLI et API](docs/integrations.md) · [Licence AGPL-3.0-only](#licence)
+**Version candidate 2.3.0-rc.3** · [Journal des versions](CHANGELOG.md) · [Feuille de route](ROADMAP.md) · [CLI et API](docs/integrations.md) · [Licence AGPL-3.0-only](#licence)
 
 ## Démarrage rapide sur Windows x64
 
 Télécharge le [paquet portable Windows](docs/distribution.md) ou [construis-le depuis les sources](#développement).
 
-1. Décompresse **PiVErt-Windows-x64.zip** dans un dossier privé sur ton PC d’administration. Double-clique sur **Start.cmd**. Node.js est inclus. Laisse la fenêtre de commande ouverte pendant l’utilisation. Ctrl+C arrête le serveur.
+1. Double-clique sur **PiVErt-Windows-x64.exe**. Le serveur local démarre avec la fenêtre et s’arrête à sa fermeture. La version ZIP contient aussi **PiVErt.exe** et le lanceur pour navigateur **Start.cmd**. Node.js est inclus.
 2. Dans **Vue d’ensemble**, choisis **Connexion SSH**, **Importer un relevé** ou **Mon parc**. Si tu as déjà configuré un profil SSH, sélectionne-le et déverrouille le coffre si nécessaire. Pour lire les interfaces et les VLAN avec un accès administrateur existant, coche **Relevé détaillé par SSH** et examine le script avant de cliquer sur **Lire l’inventaire**.
 3. La première lecture active l’hôte. Si tu as déjà une carte, choisis **Actualiser la carte active** pour le même nœud ou **Ouvrir séparément**. Vérifie le nom et la date du relevé. **Instances**, **Topologie**, **Zones réseau**, **Stockages**, **Pare-feu hôte**, **Exploration** et la recherche rapide utilisent le même inventaire. **Topologie** montre les interfaces observées. Les déplacements dans **Exploration** modifient seulement la cible du dessin.
 4. Clique sur **Enregistrer** pour créer un projet. En mode personnel et hors ligne, PiVErt mémorise son identifiant dans ce navigateur et rouvre sa dernière version à la même adresse. Une carte non enregistrée reste en mémoire. Pour changer de projet, clique sur le sélecteur d’hôte ou ouvre **Mon parc → Inventaires**.
@@ -50,7 +50,9 @@ Pour travailler sans donner de clé au gestionnaire, choisis **Importer un relev
 
 Pour lire régulièrement les instances d’un nœud, ouvre **Administration → [Connexion SSH](#inventaire-ssh-facultatif)** dans l’onglet du lanceur. Tu peux choisir une clé de l’agent Windows, en générer une dans un coffre chiffré ou en utiliser une seule fois.
 
-Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310`. Le lanceur choisit un port local libre si ce port est occupé. Rien à installer sur Proxmox. Le site ne s’ouvre pas aux autres appareils du LAN.
+**Shell et consoles** ouvre le terminal Proxmox du nœud ou une console CT/VM dans le navigateur. Dans **Règles OPNsense**, importe la clé API du pare-feu, vérifie la règle et confirme sa création désactivée. Dans **Mises à jour**, vérifie les versions stables. La bibliothèque et le coffre restent dans `%USERPROFILE%\.pivert` par défaut. Consulte le [guide de migration](docs/distribution.md#pivert-desktop).
+
+Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310` pour Start.cmd et `127.0.0.1:4312` pour Desktop. Le lanceur choisit un port local libre si ce port est occupé. Rien à installer sur Proxmox. Le site ne s’ouvre pas aux autres appareils du LAN.
 
 ## English quick start
 
@@ -66,11 +68,11 @@ Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310`
 
 The standalone file accepts JSON imports and stores projects in your browser. The self-hosted server keeps projects in SQLite and supports scheduled collection, notifications and [team access](docs/serveur.md).
 
-On Windows, extract **PiVErt-Windows-x64.zip** on your admin PC, run **Start.cmd** and select **EN**. The personal server listens on loopback. Keep the terminal open and press Ctrl+C to stop it.
+On Windows x64, run **PiVErt-Windows-x64.exe** and select **EN**. Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. **Shell and consoles** opens Proxmox in your browser. **OPNsense rules** uses separate API credentials and creates disabled rules after review. Enable and apply them in OPNsense. **Updates** checks for stable releases. Save your changes and close Desktop before replacing the executable.
 
-Use the private link printed by the launcher. In **Overview**, select **SSH connection**, **Import report** or **My fleet**. **Detailed inventory over SSH** sends the bundled read-only script to Python 3 in an existing admin session. A key restricted to the resource list still returns a limited inventory. Save the map to reopen the latest revision in the same browser. Use the host selector to switch projects. **Open simulation** takes you to the separate deployment demo. The [installation guide](docs/distribution.md) also covers Linux, macOS and Docker.
+If using **Start.cmd** from the ZIP, use the private link printed by the launcher. In **Overview**, select **SSH connection**, **Import report** or **My fleet**. **Detailed inventory over SSH** sends the bundled read-only script to Python 3 in an existing admin session. A key restricted to the resource list still returns a limited inventory. Save the map to reopen the latest revision in the same browser. Use the host selector to switch projects. **Open simulation** takes you to the separate deployment demo. The [installation guide](docs/distribution.md) also covers Linux, macOS and Docker.
 
-Network maps show observed bridges and VLANs. Verify physical links and trunk settings separately. The simulator makes no changes to Proxmox. [Live operations](docs/operations.md) are experimental, disabled by default and require an authenticated administrator, a separate token and explicit confirmation.
+Network maps show observed bridges and VLANs. Verify physical links and trunk settings separately. The simulator makes no changes to Proxmox. [Live Proxmox operations](docs/operations.md) are experimental, disabled by default and require an authenticated administrator, a separate token and explicit confirmation.
 
 ## Fichier autonome et lancement depuis les sources
 
@@ -139,7 +141,7 @@ Le collecteur consulte `/cluster/resources` puis la configuration courante de ch
 
 **Stockages** lit les [métriques en cache](https://github.com/proxmox/pve-manager/blob/master/PVE/API2Tools.pm) de `/cluster/resources`. La liste se limite aux stockages activés et visibles. Le collecteur évite les appels détaillés susceptibles [d’activer un stockage](https://github.com/proxmox/pve-storage/blob/master/src/PVE/Storage.pm) ou de [monter un partage NFS](https://github.com/proxmox/pve-storage/blob/master/src/PVE/Storage/NFSPlugin.pm). L’espace libre estimé est le total moins l’occupation de la dernière mesure. Une mesure absente reste inconnue. Vérifie les quotas, réservations, instantanés et pools partagés avant d’allouer de l’espace. La page teste le contenu `rootdir` pour un CT ou `images` pour une VM. Le relevé complet associe les disques Proxmox reconnus aux invités, sans chemins de volumes ni points de montage locaux.
 
-**Pare-feu hôte** utilise les options de filtrage du centre de données et de l’hôte. Le collecteur résume [iptables-save et ip6tables-save](https://manpages.debian.org/trixie/iptables/iptables-save.8.en.html) et [nftables](https://manpages.debian.org/trixie/nftables/nft.8.en.html) directement sur le nœud. Les compteurs de règles couvrent toutes les tables visibles par outil. Les politiques affichées concernent les chaînes de filtrage d’entrée, de transit et de sortie. Les vues peuvent se recouper. Une politique ACCEPT peut suivre des règles de refus. Une commande indisponible affiche « Non lu ». Aucun essai de connexion vers les services, aucune lecture des règles OPNsense et aucune écriture de règles ne sont effectués.
+**Pare-feu hôte** utilise les options de filtrage du centre de données et de l’hôte. Le collecteur résume [iptables-save et ip6tables-save](https://manpages.debian.org/trixie/iptables/iptables-save.8.en.html) et [nftables](https://manpages.debian.org/trixie/nftables/nft.8.en.html) directement sur le nœud. Les compteurs de règles couvrent toutes les tables visibles par outil. Les politiques affichées concernent les chaînes de filtrage d’entrée, de transit et de sortie. Les vues peuvent se recouper. Une politique ACCEPT peut suivre des règles de refus. Une commande indisponible affiche « Non lu ». Ce relevé ne teste aucun service et ne lit ni ne modifie les règles OPNsense. Le connecteur **Règles OPNsense** est indépendant.
 
 Les règles brutes, adresses et commentaires du pare-feu restent sur le nœud. La carte proposée à ChatGPT exclut les données de stockage et les synthèses du pare-feu hôte, y compris depuis ces deux pages.
 
@@ -237,7 +239,7 @@ Le connecteur historique reste indépendant. Ouvre **Lire via le fichier** si tu
 
 ## Développement
 
-Pour fabriquer le ZIP Windows x64 à partir des sources, lance `pnpm build`, puis `.\scripts\portable.ps1` dans PowerShell sous Windows. Le script vérifie l’empreinte SHA-256 et la signature du binaire [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/), inclut uniquement les fichiers prévus et teste le serveur en boucle locale. Le ZIP se trouve dans `dist`. Utilise le paramètre `-ArchiveName` pour choisir un autre nom et conserver l’archive précédente. Le [guide de distribution](docs/distribution.md) décrit les autres plateformes.
+Pour fabriquer l’exécutable et le ZIP Windows x64 à partir des sources, lance `pnpm build`, puis `.\scripts\portable.ps1` dans PowerShell sous Windows. Le script vérifie l’empreinte SHA-256 et la signature du binaire [Node.js 24.24.0](https://nodejs.org/dist/v24.24.0/), inclut uniquement les fichiers prévus et teste le serveur en boucle locale. Les deux fichiers se trouvent dans `dist`. Le script de bureau utilise le compilateur .NET Framework x64 de Windows et contrôle l’empreinte du paquet NuGet WebView2. Utilise le paramètre `-ArchiveName` pour choisir un autre nom et conserver l’archive précédente. Le [guide de distribution](docs/distribution.md) décrit les autres plateformes.
 
 ```sh
 pnpm dev

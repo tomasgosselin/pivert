@@ -17,6 +17,7 @@ export function sshReport(data: Inventory): Report {
 export type Identity = { name: string; type: string; fingerprint: string; publicKey: string }
 export type Method = 'agent' | 'vault' | 'once'
 export type Profile = {
+  detailed?: boolean
   host: string
   user: string
   port: number
@@ -50,8 +51,11 @@ export function launchHeaders(): Record<string, string> {
 const tab = launch ? crypto.randomUUID() : ''
 
 export async function sshRequest(action: string, body: object): Promise<Reply> {
+  return privateRequest('ssh/' + action, body)
+}
+export async function privateRequest<T>(path: string, body: object): Promise<T> {
   if (!launch) throw new Error('launch')
-  const response = await fetch('/api/ssh/' + action, {
+  const response = await fetch('/api/' + path, {
     method: 'POST',
     cache: 'no-store',
     redirect: 'error',
@@ -71,8 +75,8 @@ export async function sshRequest(action: string, body: object): Promise<Reply> {
 export function sshMessage(code: string) {
   const messages: Record<string, string> = {
     launch: l(
-      'Rouvre le lien privé affiché par Start.cmd ou pnpm start pour activer les lectures SSH dans cet onglet.',
-      'Reopen the private link from Start.cmd or pnpm start to enable SSH reads in this tab.',
+      'Relance PiVErt Desktop ou rouvre le lien privé de Start.cmd ou pnpm start pour utiliser cette fonction.',
+      'Restart PiVErt Desktop or reopen the private link from Start.cmd or pnpm start to use this feature.',
     ),
     locked: l(
       'Le coffre est verrouillé. Déverrouille-le dans cet onglet.',

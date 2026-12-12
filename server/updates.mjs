@@ -7,15 +7,30 @@ export function isNewer(latest, local) {
   for (let i = 1; i <= 3; i++) if (+l[i] !== +r[i]) return +l[i] > +r[i]
   return !!r[4]
 }
-export async function checkUpdates() {
+export async function release(send = fetch) {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  const res = await fetch('https://api.github.com/repos/tomasgosselin/pivert/releases/latest', {
+  const res = await send('https://api.github.com/repos/tomasgosselin/pivert/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   })
-  if (!res.ok) return
-  const latest = (await res.json()).tag_name
-  if (isNewer(latest, version))
+  if (res.status === 404) return { version, latest: null }
+  if (!res.ok) throw new Error('GitHub unavailable')
+  const { tag_name: latest, assets = [], draft, prerelease } = await res.json()
+  if (typeof latest !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(latest) || draft || prerelease)
+    throw new Error('Invalid release')
+  const exe = assets.find((a) => a.name === 'PiVErt-Windows-x64.exe')
+  const available = isNewer(latest, version)
+  return {
+    version,
+    latest,
+    available,
+    desktop: available && !!exe,
+    sha256: exe && /^sha256:[a-f0-9]{64}$/.test(exe.digest) ? exe.digest.slice(7) : undefined,
+  }
+}
+export async function checkUpdates() {
+  const { latest, available } = await release()
+  if (available)
     console.log('PiVErt · ' + latest + ' · https://github.com/tomasgosselin/pivert/releases/latest')
 }

@@ -14,6 +14,7 @@ import {
   requireValue,
 } from './ssh-keys.mjs'
 import { openSshStore } from './ssh-vault.mjs'
+import { opnsense } from './opnsense.mjs'
 
 const validFingerprint = (value) => typeof value === 'string' && /^SHA256:[A-Za-z0-9+/]{43}$/.test(value)
 function destination(body) {
@@ -115,7 +116,13 @@ async function collect(target, signer, detailed) {
   })
 }
 
-export function sshConnector({ directory = dataDir(), agent = localAgent(), idleMs } = {}) {
+export function sshConnector({
+  directory = dataDir(),
+  agent = localAgent(),
+  idleMs,
+  firewallRequest,
+} = {}) {
+  const firewall = opnsense(firewallRequest)
   let store,
     busy = false
   async function inventory(tab, body) {
@@ -137,12 +144,16 @@ export function sshConnector({ directory = dataDir(), agent = localAgent(), idle
       }
     }
     const result = await collect(target, signer, body.detailed === true)
-    if (body.remember === true && method !== 'once') store.remember({ ...target, method, identity })
+    if (body.remember === true && method !== 'once')
+      store.remember({ ...target, method, identity, detailed: body.detailed === true })
     return result
   }
   async function handle(action, tab, body) {
     requireValue(body && typeof body === 'object' && !Array.isArray(body))
     store ??= openSshStore(directory, idleMs)
+    if (action.startsWith('/api/opnsense/'))
+      return firewall.handle(action.slice('/api/opnsense/'.length), tab, body, store)
+    action = action.slice('/api/ssh/'.length)
     let added, agents, data
     switch (action) {
       case 'status':
@@ -155,6 +166,7 @@ export function sshConnector({ directory = dataDir(), agent = localAgent(), idle
         await store.open(tab, body.password, action === 'create')
         break
       case 'lock':
+        firewall.close()
         store.lock()
         break
       case 'generate':
@@ -179,7 +191,10 @@ export function sshConnector({ directory = dataDir(), agent = localAgent(), idle
     return { ...store.status(tab), added, agents, data }
   }
   return {
-    close: () => store?.close(),
+    close() {
+      firewall.close()
+      store?.close()
+    },
     async route(req, json) {
       const tab = req.headers['x-pivert-tab']
       if (typeof tab !== 'string' || !/^[a-f0-9-]{36}$/.test(tab)) return json(403, {})
@@ -192,7 +207,7 @@ export function sshConnector({ directory = dataDir(), agent = localAgent(), idle
       if (busy) return json(409, { error: 'busy' })
       busy = true
       try {
-        return json(200, await handle(req.url.slice('/api/ssh/'.length), tab, body))
+        return json(200, await handle(req.url, tab, body))
       } catch (error) {
         return json(422, { error: error instanceof SshError ? error.message : 'unavailable' })
       } finally {

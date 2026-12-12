@@ -1,0 +1,164 @@
+.adm-form,
+.adm-panel,
+.adm-stack,
+.adm-result {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 17px;
+  overflow-wrap: anywhere;
+}
+.adm-form {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.adm-stack {
+  gap: 12px;
+}
+.adm-panel {
+  padding: clamp(16px, 2.1vw, 30px);
+}
+.adm-panel h2 svg,
+.adm-stack h2 svg,
+.adm-panel .actions > svg {
+  color: var(--accent-text);
+}
+.adm-panel .actions > a svg,
+.adm-form a svg {
+  color: inherit;
+}
+.adm-panel a,
+.adm-form a {
+  text-decoration: none;
+  width: fit-content;
+}
+.adm-panel a[aria-disabled='true'] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.adm-split,
+.adm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.adm-split {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+}
+.adm-grid {
+  gap: 16px;
+}
+.adm-aside {
+  background: var(--surface-low);
+  border-left: 1px solid var(--line);
+}
+.adm-panel .adm-result {
+  padding: 18px;
+  border-radius: 10px;
+  background: var(--surface-low);
+  gap: 12px;
+  align-items: flex-start;
+}
+.adm-aside .adm-result {
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.adm-result > * {
+  max-width: 100%;
+}
+.adm-result .split,
+.adm-result form {
+  width: 100%;
+}
+.adm-result .link {
+  white-space: normal;
+  text-align: left;
+}
+.adm-check {
+  flex-direction: row;
+  align-items: center;
+  font-weight: 470;
+  gap: 10px;
+}
+.adm-panel summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 560;
+}
+.adm-panel details label {
+  margin: 12px 0;
+}
+.adm-panel input[type='file'] {
+  padding: 6px;
+  max-width: 100%;
+  height: auto;
+}
+.adm-panel input::file-selector-button {
+  color: var(--fg);
+  background: var(--surface-low);
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  padding: 5px 10px;
+  margin-right: 10px;
+  cursor: pointer;
+}
+.adm-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  background: var(--surface-low);
+  border-radius: 9px;
+}
+.adm-tabs button {
+  font-size: 13px;
+  font-weight: 550;
+  flex: 1;
+  padding: 8px 4px;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+.adm-tabs button[aria-pressed='true'] {
+  color: var(--accent-text);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+@media (max-width: 1120px) {
+  .adm-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-aside {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (max-width: 590px) {
+  .adm-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-panel .primary,
+  .adm-panel .secondary,
+  .adm-form .link {
+    white-space: normal;
+    text-align: left;
+  }
+  .adm-panel .actions > * {
+    max-width: 100%;
+  }
+}
+@media (max-height: 920px) and (min-width: 800px) {
+  .nav-group {
+    margin-top: 17px;
+  }
+  .nav-group button,
+  .guide {
+    height: 36px;
+    margin-bottom: 1px;
+  }
+  .sidebar-bottom {
+    padding-top: 18px;
+  }
+}

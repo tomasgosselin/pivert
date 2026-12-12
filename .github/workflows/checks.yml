@@ -38,10 +38,17 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
       - run: ./scripts/portable.ps1
+      - name: Test Windows Desktop in an isolated profile
+        run: |
+          $app = Start-Process -FilePath '.\dist\PiVErt-Windows-x64.exe' -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
+          if (-not $app.WaitForExit(90000) -or $app.ExitCode -ne 0) { throw 'Desktop smoke test failed' }
       - uses: actions/upload-artifact@v6
         with:
           name: PiVErt-Windows-x64
-          path: dist/PiVErt-Windows-x64.zip
+          path: |
+            dist/PiVErt-Windows-x64.zip
+            dist/PiVErt-Windows-x64.exe
+          if-no-files-found: error
   unix:
     strategy:
       matrix:

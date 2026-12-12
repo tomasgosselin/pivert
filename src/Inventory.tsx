@@ -16,6 +16,7 @@ import {
   Search,
   Server,
   Shield,
+  SquareTerminal,
   Upload,
 } from 'lucide-react'
 import { l, locale } from './locale.ts'
@@ -84,6 +85,7 @@ function GuestButton({ guest, detail }: { guest: Guest; detail?: string }) {
 }
 
 export function GuestDetails({ board, id }: { board: Board; id: number }) {
+  const { ssh } = useContext(RuntimeContext)
   const guest = board.report.guests.find((g) => g.id === id)
   const { go } = useUI()
   if (!guest) return null
@@ -95,10 +97,18 @@ export function GuestDetails({ board, id }: { board: Board; id: number }) {
       kicker={board.report.name + ' · ' + guest.kind + ' ' + id}
       wide
       footer={
-        <button className="secondary" onClick={() => go('map')}>
-          <Network size={15} />
-          {pages.map}
-        </button>
+        <>
+          {ssh && !board.report.sample && board.origin !== 'drawing' && board.origin !== 'example' && (
+            <button className="secondary" onClick={() => go('terminal', id)}>
+              <SquareTerminal size={15} />
+              {l('Console Proxmox', 'Proxmox console')}
+            </button>
+          )}
+          <button className="secondary" onClick={() => go('map')}>
+            <Network size={15} />
+            {pages.map}
+          </button>
+        </>
       }
     >
       <div className="split">

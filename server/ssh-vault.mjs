@@ -10,10 +10,10 @@ const derive = promisify(scrypt)
 const context = Buffer.from('Pivert SSH vault v1 · scrypt 131072/8/1 · AES-256-GCM')
 const publicPart = ({ name, type, fingerprint, publicKey }) => ({ name, type, fingerprint, publicKey })
 
-function seal(key, entries) {
+function seal(key, entries, aad = context) {
   const nonce = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, nonce)
-  cipher.setAAD(context)
+  cipher.setAAD(aad)
   const clear = Buffer.from(JSON.stringify(entries))
   try {
     const ciphertext = Buffer.concat([cipher.update(clear), cipher.final()])
@@ -22,13 +22,13 @@ function seal(key, entries) {
     clear.fill(0)
   }
 }
-function unseal(key, row) {
+function unseal(key, row, aad = context) {
   let clear
   try {
     const payload = Buffer.from(row.payload)
     requireValue(row.version === 1 && payload.length > 28 && payload.length < 2 * 1024 * 1024)
     const decipher = createDecipheriv('aes-256-gcm', key, payload.subarray(0, 12), { authTagLength: 16 })
-    decipher.setAAD(context)
+    decipher.setAAD(aad)
     decipher.setAuthTag(payload.subarray(12, 28))
     clear = decipher.update(payload.subarray(28))
     decipher.final()
@@ -56,6 +56,25 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS profiles (host TEXT NOT NULL, port INTEGER NOT NULL, user TEXT NOT NULL, opnsenseVmid INTEGER, hostKey TEXT NOT NULL, method TEXT NOT NULL, identity TEXT NOT NULL, PRIMARY KEY(host,port))',
   )
+  // Keep the original encrypted SSH format readable by previous releases.
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS appliances (id TEXT PRIMARY KEY, version INTEGER NOT NULL, payload BLOB NOT NULL)',
+  )
+  // Keep the original profile column count for portable releases sharing this database.
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS detailed_profiles (host TEXT, port INTEGER, PRIMARY KEY(host,port), FOREIGN KEY(host,port) REFERENCES profiles(host,port) ON DELETE CASCADE)',
+  )
+  const scope = (id) => Buffer.from('PiVErt OPNsense v1 ' + id)
+  function appliances(tab) {
+    requireValue(active(tab), 'locked')
+    return db
+      .prepare('SELECT * FROM appliances')
+      .all()
+      .map((row) => {
+        const [profile] = unseal(key, row, scope(row.id))
+        return { id: row.id, profile }
+      })
+  }
   const current = () => db.prepare('SELECT * FROM vault WHERE id=1').get()
   let key, owner, timer, expires
   function lock() {
@@ -108,9 +127,10 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
         keys: unlocked ? read(tab).entries.map(publicPart) : [],
         profiles: db
           .prepare(
-            'SELECT host, port, user, opnsenseVmid, hostKey, method, identity FROM profiles ORDER BY host,port',
+            'SELECT p.*, d.port AS detailed FROM profiles p LEFT JOIN detailed_profiles d USING(host,port) ORDER BY p.host,p.port',
           )
-          .all(),
+          .all()
+          .map(({ detailed, ...profile }) => (detailed ? { ...profile, detailed: true } : profile)),
       }
     },
     async open(tab, password, create) {
@@ -146,6 +166,33 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
     check(tab) {
       requireValue(active(tab), 'locked')
     },
+    firewalls(tab) {
+      return active(tab)
+        ? appliances(tab).map(({ id, profile }) => ({ id, origin: profile.origin }))
+        : []
+    },
+    firewall(tab, id) {
+      const saved = appliances(tab).find((item) => item.id === id)
+      requireValue(saved, 'missing')
+      touch()
+      return saved.profile
+    },
+    rememberFirewall(tab, profile) {
+      const items = appliances(tab)
+      requireValue(items.length < 16, 'full')
+      requireValue(!items.some((x) => x.profile.origin === profile.origin), 'duplicate')
+      const id = randomBytes(16).toString('hex')
+      db.prepare('INSERT INTO appliances VALUES (?,1,?)').run(id, seal(key, [profile], scope(id)))
+      touch()
+      return id
+    },
+    forgetFirewall(tab, id) {
+      requireValue(
+        appliances(tab).some((x) => x.id === id),
+        'missing',
+      )
+      db.prepare('DELETE FROM appliances WHERE id=?').run(id)
+    },
     add(tab, name, entry) {
       const { row, entries } = read(tab)
       requireValue(
@@ -173,13 +220,25 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
       return entry
     },
     pin,
-    remember({ host, port, user, opnsenseVmid, hostKey, method, identity }) {
-      const result = db
-        .prepare(
-          'INSERT INTO profiles VALUES (?,?,?,?,?,?,?) ON CONFLICT(host,port) DO UPDATE SET user=excluded.user, opnsenseVmid=excluded.opnsenseVmid, method=excluded.method, identity=excluded.identity WHERE hostKey=excluded.hostKey',
-        )
-        .run(host, port, user, opnsenseVmid, hostKey, method, identity)
-      requireValue(result.changes === 1, 'pin')
+    remember({ host, port, user, opnsenseVmid, hostKey, method, identity, detailed }) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const result = db
+          .prepare(
+            'INSERT INTO profiles VALUES (?,?,?,?,?,?,?) ON CONFLICT(host,port) DO UPDATE SET user=excluded.user, opnsenseVmid=excluded.opnsenseVmid, method=excluded.method, identity=excluded.identity WHERE hostKey=excluded.hostKey',
+          )
+          .run(host, port, user, opnsenseVmid, hostKey, method, identity)
+        requireValue(result.changes === 1, 'pin')
+        db.prepare(
+          detailed
+            ? 'INSERT OR IGNORE INTO detailed_profiles VALUES (?,?)'
+            : 'DELETE FROM detailed_profiles WHERE host=? AND port=?',
+        ).run(host, port)
+        db.exec('COMMIT')
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
     },
     forget({ host, port, hostKey }) {
       const result = db

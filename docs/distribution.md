@@ -7,12 +7,42 @@ Sur GitHub, ouvre **Actions → PiVErt**, sélectionne un contrôle réussi de l
 | Cible | Démarrage |
 | --- | --- |
 | Démo autonome | Ouvre `PiVErt.html`. La démo fonctionne avec les données fictives ou tes imports, sans serveur. |
-| Windows x64 | Extrais l’archive dans un dossier privé. Double-clique sur `Start.cmd`. |
+| Windows x64 | Ouvre `PiVErt-Windows-x64.exe`. Dans l’archive ZIP, utilise `PiVErt.exe` pour Desktop ou `Start.cmd` pour le navigateur. |
 | Linux x64 | Extrais le fichier tar.gz, puis exécute `./PiVErt/Start.command`. |
 | macOS Apple Silicon | Extrais le tar.gz, puis ouvre `PiVErt/Start.command` dans le terminal. |
 | Docker Compose | Suis [le guide du serveur](serveur.md). |
 
 Les portables contiennent Node.js et les dépendances de production. Le navigateur doit être présent sur le poste. Linux et macOS affichent l’adresse à ouvrir. Le serveur local écoute en boucle locale. Si ton système refuse une application non signée par son éditeur, utilise les sources dans un environnement de confiance. L’attestation GitHub vérifie la provenance de l’archive et ne remplace pas la notarisation macOS.
+
+## PiVErt Desktop
+
+Le fichier Windows x64 inclut le serveur et l’interface. Il utilise .NET Framework 4.8 et le [runtime WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). PiVErt démarre un serveur personnel local sur le port 4312 ou sur un port libre. Il garde le lien de lancement dans la fenêtre. La fermeture de la fenêtre arrête son serveur. Un seul PiVErt Desktop est ouvert à la fois par compte dans la session Windows.
+
+1. Avant de quitter l’ancienne version, vérifie si **Aperçu du relevé** s’affiche. Pour reprendre ces données, choisis **Actualiser la carte active** après vérification de l’hôte et clique sur **Enregistrer**.
+2. Ferme l’ancien serveur et sauvegarde ton dossier de données. Le chemin par défaut est `%USERPROFILE%\.pivert`. Si tu utilises `PIVERT_DATA_DIR`, garde le même chemin absolu. Les projets et révisions restent dans `projects.sqlite`. Les profils et le coffre chiffré restent dans `ssh.sqlite`. Les fichiers de configuration de ce répertoire restent en place. Pour l’ancien connecteur par fichier, place ton `host.local.json` dans le dossier de données de Desktop.
+3. Lance le nouvel exécutable avec le même compte. À la première ouverture, sélectionne ta carte dans **Mon parc → Inventaires**. Desktop utilise son propre stockage d’interface pour la langue, le thème et le dernier projet. Une carte non enregistrée dans le navigateur ne peut pas être transférée automatiquement. Les projets du fichier HTML autonome nécessitent un export puis un import.
+4. Lors des prochaines mises à jour, utilise **Administration → Mises à jour**. La vérification contacte GitHub à ta demande. Si la dernière version stable contient un exécutable, son lien de téléchargement apparaît avec son empreinte lorsqu’elle est disponible. Vérifie le fichier, enregistre ton travail, ferme l’application et remplace l’exécutable. Les préversions restent accessibles via le lien vers les versions publiées.
+
+L’application décompresse chaque version une seule fois sous `%LOCALAPPDATA%\PiVErt\versions`. Le profil d’interface WebView2 est conservé séparément sous `%LOCALAPPDATA%\PiVErt\WebView2`. Le serveur local ne reçoit aucune instruction de mise à jour automatique. Les exécutables compilés localement ne sont pas signés par un éditeur.
+
+## Shell et consoles
+
+Dans **Administration → Shell et consoles**, vérifie l’adresse HTTPS de Proxmox VE et le nom du nœud. Utilise **Ouvrir Proxmox** pour te connecter dans ton navigateur, puis ouvre le shell du nœud ou la console d’une instance. Depuis **Instances**, clique sur le nom puis sur **Console Proxmox** pour présélectionner un invité. La page propose xterm.js pour les nœuds et CT, et noVNC pour les VM, comme dans [Proxmox VE](https://github.com/proxmox/pve-manager/blob/master/www/manager6/Utils.js).
+
+La console fonctionne avec les droits du compte connecté à Proxmox. Les actions peuvent modifier le système. PiVErt ouvre la page officielle dans ton navigateur sans transmettre la clé SSH du collecteur ni exécuter de commande. L’invité peut demander sa propre connexion. Les réglages du shell sont indépendants du port SSH.
+
+## Règles OPNsense
+
+L’identifiant de la VM dans PiVErt sert à situer le routeur sur le schéma. L’autorisation d’ajouter une règle vient directement d’OPNsense.
+
+1. Dans **Système → Accès → Utilisateurs** sur OPNsense, choisis un compte dédié disposant des droits nécessaires au filtrage. Dans **Clés API**, crée une paire propre à PiVErt et garde le fichier téléchargé confidentiel. Le [guide officiel de création des clés](https://docs.opnsense.org/development/how-tos/api.html#creating-keys) détaille la procédure.
+2. Dans **Réseau → Règles OPNsense**, vérifie l’adresse HTTPS du pare-feu et importe le fichier `apikey.txt` ou remplis les deux champs manuellement. Pour une autorité privée, sélectionne son certificat public PEM de confiance. Pour un certificat autosigné, utilise le certificat public vérifié de l’appareil. Le nom du serveur doit correspondre. La validation TLS reste active.
+3. Pour conserver cet accès, déverrouille le coffre PiVErt ou crée-le, puis coche **Enregistrer cet accès dans le coffre chiffré** avant de te connecter. Sinon l’accès est temporaire. Chaque profil lie l’adresse, la clé API, le secret et le certificat éventuel. Le coffre est commun avec SSH et se verrouille après dix minutes d’inactivité. Les profils de pare-feu sont chiffrés séparément des clés SSH. Les projets et leurs exports ne contiennent pas ces accès.
+4. Choisis l’interface d’entrée, l’action, les IPv4 ou réseaux CIDR source et destination, le protocole TCP ou UDP et un port de destination. Vérifie les paramètres et le pare-feu cible dans l’aperçu. Il expire après deux minutes.
+5. **Créer la règle désactivée** ajoute une règle réelle via [l’API de filtrage](https://docs.opnsense.org/development/api/core/firewall.html). PiVErt vérifie le nom, envoie une seule création et relit le statut désactivé. En cas de réponse interrompue, vérifie la présence de la règle dans OPNsense avant toute nouvelle tentative.
+6. Dans OPNsense, vérifie la position de la règle, son interface et les autres modifications en attente avant d’activer la règle puis d’appliquer les changements. PiVErt ne recharge pas le pare-feu et ne modifie aucune règle existante.
+
+Le connecteur requiert les règles modernes de l’API de filtrage avec les actions `getRule`, `searchRule` et `addRule`. Les règles historiques et le NAT restent gérés dans OPNsense. Les consoles et ce connecteur sont réservés au mode personnel. La simulation et le fichier HTML autonome ne déclenchent aucune écriture.
 
 ### Passage à la graphie PiVErt
 

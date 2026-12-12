@@ -16,7 +16,8 @@ export async function fixture({ idleMs, app = makeServer } = {}) {
   const socket =
     process.platform === 'win32' ? '\\\\.\\pipe\\pivert-test-' + randomUUID() : join(directory, 'a.sock')
   const host = ssh2.utils.generateKeyPairSync('ed25519')
-  const hostKey = fingerprint(ssh2.utils.parseKey(host.public).getPublicSSH())
+  // Fingerprint the same ephemeral host key the fixture passes to the SSH server.
+  const hostKey = fingerprint(ssh2.utils.parseKey(host.private).getPublicSSH())
   const events = { commands: [], offers: [], signed: [], listings: 0, forwarded: 0 }
   const auth = {
     users: [],

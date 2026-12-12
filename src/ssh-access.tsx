@@ -262,7 +262,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
     onRead()
   }
   function choose(saved?: Profile) {
-    detail(false)
+    detail(saved?.detailed === true)
     setProfile(saved)
     setAccount(saved?.user ?? '')
     change(saved?.method ?? 'agent', saved)

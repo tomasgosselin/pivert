@@ -42,6 +42,9 @@ test('Mode personnel · le lien ouvre la bibliothèque, le cookie seul ne donne 
   const browser = { ...local, cookie: cookie.split(';')[0] }
   assert.equal((await get('projects/index', browser)).status, 200)
   assert.equal((await get('inventory', browser, 'POST')).status, 403)
+  for (const path of ['opnsense/profiles', 'opnsense/create', 'updates']) {
+    assert.equal((await get(path, browser, 'POST')).status, 403)
+  }
   assert.equal(
     (await get('ssh/status', { ...browser, 'x-pivert-tab': headers['x-pivert-tab'] }, 'POST')).status,
     403,
@@ -61,6 +64,14 @@ test('SSH · agent et coffre indisponibles en équipe, même pour un administrat
     assert.equal(result.status, 403)
   }
   assert.equal(f.events.listings, 0)
+  for (const path of ['opnsense/connect', 'opnsense/create', 'updates']) {
+    const res = await fetch(f.base + '/api/' + path, {
+      method: 'POST',
+      headers: { ...f.headers, 'x-pivert-user': 'admin', 'x-pivert-proxy': proxyToken },
+      body: '{}',
+    })
+    assert.equal(res.status, 403)
+  }
   assert.equal((await readdir(f.directory)).includes('ssh.sqlite'), false)
 })
 

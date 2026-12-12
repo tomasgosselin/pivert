@@ -12,6 +12,7 @@ import { join } from 'node:path'
 
 const verify = process.argv.includes('--check')
 const launch = process.argv.includes('--open')
+const desktop = process.argv.includes('--desktop')
 const port = verify ? 0 : Number(process.env.PVE_MANAGER_PORT || 4310)
 function fail(text) {
   console.error('PiVErt · ' + text)
@@ -42,6 +43,7 @@ function load(source, read) {
   }
 }
 const access = verify ? {} : load('PIVERT_ORIGIN, users.json, LDAP, OIDC', serverConfig)
+if (desktop && (access.users || access.publicOrigin)) fail('PiVErt Desktop · mode personnel uniquement')
 const localAI = !verify && process.env.PIVERT_LOCAL_AI === 'yes'
 // A loopback listener may be reachable by other OS accounts. Give the
 // launching user the SSH capability in a URL fragment, never a query parameter.
@@ -68,13 +70,18 @@ const server = load('PIVERT_*', () =>
 )
 const host = access.publicOrigin && process.env.PIVERT_LISTEN === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1'
 server.once('error', (error) => {
-  if (launch && error.code === 'EADDRINUSE') return server.listen(0, host)
+  if ((launch || desktop) && error.code === 'EADDRINUSE') return server.listen(0, host)
   if (error.code !== 'EADDRINUSE') throw error
   fail('port ' + port + ' occupé · already in use · PVE_MANAGER_PORT')
 })
 server.once('listening', async () => {
   const base = 'http://' + host + ':' + server.address().port
   const url = (access.publicOrigin ?? base) + '/#home' + (sshToken ? '?ssh=' + sshToken : '')
+  if (desktop) {
+    // Private pipe owned by the native window. EOF also stops an orphaned child.
+    process.stdout.write(url + '\n')
+    return
+  }
   if (sshToken) console.log('Lien privé de lancement · Keep this local link private')
   console.log('PiVErt · ' + url)
   if (verify) {
@@ -126,4 +133,8 @@ function stop() {
 }
 process.once('SIGINT', stop)
 process.once('SIGTERM', stop)
+if (desktop) {
+  process.stdin.once('end', stop)
+  process.stdin.resume()
+}
 server.listen(port, host)

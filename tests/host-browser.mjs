@@ -88,6 +88,19 @@ try {
   assert.equal(await main.locator('tbody tr').count(), 5)
   await click('atlas-lab')
   await modal.getByText('ssd-lab').waitFor()
+  await click('Console Proxmox', modal)
+  await main.getByRole('link', { name: 'Ouvrir la console' }).waitFor()
+  assert.equal(
+    await main.getByRole('link', { name: 'Ouvrir la console' }).getAttribute('href'),
+    'https://127.0.0.1:8006/?console=lxc&xtermjs=1&node=pve-lab&vmid=101',
+  )
+  await page.getByLabel('Console à ouvrir').selectOption('100')
+  assert.equal(
+    await main.getByRole('link', { name: 'Ouvrir la console' }).getAttribute('href'),
+    'https://127.0.0.1:8006/?console=kvm&novnc=1&node=pve-lab&vmid=100',
+  )
+  await nav('Instances')
+  await click('atlas-lab')
   await click('Fermer', modal)
   await mobile('instances')
   await nav('Topologie')
@@ -135,6 +148,7 @@ try {
   await click('Enregistrer', modal)
   await main.getByText(/Atelier 16 · r1/).waitFor()
   await nav('Connexion SSH')
+  assert.ok(await page.getByLabel('Relevé détaillé par SSH').isChecked())
   await click('Lire l’inventaire')
   await main.getByText(/La carte détaillée reste active/).waitFor()
   assert.equal(await button('Actualiser la carte active').count(), 0)

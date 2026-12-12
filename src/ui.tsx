@@ -1,4 +1,5 @@
 import { tr } from './messages.ts'
+import { l } from './locale.ts'
 import { createContext, useContext, useEffect, useRef, type ReactNode, type CSSProperties } from 'react'
 import { Box, Cloud, Database, Globe, House, Layers, Shield, X } from 'lucide-react'
 import {
@@ -57,6 +58,15 @@ export const pages = {
   get ssh() {
     return tr('Connexion SSH')
   },
+  get opnsense() {
+    return l('Règles OPNsense', 'OPNsense rules')
+  },
+  get terminal() {
+    return l('Shell et consoles', 'Shell and consoles')
+  },
+  get updates() {
+    return l('Mises à jour', 'Updates')
+  },
   get storage() {
     return tr('Stockages')
   },
@@ -78,7 +88,7 @@ export type UI = {
   lab: Lab
   open: (popup: Popup | null) => void
   save: (lab: Lab, message?: string) => void
-  go: (page: Page) => void
+  go: (page: Page, guestId?: number) => void
   deploy: (app?: string, zone?: string) => void
   inspect: (item: Instance) => void
   notify: (message: string) => void

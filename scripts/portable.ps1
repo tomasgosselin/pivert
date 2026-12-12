@@ -45,7 +45,7 @@ $files = @(
     'server/updates.mjs','package.json','docs/distribution.md','deploy/pivert.service','SECURITY.md','CONTRIBUTING.md',
     'server/integrations.mjs','src/automation-files.ts','scripts/pivert.mjs','integrations.example.json','catalog.example.json',
     'server/advice.mjs','server/http-json.mjs','models.example.json',
-    'server/operations.mjs',
+    'server/operations.mjs','server/opnsense.mjs',
     'server/access.mjs','server/identity.mjs','server/tokens.mjs',
     'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',
@@ -90,6 +90,9 @@ foreach ($name in $licenses) {
 if ($LASTEXITCODE -ne 0) { throw 'Local startup check failed.' }
 $release = $ArchiveName
 $archive = Join-Path $work $release
-[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+$exe = [System.IO.Path]::ChangeExtension($release, 'exe')
+$output = Join-Path $work $exe
+& (Join-Path $PSScriptRoot 'desktop.ps1') -Stage $stage -Archive $archive -Output $output
+Copy-Item -LiteralPath $output -Destination (Join-Path $root "dist/$exe") -Force
 Copy-Item -LiteralPath $archive -Destination (Join-Path $root "dist/$release") -Force
-Get-FileHash -LiteralPath $archive -Algorithm SHA256 | Format-List
+Get-FileHash -LiteralPath $archive,$output -Algorithm SHA256 | Format-List

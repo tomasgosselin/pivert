@@ -34,6 +34,9 @@ import {
   Sun,
   X,
   FlaskConical,
+  BrickWall,
+  SquareTerminal,
+  DownloadCloud,
   Workflow,
 } from 'lucide-react'
 import {
@@ -67,14 +70,18 @@ import './theme.css'
 import './assistant.css'
 import './fleet.css'
 import './inventory.css'
+import './administration.css'
 
 const Projects = lazy(() => import('./Projects.tsx'))
 const SSH = lazy(() => import('./ssh.tsx'))
+const Opnsense = lazy(() => import('./Opnsense.tsx'))
+const Administration = lazy(() => import('./Administration.tsx'))
+const personal = (page: Page) => ['terminal', 'opnsense', 'updates'].includes(page)
 const storageKey = 'pve-manager.demo.v1'
 const groups: [string, Page[]][] = [
   ['Infrastructure', ['home', 'projects', 'explore', 'instances', 'storage']],
-  ['Réseau', ['map', 'zones', 'firewall']],
-  ['Administration', ['ssh']],
+  ['Réseau', ['map', 'zones', 'firewall', 'opnsense']],
+  ['Administration', ['ssh', 'terminal', 'updates']],
 ]
 const demoGroups: [string, Page[]][] = [
   ['Simulation', ['home', 'instances', 'catalog']],
@@ -92,6 +99,9 @@ const icons = {
   access: ShieldCheck,
   history: HistoryIcon,
   ssh: KeyRound,
+  opnsense: BrickWall,
+  terminal: SquareTerminal,
+  updates: DownloadCloud,
   storage: HardDrive,
   firewall: Shield,
 }
@@ -144,7 +154,7 @@ function Sidebar({
   switchMode: (demo: boolean) => void
 }) {
   const { lab, go, open, focus } = useUI()
-  const { team } = useContext(RuntimeContext)
+  const { team, ssh } = useContext(RuntimeContext)
   const name = demo
     ? host.name + ' ' + tr('· démo')
     : (map?.report.name ?? l('Choisir un hôte', 'Choose a host'))
@@ -177,27 +187,29 @@ function Sidebar({
           .map(([group, items]) => (
             <div className="nav-group" key={group}>
               <div className="nav-title">{tr(group)}</div>
-              {items.map((key) => {
-                const Icon = icons[key]
-                return (
-                  <button
-                    key={key}
-                    title={pages[key]}
-                    aria-label={pages[key]}
-                    aria-current={page === key ? 'page' : undefined}
-                    onClick={() => {
-                      focus('')
-                      go(key)
-                    }}
-                  >
-                    <Icon size={18} />
-                    <span>{pages[key]}</span>
-                    {key === 'instances' && (demo || map) && (
-                      <small>{demo ? lab.instances.length : map?.report.guests.length}</small>
-                    )}
-                  </button>
-                )
-              })}
+              {items
+                .filter((key) => ssh || !personal(key))
+                .map((key) => {
+                  const Icon = icons[key]
+                  return (
+                    <button
+                      key={key}
+                      title={pages[key]}
+                      aria-label={pages[key]}
+                      aria-current={page === key ? 'page' : undefined}
+                      onClick={() => {
+                        focus('')
+                        go(key)
+                      }}
+                    >
+                      <Icon size={18} />
+                      <span>{pages[key]}</span>
+                      {key === 'instances' && (demo || map) && (
+                        <small>{demo ? lab.instances.length : map?.report.guests.length}</small>
+                      )}
+                    </button>
+                  )
+                })}
             </div>
           ))}
       </nav>
@@ -236,7 +248,7 @@ function Sidebar({
 }
 function SearchDialog({ demo, board }: { demo: boolean; board: Board }) {
   const { lab, go, inspect, deploy, focus, open } = useUI()
-  const { team } = useContext(RuntimeContext)
+  const { team, ssh } = useContext(RuntimeContext)
   const [query, set] = useState('')
   const items = demo
     ? [
@@ -283,7 +295,7 @@ function SearchDialog({ demo, board }: { demo: boolean; board: Board }) {
     ...items,
     ...(demo ? demoGroups : groups)
       .flatMap(([, keys]) => keys)
-      .filter((id) => !team || id !== 'ssh')
+      .filter((id) => (!team || id !== 'ssh') && (ssh || !personal(id)))
       .map((id) => ({
         title: pages[id],
         detail: 'Page',
@@ -451,6 +463,8 @@ function Dialogs({
 }
 function App() {
   const user = useContext(UserContext)
+  const { ssh } = useContext(RuntimeContext)
+  const [terminalGuest, selectGuest] = useState<number>()
   const [lang, changeLang] = useState(language)
   useLayoutEffect(() => {
     setLanguage(lang)
@@ -501,7 +515,10 @@ function App() {
     if (location.hash !== hash) location.hash = hash
     window.scrollTo(0, 0)
   }
-  const go = (next: Page) => navigate(next, demo)
+  const go = (next: Page, guestId?: number) => {
+    selectGuest(next === 'terminal' ? guestId : undefined)
+    navigate(next, demo)
+  }
   const switchMode = (simulation: boolean, next: Page = 'home') => {
     focus('')
     navigate(next, simulation)
@@ -555,13 +572,20 @@ function App() {
   const library = useLibrary(notify)
   const { board, update: setBoard } = library
   const activeHost = useHost(library)
+  useEffect(() => {
+    const bridge = (window as Window & { chrome?: { webview?: { postMessage: (s: string) => void } } })
+      .chrome?.webview
+    bridge?.postMessage(library.dirty ? 'dirty' : 'saved')
+  }, [library.dirty])
   const fleet = page === 'projects'
   const diagnostic = page === 'storage' || page === 'firewall'
   const View = demo && page in views ? views[page as keyof typeof views] : null
   const name = demo
     ? host.name
-    : page === 'ssh'
-      ? 'Administration'
+    : page === 'ssh' || personal(page)
+      ? page === 'opnsense'
+        ? tr('Réseau')
+        : 'Administration'
       : fleet || library.empty
         ? 'Infrastructure'
         : board.report.name
@@ -615,7 +639,11 @@ function App() {
               <kbd>Ctrl K</kbd>
             </button>
             <span className="divider" />
-            {demo || (board.report.sample && !fleet && page !== 'ssh') ? (
+            {personal(page) ? (
+              <span className="tag neutral">
+                {page === 'opnsense' ? 'API HTTPS' : page === 'terminal' ? 'Proxmox VE' : 'PiVErt'}
+              </span>
+            ) : demo || (board.report.sample && !fleet && page !== 'ssh') ? (
               <button className="mode" onClick={() => open({ type: 'host' })}>
                 <FlaskConical size={14} />
                 {demo ? 'Simulation' : tr('Exemple fictif')}
@@ -692,6 +720,32 @@ function App() {
                 <Exploration board={board} update={setBoard} library={library} />
               ) : page === 'ssh' ? (
                 <SSH host={activeHost} library={library} />
+              ) : personal(page) && !ssh ? (
+                <Notice>
+                  {l(
+                    'Ouvre PiVErt en mode personnel sur ton poste.',
+                    'Open PiVErt in personal mode on your computer.',
+                  )}
+                </Notice>
+              ) : page === 'opnsense' ? (
+                <Opnsense />
+              ) : page === 'terminal' || page === 'updates' ? (
+                <Administration
+                  key={
+                    page +
+                    '-' +
+                    (terminalGuest ?? '') +
+                    '-' +
+                    (library.active?.id ?? '') +
+                    '-' +
+                    board.report.name
+                  }
+                  page={page}
+                  guestId={terminalGuest}
+                  board={board}
+                  host={activeHost}
+                  project={library.active?.id}
+                />
               ) : View ? (
                 <View />
               ) : (
@@ -704,7 +758,9 @@ function App() {
           <Assistant
             open={assistant}
             close={() => showAssistant(false)}
-            source={demo ? lab : fleet || page === 'ssh' || library.empty ? null : board}
+            source={
+              demo ? lab : fleet || page === 'ssh' || personal(page) || library.empty ? null : board
+            }
             update={setBoard}
           />
         )}

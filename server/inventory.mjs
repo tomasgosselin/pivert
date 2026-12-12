@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { inventoryCommand } from '../src/host.ts'
 import { parseReport } from '../src/exploration.ts'
+import { dataDir } from './projects.mjs'
 
 const run = promisify(execFile)
 const configURL = new URL('../host.local.json', import.meta.url)
@@ -38,7 +39,14 @@ export function parseConfig(c) {
 }
 export async function localConfig() {
   try {
-    return parseConfig(JSON.parse(await readFile(configURL, 'utf8')))
+    return parseConfig(
+      JSON.parse(
+        await readFile(
+          process.argv.includes('--desktop') ? join(dataDir(), 'host.local.json') : configURL,
+          'utf8',
+        ),
+      ),
+    )
   } catch (e) {
     if (e.code === 'ENOENT') return null
     throw e

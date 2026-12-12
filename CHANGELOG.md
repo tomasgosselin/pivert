@@ -2,6 +2,10 @@
 
 ## En préparation
 
+- PiVErt Desktop pour Windows x64 réutilise la bibliothèque, les profils et le coffre de la version portable. Une fenêtre WebView2 démarre et arrête le serveur personnel. L’écran de mise à jour vérifie les versions stables et propose le téléchargement de l’exécutable quand il est publié.
+- En mode personnel, **Shell et consoles** ouvre les consoles officielles du nœud, des CT et des VM dans le navigateur. Les profils SSH enregistrés conservent le choix du relevé détaillé. L’aperçu indique quand actualiser la carte active.
+- **Règles OPNsense** utilise une clé API distincte, temporaire ou enregistrée dans le coffre chiffré. Après vérification et confirmation, le connecteur crée et relit une règle entrante IPv4 TCP ou UDP désactivée. Son activation reste manuelle dans OPNsense. Le parcours et les refus ont été testés sur une API simulée.
+- Le lancement de l’exécutable et la reprise de projets, de révisions et du coffre ont été contrôlés sous Windows avec des données de test. L’ouverture des consoles a été vérifiée au niveau des liens. Aucun changement de pare-feu réel pendant ces essais.
 - La vue d’ensemble, les instances, la recherche et la topologie utilisent le relevé de l’hôte sélectionné. Le sélecteur ouvre aussi les inventaires enregistrés. La simulation se lance depuis une entrée dédiée. En mode personnel et hors ligne, le navigateur rouvre le dernier projet enregistré sans lancer de connexion SSH.
 - La lecture SSH détaillée facultative collecte les interfaces, les bridges, les VLAN, les disques et une synthèse du filtrage. Une clé limitée aux ressources garde son périmètre. Le parcours a été testé avec un serveur SSH local et 16 instances fictives. La validation sur un nœud Proxmox réel reste à faire.
 - En mode personnel, le lien privé du lanceur ouvre une session pour l’API locale. La lecture par `host.local.json` exige aussi ce lien. En équipe, un rappel invite à enregistrer la carte dans les dix dernières minutes de la session.

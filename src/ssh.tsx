@@ -207,6 +207,14 @@ export default function SSH({ host, library }: { host: Host; library: Library })
                 {l('Réseaux observés', 'Observed networks')} · {observed(reading.report).length}
               </span>
             </div>
+            {same && !limited && (
+              <Notice>
+                {l(
+                  'Le nouveau relevé est en aperçu. Clique sur « Actualiser la carte active » pour mettre à jour la topologie, puis enregistre la carte.',
+                  'This inventory is a preview. Choose “Update active map” to refresh the topology, then save the map.',
+                )}
+              </Notice>
+            )}
             <div className="table-scroll">
               <table>
                 <thead>
@@ -262,7 +270,11 @@ export default function SSH({ host, library }: { host: Host; library: Library })
           <button className="link" onClick={() => go('explore')}>
             {tr('Pas de clé dédiée ? Explorer un relevé sans connexion permanente →')}
           </button>
-          {!config?.configured && <small>{tr('Aucun accès SSH actif')}</small>}
+          {!config?.configured && (
+            <small>
+              {l('Le fichier host.local.json est facultatif.', 'The host.local.json file is optional.')}
+            </small>
+          )}
           <button disabled={loading} className="link" onClick={() => void load()}>
             {l('Relire host.local.json', 'Reload host.local.json')}
           </button>

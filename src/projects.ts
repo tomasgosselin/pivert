@@ -1,3 +1,4 @@
+import { cleanPlan, type Lease } from './ipam.ts'
 import { normalizeInfra, type Infra } from './infra.ts'
 import { l } from './locale.ts'
 import {
@@ -26,6 +27,7 @@ export function cleanMeta(raw: Meta = {}) {
 export type Project = {
   infra?: Infra
   restores?: { vmid: number; ok: boolean; at: number }[]
+  addresses?: Lease[]
   meta?: Meta
   id: string
   rev: number
@@ -109,6 +111,7 @@ export function normalizeProject(p: Project): Project {
     saved: p.saved,
     name: caption(p.name),
     meta: cleanMeta(p.meta),
+    addresses: cleanPlan(p.addresses),
     ...(p.infra ? { infra: normalizeInfra(p.infra) } : {}),
     restores: Array.isArray(p.restores)
       ? p.restores

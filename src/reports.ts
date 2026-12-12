@@ -39,6 +39,19 @@ export function tables(projects: Project[]) {
   const checks: Table = [
     ['Client', l('Hôte', 'Host'), l('Ressource', 'Resource'), l('Constat', 'Finding'), 'Action'],
   ]
+  const ipam: Table = [
+    [
+      'Client',
+      l('Hôte', 'Host'),
+      'Segment',
+      'CIDR',
+      'Type',
+      l('Nom', 'Name'),
+      'IP',
+      l('Fin', 'End'),
+      l('Dépend de', 'Depends on'),
+    ],
+  ]
   const volumes: Table = [
     [
       'Client',
@@ -53,6 +66,8 @@ export function tables(projects: Project[]) {
     const { report } = p.board,
       m = p.meta ?? {},
       client = m.client ?? ''
+    for (const r of p.addresses ?? [])
+      ipam.push([client, report.name, r.segment, r.network, r.kind, r.name, r.start, r.end, r.depends])
     for (const g of report.guests)
       inventory.push([
         client,
@@ -86,6 +101,7 @@ export function tables(projects: Project[]) {
   return {
     [l('Inventaire', 'Inventory')]: inventory,
     Interfaces: adapters,
+    IPAM: ipam,
     [l('Stockages', 'Storage')]: volumes,
     Audit: checks,
   }

@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 1.9.0
+
+- Gestion déclarative des sous-réseaux IPv4 et IPv6, plages DHCP, réservations, équipements et dépendances. Connecteurs OPNsense en lecture seule et export des adresses.
+
 ## 1.8.0
 
 - [Mode serveur](docs/serveur.md) facultatif, comptes et groupes locaux, TOTP, permissions par client ou projet, journal et identité déléguée à un proxy. Dockerfile et Compose avec contrôle de construction dans la CI.

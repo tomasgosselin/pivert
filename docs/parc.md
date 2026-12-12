@@ -91,6 +91,12 @@ Le journal des restaurations enregistre les résultats déclarés par l’opéra
 
 Consulte [l’installation serveur](serveur.md) pour les comptes, les groupes, le second facteur et le partage avec un client.
 
+## IPAM et OPNsense
+
+Ouvre **IPAM** dans une fiche du parc. Associe un segment à un réseau CIDR aligné. Ajoute réservations, plages DHCP, équipements, routeurs et dépendances, puis **Enregistrer le plan**. Les adresses sont normalisées en IPv4 ou IPv6. Les doublons et intersections de plages sont contrôlés par segment. La vérification entre projets porte sur les cartes visibles du même client et du même site. Elle ne verrouille pas le réseau réel. Le classeur inclut un onglet IPAM.
+
+Dans un profil REST, le champ facultatif `routers` accepte jusqu’à 16 entrées de la forme `{"name":"OPN-01","url":"https://opn.example.net","tokenEnv":"PIVERT_OPN_TOKEN"}`. Place la paire `clé:secret` dans cette variable côté serveur. Un chemin absolu `caFile` est accepté. Le connecteur consulte la [vue d’ensemble des interfaces OPNsense](https://docs.opnsense.org/development/api/core/interfaces.html) avec un GET. L’écran IPAM distingue les interfaces lues du plan manuel. Aucun bail ni règle n’est écrit.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

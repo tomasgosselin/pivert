@@ -33,6 +33,9 @@ export function config(entry) {
       keep <= 1000,
   )
   return {
+    routers: (entry.routers ?? [])
+      .slice(0, 16)
+      .map((r) => ({ ...backupConfig({ ...r, datastore: 'unused' }), name: caption(r.name) })),
     pbs: entry.pbs ? backupConfig(entry.pbs) : undefined,
     auditUsers: entry.auditUsers === true,
     id: entry.id,
@@ -134,6 +137,22 @@ function parseGuest(g, cfg) {
   }
   return { ...g, ports, disks, unprivileged: g.kind === 'CT' ? flag(cfg.unprivileged) : null }
 }
+export async function router(profile, read = request) {
+  const token = process.env[profile.tokenEnv]
+  ensure(typeof token === 'string' && /^[^:\s]+:[^\s]+$/.test(token))
+  const data = await read(profile.url + '/api/interfaces/overview/interfaces_info', {
+    ca: profile.caFile ? readFileSync(profile.caFile) : undefined,
+    headers: { Authorization: 'Basic ' + Buffer.from(token).toString('base64') },
+  })
+  ensure(Array.isArray(data.rows))
+  return data.rows
+    .slice(0, 512)
+    .map((v) => ({
+      name: v.description || v.device,
+      status: v.status,
+      address: [v.addr4, v.addr6].filter(Boolean).join(' · ') || '—',
+    }))
+}
 export async function inspectCluster(profile, optional, resources, backupReader = readPBS) {
   const base = '/nodes/' + profile.node
   const [state, jobs, version, updates, users, acl, snapshots] = await Promise.all([
@@ -146,7 +165,14 @@ export async function inspectCluster(profile, optional, resources, backupReader 
     profile.pbs ? backupReader(profile.pbs).catch(() => null) : null,
   ])
   const cluster = Array.isArray(state) ? state.find((row) => row.type === 'cluster') : null
+  const routers = await Promise.all(
+    (profile.routers ?? []).map(async (r) => ({
+      name: r.name,
+      interfaces: await router(r).catch(() => null),
+    })),
+  )
   return normalizeInfra({
+    routers,
     cluster: cluster?.name,
     quorate: flag(cluster?.quorate),
     nodes: Array.isArray(state)

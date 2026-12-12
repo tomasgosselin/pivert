@@ -20,6 +20,7 @@ export type Infra = {
   users: { name: string; enabled: boolean | null }[] | null
   acl: { scope: string; role: string; subject: string }[] | null
   templates: { type: string; name: string; id: number }[]
+  routers?: { name: string; interfaces: { name: string; status: string; address: string }[] | null }[]
   sdn: string[]
 }
 const label = (v: unknown) =>
@@ -75,6 +76,18 @@ export function normalizeInfra(i?: Infra): Infra | undefined {
       rows(i.templates)
         ?.filter((t) => Number.isSafeInteger(t.id))
         .map((t) => ({ name: label(t.name), id: t.id, type: label(t.type) })) ?? [],
+    routers:
+      rows(i.routers)
+        ?.slice(0, 16)
+        .map((r) => ({
+          name: label(r.name),
+          interfaces:
+            rows(r.interfaces)?.map((v) => ({
+              name: label(v.name),
+              status: label(v.status),
+              address: label(v.address),
+            })) ?? null,
+        })) ?? [],
     sdn: rows(i.sdn)?.map(label) ?? [],
   }
 }

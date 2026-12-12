@@ -100,7 +100,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Documentation automatique de l'infrastructure
 - [x] Génération d'un dossier technique par client
 - [x] Rapports personnalisables avec logo et identité visuelle
-- [ ] Génération de tableaux d'adressage IP
+- [x] Génération de tableaux d'adressage IP
 - [x] Rapports de changements entre deux inventaires
 - [x] Génération et envoi automatique de rapports
 
@@ -120,17 +120,17 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 🌍 Gestion réseau avancée
 
-- [ ] Gestion de plusieurs bridges
-- [ ] Gestion de plusieurs interfaces par instance
-- [ ] Prise en charge d'IPv6
-- [ ] Prise en charge des sous-réseaux CIDR personnalisés
-- [ ] Gestion centralisée des adresses IP (IPAM)
-- [ ] Visualisation des plages DHCP
-- [ ] Gestion des réservations IP
-- [ ] Cartographie des équipements physiques
-- [ ] Visualisation des dépendances entre services
-- [ ] Gestion de plusieurs VM OPNsense
-- [ ] Intégration de l'API OPNsense
+- [x] Gestion de plusieurs bridges
+- [x] Gestion de plusieurs interfaces par instance
+- [x] Prise en charge d'IPv6
+- [x] Prise en charge des sous-réseaux CIDR personnalisés
+- [x] Gestion centralisée des adresses IP (IPAM)
+- [x] Visualisation des plages DHCP
+- [x] Gestion des réservations IP
+- [x] Cartographie des équipements physiques
+- [x] Visualisation des dépendances entre services
+- [x] Gestion de plusieurs VM OPNsense
+- [x] Intégration de l'API OPNsense
 - [x] Intégration du SDN Proxmox
 
 ## ⚙️ Administration et déploiement réel

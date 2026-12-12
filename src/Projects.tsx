@@ -1,3 +1,4 @@
+import { AddressBook } from './AddressBook.tsx'
 import { Cluster } from './Cluster.tsx'
 import { Reports } from './ReportsPanel.tsx'
 import { Health, Notifications } from './Health.tsx'
@@ -478,6 +479,14 @@ export function Projects({ library, board }: { library: Library; board: Board })
               {p.meta && <small>{Object.values(p.meta).join(' / ')}</small>}
               <h3>{p.name}</h3>
               <Health project={p} />
+              <AddressBook
+                p={p}
+                projects={projects}
+                refresh={(next) => {
+                  if (library.active?.id === p.id && !library.dirty) library.attach(next)
+                  library.reload()
+                }}
+              />
               <Cluster p={p} reload={library.reload} />
               {!!matches.length && (
                 <details className="pv-matches" open={matches.length < 6}>

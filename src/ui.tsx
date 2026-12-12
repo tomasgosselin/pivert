@@ -21,6 +21,9 @@ import {
 import { type Lab, type Zone, type Instance, type Draft } from './model.ts'
 
 export const pages = {
+  get projects() {
+    return tr('Mon parc')
+  },
   get home() {
     return tr('Vue d’ensemble')
   },

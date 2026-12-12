@@ -1,0 +1,66 @@
+.pv-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.pv-stack .heading {
+  margin: 0;
+}
+.pv-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.pv-list > .split,
+.pv-row {
+  padding: 16px 21px;
+}
+.pv-row {
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.pv-row > svg,
+.pv-list h2 > svg,
+.pv-blank > svg {
+  color: var(--orange-text);
+}
+.pv-title {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pv-title small {
+  margin-top: 4px;
+}
+.pv-blank {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 36px 20px;
+  text-align: center;
+  border-top: 1px solid var(--line);
+}
+.pv-blank button {
+  margin-top: 8px;
+}
+.pv-stack .actions {
+  max-width: 100%;
+}
+.pv-stack .notice {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 550px) {
+  .pv-row,
+  .pv-list > .split {
+    padding: 14px;
+  }
+  .pv-row .actions {
+    gap: 5px;
+  }
+  .pv-row .secondary {
+    padding: 0 10px;
+  }
+}

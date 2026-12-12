@@ -36,18 +36,18 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## 📸 Historisation et suivi des changements
 
-- [ ] Sauvegarde permanente des inventaires
-- [ ] Base de données locale
+- [x] Sauvegarde permanente des inventaires
+- [x] Base de données locale
 - [ ] Inventaires automatiques planifiés
-- [ ] Conservation configurable de l'historique
+- [x] Conservation configurable de l'historique
 - [ ] Comparaison entre deux dates
 - [ ] Détection des VM et CT ajoutés ou supprimés
 - [ ] Détection des modifications de ressources
 - [ ] Détection des changements de VLAN et de bridge
 - [ ] Détection des changements de configuration réseau
 - [ ] Historique graphique de l'infrastructure
-- [ ] Sauvegarde et restauration des cartographies
-- [ ] Gestion de versions des configurations souhaitées
+- [x] Sauvegarde et restauration des cartographies
+- [x] Gestion de versions des configurations souhaitées
 
 ## 📊 Supervision et métriques
 

@@ -1,5 +1,10 @@
 # Journal des versions de Pivert
 
+## 1.1.0
+
+- Bibliothèque de projets et versions dans SQLite ou IndexedDB. Sauvegarde automatique facultative, export d’une version et restauration sous une nouvelle identité.
+- Contrôle des modifications concurrentes et rétention par projet. [Mode d’emploi](docs/parc.md).
+
 ## 1.0.0
 
 - Centralisation de la version affichée et vérification de la compilation autonome.

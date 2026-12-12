@@ -2,6 +2,7 @@ import { tr } from './messages.ts'
 import { l } from './locale.ts'
 import { useState, type DragEvent } from 'react'
 import {
+  Save,
   ArrowRight,
   Box,
   Cable,
@@ -468,7 +469,11 @@ type Mode =
   | { name: 'import' | 'reset' | 'role' }
   | { name: 'lane'; lane?: Lane }
   | { name: 'assign'; item: Placement }
-export function Exploration({ board, update }: Props) {
+export function Exploration({
+  board,
+  update,
+  library,
+}: Props & { library: import('./Projects.tsx').Library }) {
   const { notify } = useUI()
   const [mode, setMode] = useState<Mode>()
   const [tab, setTab] = useState<'map' | 'compare' | 'checks'>('map')
@@ -527,6 +532,11 @@ export function Exploration({ board, update }: Props) {
           <Workflow size={16} />
           {tr('Nouvelle carte')}
         </button>
+        <button className="secondary" disabled={library.busy} onClick={() => library.showSave()}>
+          <Save size={16} />
+          {l('Enregistrer', 'Save')}
+          {library.dirty ? ' *' : ''}
+        </button>
         <button className="primary" onClick={() => setMode({ name: 'import' })}>
           <Upload size={16} />
           {tr('Importer un relevé')}
@@ -536,14 +546,11 @@ export function Exploration({ board, update }: Props) {
         <div className="board-tools">
           <div className="report-id">
             <Server size={19} />
-            <b>{report.name}</b>
+            <b>{library.active ? library.active.name + ' · r' + library.active.rev : report.name}</b>
             <span className={'tag ' + (source === 'example' ? 'amber' : 'blue')}>{origin[source]}</span>
           </div>
           <div className="actions">
-            <button
-              className="secondary"
-              onClick={() => download('pivert-comparaison', summary(board))}
-            >
+            <button className="secondary" onClick={() => download('pivert-comparaison', summary(board))}>
               <Download size={15} />
               {tr('Exporter')}
             </button>

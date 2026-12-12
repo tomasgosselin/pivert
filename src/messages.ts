@@ -588,6 +588,7 @@ const english: Record<string, string> = {
   'Lecture déjà en cours.': 'A read is already in progress.',
   'Lecture impossible. Vérifie la clé, l’empreinte, les permissions et la présence d’un seul nœud.':
     'Unable to read inventory. Check the key, host fingerprint, permissions and single-node configuration.',
+  'Mon parc': 'My fleet',
   vers: 'to',
   aucun: 'none',
   nouveau: 'new',

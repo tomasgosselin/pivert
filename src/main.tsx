@@ -1,7 +1,9 @@
+import { Projects, useLibrary } from './Projects.tsx'
 import { tr } from './messages.ts'
 import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Folders,
   AppWindow,
   Boxes,
   PanelLeft,
@@ -58,14 +60,16 @@ import './forms.css'
 import './explore.css'
 import './theme.css'
 import './assistant.css'
+import './fleet.css'
 
 const storageKey = 'pve-manager.demo.v1'
 const groups: [string, Page[]][] = [
-  ['Infrastructure', ['home', 'explore', 'instances', 'storage', 'catalog']],
+  ['Infrastructure', ['home', 'projects', 'explore', 'instances', 'storage', 'catalog']],
   ['Réseau', ['map', 'zones', 'access', 'firewall']],
   ['Administration', ['history', 'ssh']],
 ]
 const icons = {
+  projects: Folders,
   home: LayoutDashboard,
   explore: Workflow,
   instances: Boxes,
@@ -505,9 +509,12 @@ function App() {
     focusZone,
     focus,
   }
+  const library = useLibrary(board, setBoard, notify)
+  const fleet = page === 'projects'
   const diagnostic = page === 'storage' || page === 'firewall'
-  const map = page === 'explore' || diagnostic ? board : undefined
-  const View = page === 'explore' || page === 'ssh' || diagnostic ? null : views[page]
+  const map = fleet || page === 'explore' || diagnostic ? board : undefined
+  const View =
+    page === 'projects' || page === 'explore' || page === 'ssh' || diagnostic ? null : views[page]
   return (
     <AppContext.Provider value={ui}>
       <div
@@ -538,7 +545,7 @@ function App() {
               <span>
                 {page === 'ssh'
                   ? 'Administration'
-                  : page === 'explore' || diagnostic
+                  : fleet || page === 'explore' || diagnostic
                     ? 'Infrastructure'
                     : host.name}
               </span>
@@ -556,7 +563,7 @@ function App() {
               <kbd>Ctrl K</kbd>
             </button>
             <span className="divider" />
-            {page === 'explore' || diagnostic ? (
+            {fleet || page === 'explore' || diagnostic ? (
               <span className="mode ssh-mode">
                 <ShieldCheck size={15} />
                 {tr('Carte locale')}
@@ -625,10 +632,14 @@ function App() {
             </button>
           </header>
           <main>
-            {diagnostic ? (
+            {library.error && <Notice error>{library.error}</Notice>}
+            {library.dialog}
+            {page === 'projects' ? (
+              <Projects board={board} library={library} />
+            ) : diagnostic ? (
               <Diagnostics storage={page === 'storage'} board={board} update={setBoard} />
             ) : page === 'explore' ? (
-              <Exploration board={board} update={setBoard} />
+              <Exploration board={board} update={setBoard} library={library} />
             ) : page === 'ssh' ? (
               <SSH
                 explore={(report) => {
@@ -650,7 +661,7 @@ function App() {
         <Assistant
           open={assistant}
           close={() => showAssistant(false)}
-          source={map ?? (page === 'ssh' ? null : lab)}
+          source={fleet ? null : (map ?? (page === 'ssh' ? null : lab))}
           update={setBoard}
         />
         {popup && <Dialogs popup={popup} board={board} />}

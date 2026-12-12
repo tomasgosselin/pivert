@@ -49,6 +49,7 @@ $files = @(
     'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',
     'server/projects.mjs','src/projects.ts',
+    'server/ssh.mjs','server/ssh-vault.mjs','server/ssh-keys.mjs',
     'server/app.mjs','server/assistant.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
     'src/assistant-data.ts','src/catalog.ts','src/exploration.ts','src/host.ts','src/locale.ts','src/messages.ts','src/model.ts',
     'scripts/releve.mjs','scripts/releve.py',
@@ -75,6 +76,8 @@ foreach ($pkg in @('nodemailer','yaml','fflate')) {
 }
 & (Join-Path $stage 'node.exe') (Join-Path $root 'scripts/portable-auth.mjs') $stage
 if ($LASTEXITCODE -ne 0) { throw 'Identity provider modules unavailable' }
+& (Join-Path $stage 'node.exe') (Join-Path $root 'scripts/ssh-runtime.mjs') $stage
+if ($LASTEXITCODE -ne 0) { throw 'SSH runtime packaging failed.' }
 $assets = Join-Path $stage 'dist/assets'
 $null = New-Item -ItemType Directory -Path $assets
 Get-ChildItem -LiteralPath (Join-Path $root 'dist/assets') -File |

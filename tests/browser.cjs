@@ -97,6 +97,7 @@ async function test() {
     await click('Close')
     await button('Français').click()
     await page.reload()
+    await button('Activer le thème clair').waitFor()
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
     await button('Activer le thème clair').click()
     await page.reload()

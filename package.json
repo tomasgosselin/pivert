@@ -17,7 +17,7 @@
     "releve": "node scripts/releve.mjs",
     "pivert": "node scripts/pivert.mjs",
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "node tests/browser.cjs && node tests/library.cjs && node tests/fleet-browser.cjs",
+    "test:browser": "node tests/browser.cjs && node tests/library.cjs && node tests/fleet-browser.cjs && node tests/ssh-browser.mjs",
     "format": "prettier --write src server tests scripts index.html vite.config.ts"
   },
   "dependencies": {
@@ -31,6 +31,7 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "simple-icons": "^16.5.0",
+    "ssh2": "^1.17.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

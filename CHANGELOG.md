@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## En préparation
+
+- Inventaire SSH local avec sélection d’une identité de l’agent OpenSSH, génération ou import dans un coffre chiffré et clé à usage unique. Vérification stricte de l’empreinte Ed25519 du nœud. Le connecteur par fichier reste disponible.
+
 ## 2.3.0-rc.2
 
 - Démo autonome de trois hôtes, deux clients et quatorze jours d’historique. Cartographie des segments communs jusqu’aux interfaces des invités.

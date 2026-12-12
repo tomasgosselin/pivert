@@ -1,3 +1,5 @@
+export const inventoryCommand = '/usr/bin/pvesh get /cluster/resources --output-format json'
+
 export type Disk = { slot: string; storage: string }
 export type Store = {
   storage: string

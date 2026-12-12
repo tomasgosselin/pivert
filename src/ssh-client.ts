@@ -1,0 +1,129 @@
+import { l } from './locale.ts'
+import type { Inventory } from './ssh.tsx'
+
+export type Identity = { name: string; type: string; fingerprint: string; publicKey: string }
+export type Method = 'agent' | 'vault' | 'once'
+export type Profile = {
+  host: string
+  user: string
+  port: number
+  opnsenseVmid: number | null
+  hostKey: string
+  method: 'agent' | 'vault'
+  identity: string
+}
+export type VaultStatus = {
+  exists: boolean
+  expires: number | null
+  keys: Identity[]
+  profiles: Profile[]
+}
+export type Reply = VaultStatus & { agents?: Identity[]; added?: Identity; data?: Inventory }
+
+// Remove the private launcher fragment before the router and any share/export UI
+// read location. No key, passphrase or launch capability in browser storage.
+const launch =
+  location.hostname === '127.0.0.1' && /^#(explore|ssh)\?ssh=([\w-]{43})$/.exec(location.hash)
+if (launch) history.replaceState(null, '', '#' + launch[1])
+export const launched = !!launch
+const tab = launch ? crypto.randomUUID() : ''
+
+export async function sshRequest(action: string, body: object): Promise<Reply> {
+  if (!launch) throw new Error('launch')
+  const response = await fetch('/api/ssh/' + action, {
+    method: 'POST',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: {
+      'X-PVE-Request': 'local',
+      'X-Pivert-SSH': launch[2],
+      'X-Pivert-Tab': tab,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  if (response.status === 403) throw new Error('launch')
+  const answer = await response.json()
+  if (!response.ok) throw new Error(answer.error)
+  return answer
+}
+export function sshMessage(code: string) {
+  const messages: Record<string, string> = {
+    launch: l(
+      'Rouvre le lien privé affiché par Start.cmd ou pnpm start pour activer le coffre et l’agent dans cet onglet.',
+      'Reopen the private link from Start.cmd or pnpm start to enable the vault and agent in this tab.',
+    ),
+    locked: l(
+      'Le coffre est verrouillé. Déverrouille-le dans cet onglet.',
+      'The vault is locked. Unlock it in this tab.',
+    ),
+    password: l(
+      'Utilise une phrase de 14 à 512 caractères.',
+      'Use a passphrase between 14 and 512 characters.',
+    ),
+    match: l('Les deux phrases ne correspondent pas.', 'The passphrases do not match.'),
+    unlock: l(
+      'Phrase incorrecte ou coffre endommagé. Le coffre reste fermé.',
+      'Wrong passphrase or damaged vault. The vault stays locked.',
+    ),
+    changed: l(
+      'Les données ont changé. Rouvre la rubrique Connexion SSH.',
+      'The data has changed. Reopen SSH connection.',
+    ),
+    key: l(
+      'Clé privée ou phrase de clé invalide. Vérifie le format OpenSSH, Ed25519, ECDSA ou RSA ≥ 2048 bits.',
+      'Invalid private key or key passphrase. Check the OpenSSH format, Ed25519, ECDSA or RSA ≥ 2048 bits.',
+    ),
+    agent: l(
+      'Agent inaccessible. Sous Windows, vérifie le service OpenSSH Authentication Agent. Sous Linux ou macOS, vérifie SSH_AUTH_SOCK.',
+      'Agent unavailable. Check the OpenSSH Authentication Agent service on Windows or SSH_AUTH_SOCK on Linux and macOS.',
+    ),
+    full: l('Le coffre contient déjà 32 clés.', 'The vault already holds 32 keys.'),
+    duplicate: l(
+      'Ce nom ou cette clé existe déjà dans le coffre.',
+      'This name or key is already in the vault.',
+    ),
+    missing: l(
+      'La clé choisie est indisponible. Vérifie les identités proposées.',
+      'Selected key unavailable. Review the listed identities.',
+    ),
+    endpoint: l(
+      'Vérifie l’adresse, le port, le compte Linux et le VMID éventuel.',
+      'Check the address, port, Linux username and optional VMID.',
+    ),
+    fingerprint: l(
+      'Colle l’empreinte SHA256 de la clé hôte Ed25519 depuis la console Proxmox.',
+      'Paste the SHA256 fingerprint of the Ed25519 host key from the Proxmox console.',
+    ),
+    pin: l(
+      'Empreinte de l’hôte différente. Connexion bloquée avant authentification. Vérifie le serveur depuis sa console.',
+      'Host fingerprint mismatch. Connection blocked before authentication. Verify the server from its console.',
+    ),
+    connect: l(
+      'Connexion SSH impossible. Vérifie l’adresse, le port et la disponibilité de la clé hôte Ed25519.',
+      'SSH connection failed. Check the address, port and availability of the Ed25519 host key.',
+    ),
+    auth: l(
+      'Authentification refusée. Vérifie le compte, la clé publique autorisée et l’accord de l’agent.',
+      'Authentication failed. Check the account, authorized public key and agent approval.',
+    ),
+    timeout: l('Délai de connexion SSH dépassé.', 'SSH connection timed out.'),
+    inventory: l(
+      'Inventaire inaccessible. Vérifie les droits sur la commande pvesh et la présence d’un seul nœud.',
+      'Inventory unavailable. Check permission for the pvesh command and that there is a single node.',
+    ),
+    limit: l('Le relevé dépasse 2 Mio.', 'The report exceeds 2 MiB.'),
+    busy: l(
+      'Une opération SSH est en cours. Réessaie dans un instant.',
+      'An SSH operation is in progress. Try again shortly.',
+    ),
+    invalid: l('Vérifie les champs et la taille de la clé.', 'Check the fields and key size.'),
+  }
+  return (
+    messages[code] ??
+    l(
+      'Vérifie le serveur local et l’accès au dossier de données Pivert.',
+      'Check the local server and access to the Pivert data directory.',
+    )
+  )
+}

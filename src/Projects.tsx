@@ -1,3 +1,6 @@
+import { parseReport, limit } from './exploration.ts'
+import { Comparison } from './Comparison.tsx'
+import type { Point } from './timeline.ts'
 import { Connections } from './Connections.tsx'
 import { FleetStats } from './FleetStats.tsx'
 import { fields } from './projects.ts'
@@ -17,7 +20,7 @@ import {
 import { Heading, Notice, Shell, download, useUI } from './ui.tsx'
 import { l, locale } from './locale.ts'
 import type { Board } from './exploration.ts'
-import { importProject, projectFormat, projectLimit, type Project, type Revision } from './projects.ts'
+import { importProject, projectFormat, projectLimit, type Project, mergeReport } from './projects.ts'
 import { listProjects, loadVersion, offline, removeProject, saveProject, versions } from './library.ts'
 
 export const stamp = (n: number) =>
@@ -207,7 +210,7 @@ function History({
   close: () => void
   open: (p: Project) => void
 }) {
-  const [rows, set] = useState<Revision[]>([])
+  const [rows, set] = useState<Point[]>([])
   const [error, warn] = useState('')
   useEffect(() => {
     versions(project.id)
@@ -215,8 +218,9 @@ function History({
       .catch((e) => warn(problem(e)))
   }, [project.id])
   return (
-    <Shell title={project.name} kicker={l('Versions de la carte', 'Map versions')} onClose={close}>
+    <Shell wide title={project.name} kicker={l('Versions de la carte', 'Map versions')} onClose={close}>
       {error && <Notice error>{error}</Notice>}
+      {rows.length > 0 && <Comparison rows={rows} id={project.id} />}
       <p>
         {l(
           'Ouvrir une version antérieure crée une copie indépendante.',
@@ -303,6 +307,34 @@ export function Projects({ library, board }: { library: Library; board: Board })
       warn(problem(e))
     }
   }
+  const refreshPicker = useRef<HTMLInputElement>(null)
+  const target = useRef<Project | null>(null)
+  async function ingest(file?: File) {
+    const p = target.current
+    if (!file || !p) return
+    try {
+      if (file.size > limit) throw new Error(l('Limite de 2 Mio.', '2 MiB limit.'))
+      const report = parseReport(await file.text())
+      if (report.name !== p.board.report.name)
+        throw new Error(l('Hôte différent de celui du projet.', 'Different project host.'))
+      if (
+        !confirm(
+          l('Ajouter ce relevé au projet', 'Append inventory to project') +
+            ' ' +
+            p.name +
+            ' · ' +
+            report.guests.length +
+            ' instances ?',
+        )
+      )
+        return
+      const next = await saveProject({ ...p, board: mergeReport(p, report) })
+      if (library.active?.id === p.id && !library.dirty) library.attach(next)
+      library.reload()
+    } catch (e) {
+      warn(problem(e))
+    }
+  }
   async function remove(p: Project) {
     if (
       !confirm(
@@ -351,6 +383,17 @@ export function Projects({ library, board }: { library: Library; board: Board })
         </button>
       </Heading>
       {error && <Notice error>{error}</Notice>}
+      <input
+        hidden
+        ref={refreshPicker}
+        type="file"
+        accept=".json"
+        aria-label={l('Relevé de mise à jour', 'Updated report')}
+        onChange={(e) => {
+          void ingest(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
       {!offline && <Connections reload={library.reload} />}
       {!!projects.length && (
         <>
@@ -430,6 +473,17 @@ export function Projects({ library, board }: { library: Library; board: Board })
             <div className="actions">
               <button className="secondary" onClick={() => open(p)}>
                 {l('Ouvrir', 'Open')}
+              </button>
+              <button
+                className="icon-btn"
+                title={l('Ajouter un relevé', 'Append report')}
+                aria-label={l('Ajouter un relevé', 'Append report')}
+                onClick={() => {
+                  target.current = p
+                  refreshPicker.current?.click()
+                }}
+              >
+                <Upload size={16} />
               </button>
               <button className="secondary" onClick={() => show(p)}>
                 <CalendarClock size={15} />

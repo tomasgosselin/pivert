@@ -2,8 +2,8 @@ import https from 'node:https'
 import { readFileSync } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
 import { dataDir } from './projects.mjs'
-import { caption, cleanMeta, ensure, isId } from '../src/projects.ts'
-import { parseReport, observed, placements, segmentKey } from '../src/exploration.ts'
+import { caption, cleanMeta, ensure, isId, mergeReport } from '../src/projects.ts'
+import { parseReport } from '../src/exploration.ts'
 import { filterSummary } from '../src/host.ts'
 
 const identifier = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/
@@ -171,24 +171,7 @@ export async function collect(profile, get) {
   await Promise.all(Array.from({ length: Math.min(4, report.guests.length) }, worker))
   return { report, partial }
 }
-export function mergeReport(previous, report) {
-  const old = previous?.board
-  ensure(!old || old.report.name === report.name)
-  const zones = new Map((old?.lanes ?? []).map((z) => [segmentKey(z), z]))
-  for (const lane of observed(report))
-    if (!zones.has(segmentKey(lane))) zones.set(segmentKey(lane), lane)
-  const board = { origin: 'report', report, lanes: [...zones.values()], moves: {} }
-  if (old) {
-    const before = new Map(old.report.guests.map((g) => [g.id, g]))
-    const same = (g) => before.get(g.id)?.kind === g.kind && before.get(g.id)?.name === g.name
-    if (old.gateway === null || report.guests.some((g) => same(g) && g.id === old.gateway))
-      board.gateway = old.gateway
-    for (const p of placements({ ...board, gateway: null })) {
-      if (same(p.guest) && Object.hasOwn(old.moves, p.key)) board.moves[p.key] = old.moves[p.key]
-    }
-  }
-  return board
-}
+
 export function collector(profiles, store, connect = connection, onEvent = () => {}) {
   const states = new Map(
     profiles.map((p) => [p.id, { busy: false, last: null, partial: null, failed: false }]),

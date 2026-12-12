@@ -1,5 +1,9 @@
 # Journal des versions de Pivert
 
+## 1.4.0
+
+- Ajout de relevés à un projet, comparaison datée, audit et évolution des ressources. Migration des historiques SQLite existants vers le schéma 2.
+
 ## 1.3.0
 
 - Collecteur REST Proxmox en lecture seule avec profils locaux, autorités privées, planification et filtrage des données. Tests sur API simulée.

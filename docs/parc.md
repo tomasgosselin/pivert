@@ -25,6 +25,12 @@ Redémarre Pivert et clique sur **Mon parc → Connexions Proxmox → Actualiser
 
 `everyMinutes` vaut 0 pour la lecture manuelle. De 1 à 10 080, le serveur effectue une lecture au démarrage puis à intervalle régulier tant qu’il tourne. Les lectures simultanées d’un profil sont exclues. Une panne conserve le dernier relevé. Une modification de droits peut changer les ressources visibles. Vérifie les droits avant de conclure à une suppression. Le réglage `keep` initialise la rétention. Désactive la planification avant de supprimer définitivement un projet synchronisé.
 
+## Comparer deux relevés
+
+Dans **Mon parc**, la flèche vers le haut ajoute un relevé JSON du même nœud à un projet existant. Les identifiants VMID, noms et types doivent toujours correspondre pour conserver les affectations manuelles. Les imports de projet restent indépendants.
+
+Ouvre **Versions**. Sélectionne une date de référence puis la version à comparer. Les limites de mémoire et de disque sont exprimées en octets. Les changements de visibilité sont signalés par « ? ». Le graphique affiche les 120 dernières versions disponibles. Les points d’audit sont recalculés à partir des données conservées. La flèche de téléchargement dans la liste des projets exporte la version courante. **Exporter les écarts** conserve la comparaison en JSON.
+
 ## Emplacement
 
 Avec le serveur Node, la bibliothèque se trouve dans `~/.pivert/projects.sqlite`. Pour changer de dossier, définis `PIVERT_DATA_DIR` avant le démarrage. Pour sauvegarder toute la bibliothèque, arrête Pivert et copie ce dossier. Pour restaurer, garde d’abord une copie du dossier courant puis redémarre avec le dossier sauvegardé. Protège ces données avec les permissions du système et le chiffrement du volume.

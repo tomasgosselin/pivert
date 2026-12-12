@@ -1,3 +1,4 @@
+import { sample } from '../src/timeline.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -13,7 +14,7 @@ export function openProjects(path) {
   const db = new DatabaseSync(path)
   db.exec('PRAGMA busy_timeout=5000')
   const schema = db.prepare('PRAGMA user_version').get().user_version
-  if (schema > 1) {
+  if (schema > 2) {
     db.close()
     throw new Error('Unsupported database version')
   }
@@ -37,6 +38,15 @@ export function openProjects(path) {
       throw e
     }
   }
+  if (schema < 2)
+    transaction(() => {
+      db.exec('ALTER TABLE versions ADD COLUMN point TEXT')
+      const update = db.prepare('UPDATE versions SET point=? WHERE id=? AND rev=?')
+      for (const row of db.prepare('SELECT id,rev,data FROM versions').iterate()) {
+        update.run(JSON.stringify(sample(read(row))), row.id, row.rev)
+      }
+      db.exec('PRAGMA user_version=2')
+    })
   const head = (id) => db.prepare('SELECT max(rev) AS n FROM versions WHERE id=?').get(id).n ?? 0
   return {
     close: () => db.close(),
@@ -47,7 +57,11 @@ export function openProjects(path) {
         )
         .all()
         .map(read),
-    revisions: (id) => db.prepare('SELECT rev,saved FROM versions WHERE id=? ORDER BY rev DESC').all(id),
+    revisions: (id) =>
+      db
+        .prepare('SELECT point FROM versions WHERE id=? ORDER BY rev DESC')
+        .all(id)
+        .map((row) => JSON.parse(row.point)),
     get: (id, rev) =>
       read(db.prepare('SELECT data FROM versions WHERE id=? AND rev=?').get(id, rev ?? head(id))),
     save: (p) =>
@@ -55,11 +69,12 @@ export function openProjects(path) {
         const latest = head(p.id)
         if (latest !== p.rev) return null
         const next = advance(p, latest)
-        db.prepare('INSERT INTO versions VALUES(?,?,?,?)').run(
+        db.prepare('INSERT INTO versions VALUES(?,?,?,?,?)').run(
           next.id,
           next.rev,
           next.saved,
           JSON.stringify(next),
+          JSON.stringify(sample(next)),
         )
         db.prepare('DELETE FROM versions WHERE id=? AND rev<=?').run(next.id, next.rev - next.keep)
         return next

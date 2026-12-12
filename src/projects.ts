@@ -1,5 +1,8 @@
 import { l } from './locale.ts'
 import {
+  observed,
+  type Report,
+  type Guest,
   metrics,
   normalizeReport,
   placements,
@@ -29,7 +32,24 @@ export type Project = {
   auto: boolean
   board: Board
 }
-export type Revision = Pick<Project, 'rev' | 'saved'>
+export function mergeReport(previous: Project | null, report: Report) {
+  const old = previous?.board
+  ensure(!old || old.report.name === report.name)
+  const zones = new Map((old?.lanes ?? []).map((z) => [segmentKey(z), z]))
+  for (const lane of observed(report))
+    if (!zones.has(segmentKey(lane))) zones.set(segmentKey(lane), lane)
+  const board: Board = { origin: 'report', report, lanes: [...zones.values()], moves: {} }
+  if (old) {
+    const before = new Map(old.report.guests.map((g) => [g.id, g]))
+    const same = (g: Guest) => before.get(g.id)?.kind === g.kind && before.get(g.id)?.name === g.name
+    if (old.gateway === null || report.guests.some((g) => same(g) && g.id === old.gateway))
+      board.gateway = old.gateway
+    for (const p of placements({ ...board, gateway: null })) {
+      if (same(p.guest) && Object.hasOwn(old.moves, p.key)) board.moves[p.key] = old.moves[p.key]
+    }
+  }
+  return board
+}
 export function ensure(ok: unknown): asserts ok {
   if (!ok) throw new Error(l('Projet invalide ou incompatible.', 'Invalid or incompatible project.'))
 }

@@ -40,12 +40,12 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [x] Base de données locale
 - [x] Inventaires automatiques planifiés
 - [x] Conservation configurable de l'historique
-- [ ] Comparaison entre deux dates
-- [ ] Détection des VM et CT ajoutés ou supprimés
-- [ ] Détection des modifications de ressources
-- [ ] Détection des changements de VLAN et de bridge
-- [ ] Détection des changements de configuration réseau
-- [ ] Historique graphique de l'infrastructure
+- [x] Comparaison entre deux dates
+- [x] Détection des VM et CT ajoutés ou supprimés
+- [x] Détection des modifications de ressources
+- [x] Détection des changements de VLAN et de bridge
+- [x] Détection des changements de configuration réseau
+- [x] Historique graphique de l'infrastructure
 - [x] Sauvegarde et restauration des cartographies
 - [x] Gestion de versions des configurations souhaitées
 
@@ -82,14 +82,14 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 - [ ] Audit des configurations Proxmox
 - [ ] Vérification des bonnes pratiques réseau
-- [ ] Vérification de l'état du filtrage
-- [ ] Contrôle des écarts avec une configuration de référence
+- [x] Vérification de l'état du filtrage
+- [x] Contrôle des écarts avec une configuration de référence
 - [ ] Vérification des permissions et comptes utilisateurs
 - [ ] Inventaire des versions installées
 - [ ] Suivi des mises à jour disponibles
 - [ ] Indicateurs de conformité personnalisables
-- [ ] Historique des résultats d'audit
-- [ ] Recommandations de correction
+- [x] Historique des résultats d'audit
+- [x] Recommandations de correction
 
 ## 📄 Documentation automatique
 
@@ -101,7 +101,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 - [ ] Génération d'un dossier technique par client
 - [ ] Rapports personnalisables avec logo et identité visuelle
 - [ ] Génération de tableaux d'adressage IP
-- [ ] Rapports de changements entre deux inventaires
+- [x] Rapports de changements entre deux inventaires
 - [ ] Génération et envoi automatique de rapports
 
 ## 👥 Gestion des utilisateurs

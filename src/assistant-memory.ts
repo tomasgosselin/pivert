@@ -3,7 +3,11 @@ import { maxTurns, type MemoryTurn, type Proposal } from './assistant-data.ts'
 import { failure, memory, memoryScope } from './chatgpt.ts'
 import { l } from './locale.ts'
 
-export type DisplayTurn = MemoryTurn & { plan?: Proposal | null; legend?: string[] }
+export type DisplayTurn = MemoryTurn & {
+  plan?: Proposal | null
+  legend?: string[]
+  observations?: import('./Astra.tsx').Observation[]
+}
 type LocalThread = { start: number; turns: DisplayTurn[] }
 const empty: LocalThread = { start: 0, turns: [] }
 

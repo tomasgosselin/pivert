@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
 import { ask, failure, useChatGPT } from './chatgpt.ts'
+import { Trace, type Observation } from './Astra.tsx'
 import { useMemory } from './assistant-memory.ts'
 import { language, l, locale } from './locale.ts'
 import {
@@ -36,6 +37,7 @@ import {
   sharingMode,
   similarTurn,
   type Activity,
+  type LiveRequest,
   type ActivityEvent,
   type Source,
   type Proposal,
@@ -48,6 +50,8 @@ type Props = {
   source: Source
   project?: string
   hostKey?: string
+  access?: string
+  selectedId?: number
   activity: Activity
   update: (b: Board) => void
 }
@@ -228,7 +232,17 @@ function Suggestion({
     </div>
   )
 }
-export default function Assistant({ open, close, source, update, project, hostKey, activity }: Props) {
+export default function Assistant({
+  open,
+  close,
+  source,
+  update,
+  project,
+  hostKey,
+  activity,
+  access,
+  selectedId,
+}: Props) {
   const auth = useChatGPT(open)
   const { session, busy, model, models, act } = auth
   const { go, notify } = useUI()
@@ -236,6 +250,12 @@ export default function Assistant({ open, close, source, update, project, hostKe
   const field = useRef<HTMLTextAreaElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const request = useRef<AbortController | null>(null)
+  const [observations, observe] = useState<Observation[]>([])
+  const [enabled, enable] = useState(false)
+  const [reviewed, markReviewed] = useState(false)
+  const [only, restrict] = useState<number>()
+  const [guestNames, includeGuestNames] = useState(false)
+  const [inspection, selectInspection] = useState<number>()
   const [preview, showPreview] = useState(false)
   const [attach, share] = useState(false)
   const [eco, saveTokens] = useState(true)
@@ -256,6 +276,7 @@ export default function Assistant({ open, close, source, update, project, hostKe
   const scope = useMemo(() => {
     if (!board) return source ? 'simulation' : 'general'
     if (board.origin === 'example') return 'example'
+    if (hostKey && access) return 'ssh/' + hostKey + '/' + board.report.name
     if (project) return 'project/' + project
     if (hostKey) return 'ssh/' + hostKey + '/' + board.report.name
     return JSON.stringify([
@@ -263,7 +284,7 @@ export default function Assistant({ open, close, source, update, project, hostKe
       board.report.name,
       board.report.guests.map((g) => [g.kind, g.id, g.name]),
     ])
-  }, [board?.report, !!source, project, hostKey])
+  }, [board?.report, !!source, project, hostKey, !!access])
   const lastVersion = useRef<string | undefined>(undefined)
   const active = session?.enabled
   const thread = useMemory(scope, active ? session.version : undefined)
@@ -280,12 +301,19 @@ export default function Assistant({ open, close, source, update, project, hostKe
         events: [...activity.events, ...simulations].sort((a, b) => b.at - a.at).slice(0, 8),
       }
     : undefined
-  const sharing = sharingMode(context, shared)
+  const selectedGuest = board?.report.guests.find((g) => g.id === selectedId)
+  const canRead = !!access && board?.origin === 'ssh' && !board.report.sample
+  const restricted = only !== undefined && only !== selectedGuest?.id
+  const live: LiveRequest | undefined =
+    canRead && access && enabled && !restricted
+      ? { access, page: activity.page, selected: selectedGuest?.id, names: guestNames, only }
+      : undefined
+  const sharing = sharingMode(context, shared, live)
   const compatible = turns.filter((t) => t.sharing === sharing)
   const limit = eco ? 1 : maxHistory / 2
   const recent = compatible.slice(-limit)
   const best =
-    follow && recall && question.trim()
+    !live && follow && recall && question.trim()
       ? similarTurn(
           thread.turns.slice(archives ? 0 : thread.start).filter((t) => t.sharing === sharing),
           question,
@@ -309,38 +337,57 @@ export default function Assistant({ open, close, source, update, project, hostKe
     : []
   const data = { context, history, question: question.trim(), activity: shared }
   const sourceName = source ? names[board?.origin ?? 'simulation'] : tr('Sans inventaire')
-  const suggestions = source
+  const suggestions = canRead
     ? [
         [
-          tr('Quels points vérifier en priorité ?'),
-          tr(
-            'Quels sont les trois points à vérifier en priorité sur cette carte ? Distingue faits et inconnues.',
+          l('Faire l’inventaire des CT', 'Inventory CTs'),
+          l(
+            'Fais-moi l’inventaire de mon Proxmox et explique-moi ce qu’il y a dans mes CT.',
+            'Inventory my Proxmox host and explain what is in my CTs.',
           ),
         ],
-        board
-          ? [
-              tr('Comment réorganiser ces zones ?'),
-              tr(
-                'Propose une meilleure répartition des cartes entre les zones existantes. Justifie chaque déplacement.',
-              ),
-            ]
-          : [
-              tr('Quels accès revoir ?'),
-              tr('Quels accès simulés méritent une vérification avant un déploiement ?'),
-            ],
-      ]
-    : [
         [
-          tr('Comment commencer ?'),
-          tr('Comment réaliser un inventaire de mon hôte Proxmox sans donner de clé SSH à PiVErt ?'),
+          l('Identifier les applications', 'Identify applications'),
+          l(
+            'Quelles applications tournent dans mes CT ? Distingue ce qui est actif et ce qui est arrêté.',
+            'Which applications run in my CTs? Distinguish running and stopped services.',
+          ),
         ],
       ]
+    : source
+      ? [
+          [
+            tr('Quels points vérifier en priorité ?'),
+            tr(
+              'Quels sont les trois points à vérifier en priorité sur cette carte ? Distingue faits et inconnues.',
+            ),
+          ],
+          board
+            ? [
+                tr('Comment réorganiser ces zones ?'),
+                tr(
+                  'Propose une meilleure répartition des cartes entre les zones existantes. Justifie chaque déplacement.',
+                ),
+              ]
+            : [
+                tr('Quels accès revoir ?'),
+                tr('Quels accès simulés méritent une vérification avant un déploiement ?'),
+              ],
+        ]
+      : [
+          [
+            tr('Comment commencer ?'),
+            tr('Comment réaliser un inventaire de mon hôte Proxmox sans donner de clé SSH à PiVErt ?'),
+          ],
+        ]
 
   function reset() {
     request.current?.abort()
     request.current = null
     run(false)
     stream('')
+    observe([])
+    selectInspection(undefined)
     warn('')
     write('')
     remember(true)
@@ -366,6 +413,10 @@ export default function Assistant({ open, close, source, update, project, hostKe
   }
   useEffect(() => {
     reset()
+    markReviewed(false)
+    enable(false)
+    restrict(undefined)
+    includeGuestNames(false)
     name(false)
     share(!personal)
     track(false)
@@ -373,9 +424,31 @@ export default function Assistant({ open, close, source, update, project, hostKe
     showPreview(false)
     return () => request.current?.abort()
   }, [scope])
+  useEffect(
+    () => () => {
+      request.current?.abort()
+    },
+    [access],
+  )
+  useEffect(() => {
+    if (restricted) {
+      markReviewed(false)
+      enable(false)
+      restrict(undefined)
+      selectInspection(undefined)
+    }
+    if (inspection !== selectedId) selectInspection(undefined)
+  }, [selectedId, restricted, inspection])
+  useEffect(() => {
+    if (!open) request.current?.abort()
+  }, [open])
   useEffect(() => {
     if (lastVersion.current && lastVersion.current !== session?.version) {
       reset()
+      markReviewed(false)
+      enable(false)
+      restrict(undefined)
+      includeGuestNames(false)
       name(false)
       share(!personal)
       track(false)
@@ -420,34 +493,63 @@ export default function Assistant({ open, close, source, update, project, hostKe
   useEffect(() => {
     const el = scroll.current
     if (el && (turns.length || working || error)) el.scrollTop = el.scrollHeight
-  }, [partial, thread.turns, working, error, open])
+  }, [partial, thread.turns, working, error, open, observations])
   const pick = (prompt: string) => {
     write(prompt)
-    if (source && !attach) showPreview(true)
+    selectInspection(undefined)
+    if (canRead ? !live : source && !attach) showPreview(true)
     else field.current?.focus()
   }
-  async function send(event: FormEvent) {
-    event.preventDefault()
-    if (!active || busy || thread.loading || !model || !data.question || tooLarge || request.current)
+  async function send(event?: FormEvent, direct?: string, fromPreview = false) {
+    event?.preventDefault()
+    const prompt = direct ?? data.question
+    const inspect = !!direct || (inspection !== undefined && inspection === selectedGuest?.id)
+    if (!active || busy || thread.loading || !model || !prompt || tooLarge || request.current) return
+    if (canRead && !live && (inspect || (!reviewed && !fromPreview))) {
+      showPreview(true)
       return
+    }
     const controller = new AbortController()
     request.current = controller
     run(true)
     warn('')
     stream('')
+    const trace: Observation[] = []
+    observe([])
     let text = ''
     try {
       const saved = await ask(
-        { ...data, version: session.version, model, eco, language, scope: thread.scope, fresh: !follow },
+        {
+          ...data,
+          question: prompt,
+          live: live && { ...live, inspect: inspect ? true : undefined },
+          version: session.version,
+          model,
+          eco,
+          language,
+          scope: thread.scope,
+          fresh: !follow,
+        },
         controller.signal,
         (chunk) => {
           text += chunk
           if (!controller.signal.aborted) stream(text)
         },
+        (item) => {
+          if (controller.signal.aborted) return
+          if (item.type === 'reset') {
+            text = ''
+            stream('')
+            return
+          }
+          if (item.type === 'part' && trace.at(-1)?.type === 'part') trace.pop()
+          trace.push(item)
+          observe([...trace])
+        },
       )
       if (controller.signal.aborted) return
       const match = text.match(/(?:^|\n)`{3}pveplan\s*([\s\S]*?)\s*`{3}\s*$/)
-      const plan = match && board && context ? proposal(board, match[1]) : undefined
+      const plan = !live && match && board && context ? proposal(board, match[1]) : undefined
       const answer = match
         ? text.slice(0, match.index).trim() +
           (plan ? '' : tr('\n\nProposition non applicable à cette carte. Aucune modification.'))
@@ -461,9 +563,20 @@ export default function Assistant({ open, close, source, update, project, hostKe
         }
       }
       thread.append(
-        { question: data.question, answer, plan, legend, at: Date.now(), sharing, activity: shared },
+        {
+          question: prompt,
+          answer,
+          plan,
+          legend,
+          at: Date.now(),
+          sharing,
+          activity: shared,
+          observations: trace.filter((o) => o.type === 'input' || o.type === 'result'),
+        },
         !follow,
       )
+      observe([])
+      selectInspection(undefined)
       if (!saved)
         warn(
           l(
@@ -504,19 +617,16 @@ export default function Assistant({ open, close, source, update, project, hostKe
   }
   const localNames = source ? ('report' in source ? source.report.guests : source.instances) : []
   const localZones = source ? ('report' in source ? source.lanes : source.zones) : []
-  const selected = activity.selected
-  const selectedGuest = selected && board?.report.guests[Number(selected.ref.slice(1)) - 1]
   function reviewGuest() {
-    // The preview can only recall exchanges that also included activity.
-    track(true)
-    if (!question.trim())
-      write(
-        l(
-          'Que s’est-il passé sur le CT sélectionné ? Compare avec les incidents précédents et indique les vérifications utiles.',
-          'What happened on the selected CT? Compare with past incidents and suggest useful checks.',
-        ),
-      )
-    showPreview(true)
+    if (selectedGuest?.kind !== 'CT') return
+    const prompt = l(
+      'Examine le CT sélectionné et explique-moi à quoi il sert.',
+      'Inspect the selected CT and explain its purpose.',
+    )
+    write(prompt)
+    selectInspection(selectedGuest.id)
+    if (live) void send(undefined, prompt)
+    else showPreview(true)
   }
   const dismiss = () => {
     greet(false)
@@ -542,7 +652,7 @@ export default function Assistant({ open, close, source, update, project, hostKe
             <Sparkles size={20} />
           </div>
           <div>
-            <h2>Assistant</h2>
+            <h2>Astra</h2>
             <small>
               <Wordmark />
             </small>
@@ -598,26 +708,36 @@ export default function Assistant({ open, close, source, update, project, hostKe
               <div className="ai-intro">
                 <h3>{source ? tr('Que veux-tu vérifier ?') : tr('Comment puis-je t’aider ?')}</h3>
                 <p>
-                  {activity.page === 'containers' && selectedGuest
-                    ? l(
-                        'Je peux examiner les dernières opérations du CT. Vérifie les données proposées avant d’envoyer ta question.',
-                        'I can review recent CT operations. Check the proposed data before sending your question.',
-                      )
-                    : personal && !attach
-                      ? tr(
-                          'Ta carte reste sur ce poste. Choisis « Voir les données » pour la joindre à ta question.',
+                  {canRead
+                    ? live
+                      ? l(
+                          'Je peux relire les invités et leurs services sur le nœud connecté.',
+                          'I can read guests and their services on this node.',
                         )
-                      : board
+                      : l(
+                          'Pour examiner tes CT, autorise la lecture du nœud. Tu peux choisir les données partagées.',
+                          'Enable node reads to inspect CTs. Choose what to share.',
+                        )
+                    : activity.page === 'containers' && selectedGuest
+                      ? l(
+                          'Je peux examiner les dernières opérations du CT. Vérifie les données proposées avant d’envoyer ta question.',
+                          'I can review recent CT operations. Check the proposed data before sending your question.',
+                        )
+                      : personal && !attach
                         ? tr(
-                            'Je peux t’aider à lire le relevé et proposer une autre répartition des machines.',
+                            'Ta carte reste sur ce poste. Choisis « Voir les données » pour la joindre à ta question.',
                           )
-                        : source
+                        : board
                           ? tr(
-                              'Je peux examiner les zones et les accès de la simulation. Pour un relevé réel, ouvre Exploration.',
+                              'Je peux t’aider à lire le relevé et proposer une autre répartition des machines.',
                             )
-                          : tr(
-                              'Aucun accès SSH depuis la discussion. Ouvre Exploration pour choisir un relevé à partager.',
-                            )}
+                          : source
+                            ? tr(
+                                'Je peux examiner les zones et les accès de la simulation. Pour un relevé réel, ouvre Exploration.',
+                              )
+                            : tr(
+                                'Aucun accès SSH depuis la discussion. Ouvre Exploration pour choisir un relevé à partager.',
+                              )}
                 </p>
               </div>
               {source ? (
@@ -653,8 +773,9 @@ export default function Assistant({ open, close, source, update, project, hostKe
             <div className="ai-turn" key={i}>
               <div className="ai-question">{t.question}</div>
               <div className="ai-reply">
-                <Sparkles size={15} /> Assistant
+                <Sparkles size={15} /> Astra
               </div>
+              {t.observations && <Trace events={t.observations} />}
               <Answer text={t.answer} />
               {!!t.legend?.length && (
                 <div className="ai-legend">
@@ -673,9 +794,11 @@ export default function Assistant({ open, close, source, update, project, hostKe
               <div className="ai-reply" role="status">
                 <LoaderCircle size={15} className="spin" /> {tr('Analyse en cours…')}
               </div>
+              <Trace events={observations} busy />
               <Answer text={partial.split('```pveplan')[0]} />
             </div>
           )}
+          {!working && observations.length > 0 && <Trace events={observations} />}
           {(auth.error || session?.error || error || thread.error) && (
             <Notice error>
               {tr(auth.error || session?.error || error || thread.error)}
@@ -736,6 +859,31 @@ export default function Assistant({ open, close, source, update, project, hostKe
               </small>
             </div>
           )}
+          {canRead && active && (
+            <button
+              type="button"
+              className="astra-access"
+              disabled={working}
+              onClick={() => showPreview(true)}
+            >
+              <ShieldCheck size={15} />
+              <span>
+                {live
+                  ? l('Lecture active', 'Reads enabled')
+                  : l('Autoriser les lectures', 'Enable reads')}{' '}
+                · {board?.report.name}
+                {selectedGuest ? ' / ' + selectedGuest.kind + ' ' + selectedGuest.id : ''}
+              </span>
+              <small>
+                {live
+                  ? only !== undefined
+                    ? l('Ce CT', 'This CT')
+                    : l('Nœud', 'Node')
+                  : l('Configurer', 'Set up')}{' '}
+                ›
+              </small>
+            </button>
+          )}
           <button className="ai-preview" onClick={() => showPreview(true)}>
             <Eye size={15} />
             {tr('Voir les données')}
@@ -745,11 +893,11 @@ export default function Assistant({ open, close, source, update, project, hostKe
             </span>
             <ChevronRight size={14} />
           </button>
-          {activity.page === 'containers' && selectedGuest?.kind === 'CT' && auth.chatGPT && (
+          {canRead && selectedGuest?.kind === 'CT' && active && (
             <button
               type="button"
               className="ai-recall"
-              disabled={working || thread.loading}
+              disabled={working || thread.loading || !model}
               onClick={reviewGuest}
             >
               <ScanEye size={15} />
@@ -786,7 +934,10 @@ export default function Assistant({ open, close, source, update, project, hostKe
                 aria-label={tr('Question à l’assistant')}
                 value={question}
                 maxLength={maxQuestion}
-                onChange={(e) => write(e.target.value)}
+                onChange={(e) => {
+                  selectInspection(undefined)
+                  write(e.target.value)
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
@@ -810,7 +961,11 @@ export default function Assistant({ open, close, source, update, project, hostKe
                   <button
                     type="button"
                     className="ai-send"
-                    onClick={() => request.current?.abort()}
+                    key="stop"
+                    onClick={(event) => {
+                      event.preventDefault()
+                      request.current?.abort()
+                    }}
                     aria-label={tr('Arrêter la réponse')}
                   >
                     <Square size={14} />
@@ -818,6 +973,7 @@ export default function Assistant({ open, close, source, update, project, hostKe
                 ) : (
                   <button
                     type="submit"
+                    key="send"
                     className="ai-send"
                     aria-label={tr('Envoyer à l’assistant')}
                     disabled={!active || !model || busy || thread.loading || !data.question || tooLarge}
@@ -907,10 +1063,34 @@ export default function Assistant({ open, close, source, update, project, hostKe
           kicker={tr('Aperçu local · Avant envoi')}
           onClose={() => showPreview(false)}
           footer={
-            <button className="primary" onClick={() => showPreview(false)}>
-              <Check size={16} />
-              {tr('Terminé')}
-            </button>
+            <>
+              <button
+                className={live && data.question ? 'secondary' : 'primary'}
+                onClick={() => {
+                  markReviewed(true)
+                  showPreview(false)
+                }}
+              >
+                <Check size={16} />
+                {tr('Terminé')}
+              </button>
+              {canRead && data.question && (live || inspection === undefined) && (
+                <button
+                  className="primary"
+                  disabled={!active || !model || working || busy || thread.loading || tooLarge}
+                  onClick={() => {
+                    markReviewed(true)
+                    showPreview(false)
+                    void send(undefined, undefined, true)
+                  }}
+                >
+                  <ArrowUp size={16} />
+                  {live
+                    ? l('Envoyer avec lecture', 'Send with reads')
+                    : l('Envoyer sans lecture', 'Send without reads')}
+                </button>
+              )}
+            </>
           }
         >
           <p>
@@ -918,6 +1098,72 @@ export default function Assistant({ open, close, source, update, project, hostKe
               'OpenAI reçoit ta question et les éléments sélectionnés à chaque envoi. Les noms saisis dans tes messages restent visibles. Ne colle aucun secret.',
             )}
           </p>
+          {canRead && (
+            <section className="astra-consent">
+              <label className="ai-check">
+                <input
+                  type="checkbox"
+                  checked={!!live}
+                  disabled={working}
+                  onChange={(e) => {
+                    change(e.target.checked, enable)
+                    if (!e.target.checked) {
+                      restrict(undefined)
+                      includeGuestNames(false)
+                      selectInspection(undefined)
+                    }
+                  }}
+                />
+                {l('Autoriser Astra à lire ', 'Allow Astra to read ')}
+                {board?.report.name}
+              </label>
+              <p>
+                {l(
+                  'Sur demande uniquement. OpenAI recevra la page, la sélection, les VMID, états, ressources, réseaux sans IP, systèmes, services, images, ports et noms Docker/Compose. Aucun terminal, journal brut ni fichier Compose.',
+                  'Only on request. OpenAI receives the page, selection, VMIDs, states, resources, networks without IPs, OS, services, images, ports and Docker/Compose names. No shell, raw logs or Compose files.',
+                )}
+              </p>
+              {live && (
+                <>
+                  {selectedGuest?.kind === 'CT' && (
+                    <label className="ai-check">
+                      <input
+                        type="checkbox"
+                        disabled={working}
+                        checked={only !== undefined}
+                        onChange={(e) => {
+                          restrict(e.target.checked ? selectedGuest.id : undefined)
+                          if (e.target.checked) {
+                            share(false)
+                            track(false)
+                          }
+                        }}
+                      />
+                      {l('Limiter à ce CT', 'Limit to this CT')} · {selectedGuest.id}
+                    </label>
+                  )}
+                  <label className="ai-check">
+                    <input
+                      type="checkbox"
+                      disabled={working}
+                      checked={guestNames}
+                      onChange={(e) => change(e.target.checked, includeGuestNames)}
+                    />
+                    {l(
+                      'Inclure les noms du nœud, des invités et des bridges',
+                      'Include node, guest and bridge names',
+                    )}
+                  </label>
+                  <p>
+                    {l(
+                      'Chaque résultat sera consultable dans la réponse. Les observations détaillées restent dans cette fenêtre.',
+                      'Each result can be reviewed in the reply. Detailed observations stay in this window.',
+                    )}
+                  </p>
+                </>
+              )}
+            </section>
+          )}
           {board && (
             <small>
               {l(
@@ -932,7 +1178,7 @@ export default function Assistant({ open, close, source, update, project, hostKe
                 <input
                   type="checkbox"
                   checked={attach}
-                  disabled={working}
+                  disabled={working || only !== undefined}
                   onChange={(e) => change(e.target.checked, share)}
                 />
                 {tr('Joindre la carte ·')} {sourceName}
@@ -954,7 +1200,7 @@ export default function Assistant({ open, close, source, update, project, hostKe
             <input
               type="checkbox"
               checked={shareActivity}
-              disabled={working}
+              disabled={working || only !== undefined}
               onChange={(event) => change(event.target.checked, track)}
             />
             {l('Joindre l’activité récente de PiVErt', 'Include recent PiVErt activity')}
@@ -981,7 +1227,7 @@ export default function Assistant({ open, close, source, update, project, hostKe
                       'Include up to three previous exchanges',
                     )}
               </label>
-              {follow && (
+              {!live && follow && (
                 <label className="ai-check">
                   <input
                     type="checkbox"
@@ -992,7 +1238,7 @@ export default function Assistant({ open, close, source, update, project, hostKe
                   {l('Privilégier une question similaire', 'Prioritize a similar question')}
                 </label>
               )}
-              {follow && recall && thread.start > 0 && (
+              {!live && follow && recall && thread.start > 0 && (
                 <label className="ai-check">
                   <input
                     type="checkbox"
@@ -1032,7 +1278,20 @@ export default function Assistant({ open, close, source, update, project, hostKe
             </details>
           )}
           <pre className="ai-json">
-            {JSON.stringify({ ...data, context: contextPayload(context, eco) }, null, 2)}
+            {JSON.stringify(
+              {
+                ...data,
+                context: contextPayload(context, eco),
+                lecture: live && {
+                  page: live.page,
+                  selected: live.selected,
+                  scope: only ?? 'node',
+                  names: guestNames,
+                },
+              },
+              null,
+              2,
+            )}
           </pre>
           <small>
             {tr('Les IP, noms de bridges, VMID et clés SSH ne figurent pas dans la carte filtrée.')}

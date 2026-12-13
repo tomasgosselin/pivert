@@ -69,7 +69,7 @@ function netParts(value) {
   const get = (key) => parts.find((p) => p.startsWith(key + '='))?.slice(key.length + 1)
   return { parts, get }
 }
-function interfaces(cfg) {
+export function interfaces(cfg) {
   return Object.entries(cfg)
     .filter(([k, v]) => /^net\d{1,2}$/.test(k) && typeof v === 'string')
     .map(([nic, value]) => {

@@ -104,7 +104,7 @@ function validPath(path) {
   )
 }
 
-async function list(run) {
+export async function listDocker(run) {
   const output = await run(['docker', 'ps', '-a', '--no-trunc', '--format', format(fields)], 'docker')
   const projects = new Map()
   const containers = rows(output, fields.length).map(
@@ -192,7 +192,7 @@ async function compose(run, projects, body) {
   if (Object.hasOwn(operations, action)) {
     await run([...args, ...files.flatMap((f) => ['-f', f]), ...operations[action]], 'compose', long)
     step('verify')
-    const rows = (await list(run)).containers.filter((c) => c.project === name)
+    const rows = (await listDocker(run)).containers.filter((c) => c.project === name)
     if (action === 'compose-stop')
       requireValue(rows.length && rows.every((c) => c.state !== 'running'), 'unverified')
     if (action === 'compose-up' || action === 'compose-restart')
@@ -257,7 +257,7 @@ export async function manage(client, state, body) {
     requireValue(/^sha256:[a-f0-9]{64}$/.test(imageId.toString().trim()), 'unverified')
     return {}
   }
-  const data = await list(run)
+  const data = await listDocker(run)
   if (action === 'docker') return inspect(run, data)
   if (action === 'logs' || action.startsWith('container-')) {
     const item = data.containers.find((c) => c.id === body.container)
@@ -268,7 +268,7 @@ export async function manage(client, state, body) {
     }
     await run(['docker', action.slice('container-'.length), item.id], 'container', { timeout: 120000 })
     step('verify')
-    const after = (await list(run)).containers.find((c) => c.id === item.id)
+    const after = (await listDocker(run)).containers.find((c) => c.id === item.id)
     requireValue(
       after && after.state === (action === 'container-stop' ? 'exited' : 'running'),
       'unverified',

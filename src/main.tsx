@@ -485,6 +485,7 @@ function App() {
   const user = useContext(UserContext)
   const { ssh } = useContext(RuntimeContext)
   const [adminGuest, selectGuest] = useState<number>()
+  const [asked, setAsked] = useState<{ id: number; access: string }>()
   const [seed, preFill] = useState<RuleSeed>()
   const [lang, changeLang] = useState(language)
   useLayoutEffect(() => {
@@ -527,6 +528,7 @@ function App() {
   const [message, setMessage] = useState('')
   const timer = useRef<number>(0)
   const open = (p: Popup | null) => {
+    setAsked(undefined)
     showMenu(false)
     setPopup(p)
   }
@@ -584,6 +586,11 @@ function App() {
   const ui: UI = {
     lab,
     open,
+    askAstra(id, access) {
+      open(null)
+      setAsked({ id, access })
+      showAssistant(true)
+    },
     save,
     go,
     deploy: (app, zone) => open({ type: 'deploy', app, zone }),
@@ -612,9 +619,11 @@ function App() {
   const chatGuest =
     popup?.type === 'guest'
       ? popup.id
-      : page === 'containers'
-        ? (adminGuest ?? board.report.guests.find((g) => g.kind === 'CT')?.id)
-        : undefined
+      : asked && asked.access === activeHost.profile?.access
+        ? asked.id
+        : page === 'containers'
+          ? (adminGuest ?? board.report.guests.find((g) => g.kind === 'CT')?.id)
+          : undefined
   const diagnostic = page === 'storage' || page === 'firewall'
   const View = demo && page in views ? views[page as keyof typeof views] : null
   const name = demo
@@ -717,7 +726,7 @@ function App() {
                 aria-controls="assistant"
                 onClick={() => showAssistant(!assistant)}
               >
-                <Sparkles size={16} /> <span>Assistant</span>
+                <Sparkles size={16} /> <span>Astra</span>
               </button>
             )}
             <button
@@ -834,8 +843,17 @@ function App() {
           <Suspense fallback={null}>
             <Assistant
               open={assistant}
-              close={() => showAssistant(false)}
+              close={() => {
+                showAssistant(false)
+                setAsked(undefined)
+              }}
               source={demo ? lab : chatBoard}
+              access={
+                chatBoard?.origin === 'ssh' && !chatBoard.report.sample
+                  ? activeHost.profile?.access
+                  : undefined
+              }
+              selectedId={chatGuest}
               project={activeHost.project}
               hostKey={activeHost.profile?.hostKey}
               activity={activityFor(

@@ -136,10 +136,22 @@ export type MemoryTurn = {
   activity?: Activity
 }
 export type Thread = { turns: MemoryTurn[]; start: number }
-export function sharingMode(context: Snapshot | null, activity?: Activity) {
+export type LiveRequest = {
+  access: string
+  page: Activity['page']
+  selected?: number
+  names: boolean
+  only?: number
+  inspect?: true
+}
+export function sharingMode(context: Snapshot | null, activity?: Activity, live?: LiveRequest) {
   const named =
     context && [...context.zones, ...context.machines].some((entry) => entry.nom !== undefined)
-  return (context ? (named ? 'names' : 'map') : 'none') + (activity ? '+activity' : '')
+  return (
+    (context ? (named ? 'names' : 'map') : 'none') +
+    (activity ? '+activity' : '') +
+    (live ? '+live/' + (live.only ?? 'node') + (live.names ? '/names' : '') : '')
+  )
 }
 
 // Never restore actionable plans, local names from the legend, or raw reports.

@@ -69,6 +69,7 @@ try {
   assert.deepEqual(await payload(), { context: null, history: [], question: '' })
   await click('Terminé')
   await click('Examiner le CT 121 · services-web')
+  await page.getByLabel('Joindre l’activité récente de PiVErt').check()
   const preview = await payload()
   assert.equal(preview.context, null)
   assert.equal(preview.activity.page, 'containers')
@@ -103,7 +104,13 @@ try {
   await click('Nouvelle discussion')
   await page.locator('.ai-question').first().waitFor({ state: 'hidden' })
   const last = 'Pourquoi mon CT ne démarre-t-il plus ?'
-  await send(last, 1)
+  await question.fill(last)
+  await click('Envoyer à l’assistant')
+  assert.equal(await page.getByLabel(/Autoriser Astra à lire/).isChecked(), false)
+  await click('Envoyer sans lecture')
+  await page.locator('.ai-turn .ai-text').first().waitFor()
+  await button('Arrêter la réponse').waitFor({ state: 'hidden' })
+  assert.equal(mock.requests.at(-1).tools, undefined)
   assert.doesNotMatch(
     await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie])),
     /proxy Docker|démarre-t-il|secret-|pve_manager_/,

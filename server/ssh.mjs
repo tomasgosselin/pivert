@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { operations, step } from './activity.mjs'
 import { inspect, isMutation, resources, validateInput } from './plans.mjs'
 import { collect, connect } from './ssh-session.mjs'
+import { identifier, listGuests, inspectCt } from './inspection.mjs'
 import { checkAction, manage, verifyTarget } from './containers.mjs'
 import { checkGuestAction, guestAction } from './guests.mjs'
 import { keyRequest } from './guest-keys.mjs'
@@ -108,6 +109,63 @@ export function sshConnector({
     const reading = readings.get(body.access)
     requireValue(reading && reading.tab === tab && store.matches(reading.profile), 'changed')
     return reading
+  }
+  // A chat session, a VMID or a saved map alone can never authorize a read.
+  function reader(tab, access, { names, only }, selected) {
+    const policy = { names, only, bridges: new Map() }
+    const reading = binding(tab, { access })
+    const { profile } = reading
+    const target = reading.guests.get(selected)
+    requireValue(selected === undefined || target, 'changed')
+    requireValue(
+      policy.only === undefined || (target?.kind === 'CT' && target.id === policy.only),
+      'changed',
+    )
+    function check() {
+      requireValue(active.get(tab)?.access === access && binding(tab, { access }) === reading, 'changed')
+      if (profile.method === 'vault') store.check(tab)
+    }
+    check()
+    return {
+      check,
+      node: policy.names ? (identifier(reading.node, 63) ?? 'active') : 'active',
+      selected: target && { id: target.id, kind: target.kind },
+      async run(name, id, signal, progress = () => {}) {
+        function guard() {
+          signal.throwIfAborted()
+          check()
+        }
+        guard()
+        requireValue(
+          name === 'list_guests' ||
+            (name === 'inspect_ct' &&
+              Number.isSafeInteger(id) &&
+              reading.cts.has(id) &&
+              (policy.only === undefined || id === policy.only)),
+          'changed',
+        )
+        inFlight++
+        let client
+        const stop = () => client?.destroy()
+        try {
+          const signer = await select(tab, profile)
+          guard()
+          client = await connect(profile, signer)
+          signal.addEventListener('abort', stop, { once: true })
+          guard()
+          const value =
+            name === 'list_guests'
+              ? await listGuests(client, reading, policy)
+              : await inspectCt(client, reading, policy, id, guard, progress)
+          guard()
+          return value
+        } finally {
+          signal.removeEventListener('abort', stop)
+          stop()
+          inFlight--
+        }
+      },
+    }
   }
   async function testGuest(tab, body, lookup) {
     const reading = binding(tab, body)
@@ -317,7 +375,7 @@ export function sshConnector({
         }
         const { profile, node } = binding(tab, body)
         if (active.size >= 64 && !active.has(tab)) active.delete(active.keys().next().value)
-        active.set(tab, { profile, node })
+        active.set(tab, { profile, node, access: body.access })
         return {}
       }
       case 'resume': {
@@ -419,6 +477,7 @@ export function sshConnector({
     return { ...store.status(tab), added, agents, ...result }
   }
   return {
+    reader,
     get busy() {
       return inFlight > 0
     },
@@ -449,6 +508,18 @@ export function sshConnector({
         if (input) {
           consoleSessions.input(tab, body, store)
           return json(200, {})
+        }
+        if (req.url === '/api/ssh/inspect-ct') {
+          requireValue(body && Number.isSafeInteger(body.id))
+          const abort = new AbortController()
+          res.once('close', () => abort.abort())
+          const source = reader(tab, body.access, { names: true, only: body.id }, body.id)
+          const data = await source.run(
+            'inspect_ct',
+            body.id,
+            AbortSignal.any([abort.signal, AbortSignal.timeout(60000)]),
+          )
+          return json(200, data)
         }
         const result = await handle(req.url, tab, body, res)
         if (!res.headersSent) return json(200, result)

@@ -13,6 +13,8 @@ import {
   maxQuestion,
 } from '../src/assistant-data.ts'
 import { rememberSeconds } from './assistant-store.mjs'
+import { astra } from './astra.mjs'
+import { SshError } from './ssh-keys.mjs'
 import { authorization, opaque, openAI, PublicError, ExpiredSession } from './openai.mjs'
 
 // The legacy registration file contains metadata only. Never put tokens here.
@@ -42,9 +44,15 @@ export function registrations(dir = join(homedir(), '.pve-manager')) {
   return { save, load }
 }
 const message = (error) =>
-  error instanceof PublicError
-    ? error.message
-    : 'Connexion à OpenAI impossible. Vérifie le réseau et réessaie.'
+  error instanceof SshError
+    ? error.message === 'locked'
+      ? 'Le coffre est verrouillé. Déverrouille-le dans cet onglet.'
+      : 'L’accès au nœud ou à la sélection a changé. Reconnecte le profil SSH et actualise l’inventaire.'
+    : error?.name === 'TimeoutError'
+      ? 'Délai de réponse dépassé. La lecture est incomplète.'
+      : error instanceof PublicError
+        ? error.message
+        : 'Connexion à OpenAI impossible. Vérifie le réseau et réessaie.'
 async function read(req) {
   if (req.headers['content-type'] !== 'application/json') throw new PublicError('JSON attendu.', 415)
   const chunks = []
@@ -100,7 +108,7 @@ function askPayload({ question, model, history, context, language, eco, activity
 const prefix = '/api/assistant/'
 const lifetime = 8 * 3600 * 1000
 // Local, single-user service. Each login is attached to one HttpOnly browser session.
-// No tool calls, inventory access or SSH dependency from this handler.
+// Only the private investigation route receives a scoped, read-only connector.
 export function makeAssistant({ provider = openAI(), registration = registrations(), storage } = {}) {
   const sessions = new Map()
   function drop(key) {
@@ -129,7 +137,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
     s.threads.set(scope, thread)
     if (s.threads.size > 16) s.threads.delete(s.threads.keys().next().value)
   }
-  async function handler(req, res, origin, json, openChatGPT) {
+  async function handler(req, res, origin, json, openChatGPT, reader) {
     const cookieName = 'pve_manager_' + (openChatGPT ? 'desktop' : new URL(origin).port)
     let key = req.headers.cookie
       ?.split(/;\s*/)
@@ -396,9 +404,13 @@ export function makeAssistant({ provider = openAI(), registration = registration
         s.models = await provider.models(s.account)
         return json(200, { models: s.models })
       }
-      if (path !== 'ask') throw new PublicError('Action inconnue.', 404)
+      const live = path === 'investigate' ? body.live : undefined
+      if (path !== 'ask' && !live) throw new PublicError('Action inconnue.', 404)
+      if (path === 'ask' && body.live !== undefined) throw new PublicError('Accès privé requis.', 403)
       if (s.request) throw new PublicError('Une réponse est déjà en cours.', 409)
       const input = askPayload(body, s)
+      if (live?.only !== undefined && (input.context || input.activity))
+        throw new PublicError('Partage incompatible avec la lecture limitée à un CT.', 403)
       const controller = new AbortController()
       s.request = controller
       const stream = (event) => {
@@ -410,10 +422,22 @@ export function makeAssistant({ provider = openAI(), registration = registration
       res.once('close', () => controller.abort())
       try {
         let text = ''
-        await provider.answer(s.account, input, controller.signal, (delta) => {
-          text += delta
-          stream({ delta })
-        })
+        const tools =
+          live &&
+          astra(reader, live, (observation) => {
+            if (observation.type === 'reset') text = ''
+            stream({ observation })
+          })
+        await provider.answer(
+          s.account,
+          input,
+          controller.signal,
+          (delta) => {
+            text += delta
+            stream({ delta })
+          },
+          tools,
+        )
         if (controller.signal.aborted || sessions.get(key) !== s) return res.end()
         let saved
         if (body.scope) {
@@ -424,7 +448,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
               question: input.question,
               answer: rememberedAnswer(text),
               at: Date.now(),
-              sharing: sharingMode(input.context, input.activity),
+              sharing: sharingMode(input.context, input.activity, live),
               activity: input.activity,
             })
             if (thread.turns.length > maxTurns) {

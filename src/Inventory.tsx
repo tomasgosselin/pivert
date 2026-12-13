@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { l, locale } from './locale.ts'
 import { tr } from './messages.ts'
+import { LocalInspection } from './Astra.tsx'
 import { RuntimeContext } from './Gate.tsx'
 import {
   type Board,
@@ -104,9 +105,9 @@ export function GuestDetails({
   keys?: boolean
   nic?: string
 }) {
-  const { ssh } = useContext(RuntimeContext)
+  const { ssh, chatGPT } = useContext(RuntimeContext)
   const guest = board.report.guests.find((g) => g.id === id)
-  const { go, open } = useUI()
+  const { go, open, askAstra } = useUI()
   const [busy, work] = useState(false)
   const live = ssh && host.profile?.access && board.origin === 'ssh' && !board.report.sample
   if (!guest) return null
@@ -122,6 +123,11 @@ export function GuestDetails({
       footer={
         <fieldset className="guest-foot" disabled={busy}>
           {live && !busy && <ProxmoxLink host={host} guest={guest} node={board.report.name} />}
+          {live && chatGPT && guest.kind === 'VM' && (
+            <button className="secondary" onClick={() => askAstra(id, host.profile!.access!)}>
+              {l('Demander à Astra', 'Ask Astra')}
+            </button>
+          )}
           {live && guest.kind === 'CT' && (
             <button className="primary" onClick={() => go('containers', id)}>
               <Container size={15} />
@@ -152,6 +158,14 @@ export function GuestDetails({
           work={work}
         >
           <GuestSummary guest={guest} board={board} ports={ports} live={host.profile?.live} />
+          {guest.kind === 'CT' && host.profile?.access && (
+            <LocalInspection
+              key={host.profile.access + id}
+              access={host.profile.access}
+              id={id}
+              ask={chatGPT ? askAstra : undefined}
+            />
+          )}
         </GuestActions>
       ) : (
         <>

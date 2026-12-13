@@ -78,13 +78,17 @@ export function execute(
       if (code) {
         // Only a fixed classification can cross the SSH boundary. In particular,
         // never log the original stderr, which can contain interpolated secrets.
-        if (/permission denied|not permitted|permission check failed|access denied/i.test(diagnostic))
-          cause('denied')
+        const denied = /permission denied|not permitted|permission check failed|access denied/i.test(
+          diagnostic,
+        )
+        if (denied) cause('denied')
         else if (/no space left|not enough free space|disk full/i.test(diagnostic)) cause('space')
         else if (/digest|configuration file .*modified/i.test(diagnostic)) cause('stale')
         else if (/unable to acquire lock|can't lock|is locked/i.test(diagnostic)) cause('busy')
         else if (exit === 127 || /command not found/i.test(diagnostic)) cause('command')
-        reject(new SshError(code))
+        const error = new SshError(code)
+        if (denied) error.detail = 'denied'
+        reject(error)
       } else resolve(Buffer.concat(chunks))
     }
     client.once('close', closed)

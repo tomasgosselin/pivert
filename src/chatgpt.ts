@@ -41,7 +41,7 @@ async function call(action: string, data?: unknown, signal?: AbortSignal) {
     headers: {
       'X-PVE-Request': 'local',
       'Content-Type': 'application/json',
-      ...(action === 'connect' ? launchHeaders() : {}),
+      ...(action === 'connect' || action === 'investigate' ? launchHeaders() : {}),
     },
     body: JSON.stringify(data),
     signal,
@@ -64,8 +64,13 @@ export function memory(version: string, scope: string, action: 'read' | 'new' | 
   return request<Thread>('memory', { version, scope, action })
 }
 
-export async function ask(data: unknown, signal: AbortSignal, onText: (chunk: string) => void) {
-  const response = await call('ask', data, signal)
+export async function ask(
+  data: Record<string, unknown>,
+  signal: AbortSignal,
+  onText: (chunk: string) => void,
+  observe?: (o: import('./Astra.tsx').Observation) => void,
+) {
+  const response = await call(data.live ? 'investigate' : 'ask', data, signal)
   if (!response.body) throw Error(tr('Réponse vide.'))
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
@@ -76,6 +81,7 @@ export async function ask(data: unknown, signal: AbortSignal, onText: (chunk: st
     buffer = lines.pop()!
     for (const line of lines) {
       const event = JSON.parse(line)
+      if (event.observation) observe?.(event.observation)
       if (event.error) throw Error(tr(event.error))
       if (event.done) return event.saved !== false
       if (typeof event.delta === 'string') onText(event.delta)

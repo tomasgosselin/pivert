@@ -6,8 +6,8 @@ import { fingerprint } from '../server/ssh-keys.mjs'
 const sha = (value) => createHash('sha256').update(value).digest('hex')
 export const container = 'c'.repeat(64)
 
-export async function ctFixture() {
-  const f = await fixture()
+export async function ctFixture(options) {
+  const f = await fixture(options)
   f.auth.users = [f.keys[0]]
   const profile = {
     ...f.target,
@@ -65,6 +65,10 @@ export async function ctFixture() {
           { type: 'lxc', node: state.host, vmid: 170, name: 'template', template: 1 },
         ]),
       ]
+    if (state.service) {
+      const out = state.service(cmd, input)
+      if (out) return out
+    }
     if (cmd === '/usr/sbin/pct status 121') return ['status: ' + state.power + '\n']
     if (cmd === '/usr/sbin/pct status 122') return ['status: stopped\n']
     if (cmd === '/usr/sbin/qm status 150') return ['status: ' + state.vm + '\n']

@@ -1,5 +1,12 @@
 # Journal des versions de PiVErt
 
+## 2.5.0
+
+- **Déployer une application** est la première action du catalogue sur un nœud connecté. Choisis l’image Docker, le nom du CT, la zone et les sources autorisées. Le récapitulatif regroupe la création et les accès en une seule opération.
+- PiVErt propose le VMID, le stockage et le modèle LXC, peut télécharger Debian, crée le CT non privilégié et installe Docker. Il repère les zones à partir des bridges, VLAN et interfaces de la VM OPNsense.
+- Les sources peuvent être des CT, des VM, des adresses IPv4 ou des sous-réseaux. PiVErt configure et relit le pare-feu du CT, protège le port TCP avec nftables et applique les règles OPNsense nécessaires aux accès routés avant de démarrer l’application.
+- L’écran suit chaque étape puis affiche l’adresse, le port testé depuis le CT et les règles appliquées. En cas d’échec, PiVErt conserve le CT, tente de retirer ses propres autorisations OPNsense et propose une reprise lorsque la cible est identifiable. Voir le [guide de déploiement](docs/distribution.md#déployer-une-application-et-ses-accès).
+
 ## 2.4.0
 
 - **Vue d’ensemble → Connecter et gérer** réutilise un profil SSH enregistré. La liste des instances, la carte et la recherche ouvrent la même fiche d’administration pour les CT et les VM.

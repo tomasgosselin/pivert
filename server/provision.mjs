@@ -7,7 +7,7 @@ const volumePattern = /^[A-Za-z0-9][\w.-]*:(?:iso|vztmpl)\/[a-zA-Z0-9][\w.+-]{1,
 const active = (value) => value === 1 || value === true || value === '1'
 const long = { timeout: 900000 }
 
-async function options(client, node) {
+export async function options(client, node) {
   const base = '/nodes/' + node
   const stores = await getPve(client, base + '/storage')
   const networks = await getPve(client, base + '/network')
@@ -15,13 +15,15 @@ async function options(client, node) {
   const bridges = networks
     .filter((n) => ['bridge', 'OVSBridge'].includes(n?.type) && bridgeName(n.iface))
     .map((n) => n.iface)
-  const media = [],
+  const templateStores = [],
+    media = [],
     targets = [],
     failed = []
   for (const entry of stores) {
     if (!matches(entry?.storage, /^[A-Za-z0-9][\w.-]{0,62}$/) || !active(entry.active)) continue
     const name = entry.storage
     const content = String(entry.content).split(',')
+    if (content.includes('vztmpl')) templateStores.push(name)
     for (const kind of ['rootdir', 'images'])
       if (content.includes(kind)) targets.push({ kind, name, avail: entry.avail })
     for (const kind of ['vztmpl', 'iso']) {
@@ -37,7 +39,14 @@ async function options(client, node) {
     }
   }
   const next = Number(await getPve(client, '/cluster/nextid'))
-  return { bridges, targets, media, failed, next: numberIn(next, 100, 999999999) ? next : null }
+  return {
+    bridges,
+    targets,
+    media,
+    failed,
+    templateStores,
+    next: numberIn(next, 100, 999999999) ? next : null,
+  }
 }
 
 function checkApp(app) {
@@ -81,7 +90,7 @@ export function checkProvision(body) {
   if (!vm) check((ip === 'dhcp' && gw === '') || (cidr(ip) && (gw === '' || ipv4(gw))), 'address')
 }
 
-function createCommand(b) {
+export function createCommand(b, marker) {
   const { id, kind, storage, media, name, cores, memory, disk, bridge, tag, ip, gw, app } = b
   const vm = kind === 'VM'
   const network = ['bridge=' + bridge, 'firewall=1', ...(tag === null ? [] : ['tag=' + tag])]
@@ -115,6 +124,7 @@ function createCommand(b) {
         '--net0',
         ['name=eth0', ...network, 'ip=' + ip, ...(gw ? ['gw=' + gw] : [])].join(','),
         ...(app ? ['--features', 'nesting=1,keyctl=1'] : []),
+        ...(marker ? ['--description', marker, '--onboot', '1'] : []),
       ]
   return (
     (vm ? '/usr/sbin/qm' : '/usr/sbin/pct') +

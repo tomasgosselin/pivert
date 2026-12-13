@@ -27,8 +27,8 @@ export const app = {
   bind: '127.0.0.1',
   installDocker: true,
 }
-export async function provisionFixture() {
-  const f = await ctFixture()
+export async function provisionFixture(options) {
+  const f = await ctFixture(options)
   const { state } = f
   const respond = (data) => [JSON.stringify(data)]
   state.extra = []

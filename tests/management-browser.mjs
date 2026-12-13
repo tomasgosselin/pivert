@@ -98,9 +98,9 @@ try {
   await modal.getByText(/Clé ajoutée/).waitFor()
   assert.ok(f.events.commands.at(-1).includes('qm guest exec'))
   await click('Fermer', modal)
-  await click('Créer ou installer', main)
+  await click('Déployer une application', main)
+  await click('Nouveau CT')
   await field('Nom de l’instance').fill('portal')
-  await click('Nginx')
   await field('VLAN').fill('20')
   await shot('catalog')
   await shot('catalog-mobile', true)
@@ -122,13 +122,11 @@ try {
   await nav('Règles OPNsense')
   await button('Créer le coffre').waitFor()
   await field('Adresse HTTPS d’OPNsense').fill(login.origin)
-  await page
-    .locator('input[name=api]')
-    .setInputFiles({
-      name: 'apikey.txt',
-      mimeType: 'text/plain',
-      buffer: Buffer.from('key=' + login.key + '\nsecret=' + login.secret),
-    })
+  await page.locator('input[name=api]').setInputFiles({
+    name: 'apikey.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('key=' + login.key + '\nsecret=' + login.secret),
+  })
   const pass = 'Management browser test vault'
   await field('Phrase du coffre').fill(pass)
   await field('Confirmer la phrase').fill(pass)

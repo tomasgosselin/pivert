@@ -708,7 +708,7 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
             {host.profile?.access && ['home', 'instances'].includes(page) ? (
               <button className="primary" onClick={() => go('catalog')}>
                 <Plus size={16} />
-                {l('Créer ou installer', 'Create or install')}
+                {l('Déployer une application', 'Deploy an app')}
               </button>
             ) : (
               <button className="primary" onClick={() => go('explore')}>

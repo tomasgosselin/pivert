@@ -23,6 +23,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 | v2.3.0-rc.2 | Carte inter-hôtes, mesures en direct, contrôles de compatibilité et accès d’équipe |
 | v2.3.0 | PiVErt Desktop, gestion des CT, Docker et Compose, consoles intégrées |
 | v2.4.0 | Administration des CT et VM, clés SSH, ressources, réseau, catalogue sur l’hôte et gestion des accès OPNsense |
+| v2.5.0 | Déploiement d’une application Docker dans un nouveau CT avec configuration automatique de ses accès Proxmox et OPNsense |
 
 ## Comment lire cette liste
 

@@ -18,6 +18,7 @@ import { privateRequest, sshMessage } from './ssh-client.ts'
 import { Unlock } from './GuestKey.tsx'
 import { size } from './FleetStats.tsx'
 import { Operations } from './Operations.tsx'
+import { ServiceDeploy } from './ServiceDeploy.tsx'
 
 type Options = {
   bridges: string[]
@@ -58,10 +59,20 @@ type Result = {
   app?: { name: string; port: string }
   partial?: string
 }
-const apps = catalog.filter((a) =>
-  ['nginx', 'caddy', 'grafana', 'uptime', 'gitea', 'jellyfin', 'prometheus', 'vault', 'custom'].includes(
-    a.id,
-  ),
+const apps = catalog.filter(
+  (a) =>
+    (a.id.startsWith('community-') && a.engine === 'Docker') ||
+    [
+      'nginx',
+      'caddy',
+      'grafana',
+      'uptime',
+      'gitea',
+      'jellyfin',
+      'prometheus',
+      'vault',
+      'custom',
+    ].includes(a.id),
 )
 const call = <T,>(access: string, body: object) =>
   privateRequest<T>('ssh/provision', { ...body, access })
@@ -132,7 +143,8 @@ export default function Provision({
   const { go, open, notify } = useUI()
   const profile = host.profile
   const cts = board.report.guests.filter((g) => g.kind === 'CT')
-  const [mode, pick] = useState(guestId ? 'existing' : 'CT')
+  const [mode, pick] = useState(guestId ? 'existing' : 'service')
+  const service = mode === 'service'
   const [appId, choose] = useState(guestId ? 'nginx' : '')
   const [ctId, target] = useState(guestId ?? cts.find((g) => g.metrics?.status === 'running')?.id)
   const [options, set] = useState<Options>()
@@ -156,7 +168,7 @@ export default function Provision({
   const media = options?.media.filter((m) => m.includes(vm ? ':iso/' : ':vztmpl/')) ?? []
   const zones = board.lanes.filter((z) => options?.bridges.includes(z.bridge))
   useEffect(() => {
-    if (!profile?.access || existing || plan) return
+    if (!profile?.access || existing || plan || service) return
     let active = true
     wait(true)
     warn('')
@@ -176,7 +188,7 @@ export default function Provision({
     return () => {
       active = false
     }
-  }, [profile?.access, existing, revision])
+  }, [profile?.access, existing, revision, service])
   function prepare(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const data = new FormData(e.currentTarget)
@@ -275,10 +287,11 @@ export default function Provision({
           <ArrowRight size={15} />
         </button>
       </Heading>
-      <form className="panel adm-stack provision" onSubmit={prepare}>
+      <div className="panel adm-stack provision">
         <div className="adm-tabs">
           {(
             [
+              ['service', Container, l('Déployer une application', 'Deploy an app')],
               ['CT', Box, l('Nouveau CT', 'New CT')],
               ['VM', Monitor, l('Nouvelle VM', 'New VM')],
               ['existing', Container, l('CT existant', 'Existing CT')],
@@ -304,340 +317,342 @@ export default function Provision({
             </button>
           ))}
         </div>
-        {existing ? (
-          <label>
-            {l('CT de destination', 'Target CT')}
-            <select
-              value={ctId ?? ''}
-              required
-              onChange={(e) => {
-                target(Number(e.target.value))
-                aim('')
-              }}
-            >
-              <option value="">{l('Sélectionner', 'Select')}</option>
-              {cts.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.id} · {g.name} · {g.metrics?.status}
-                </option>
-              ))}
-            </select>
-          </label>
+        {service ? (
+          <ServiceDeploy board={board} host={host} apps={apps} reason={reason} />
         ) : (
-          <>
-            <div className="split">
-              <h2>{l('Modèles et stockage du nœud', 'Node media and storage')}</h2>
-              <button
-                className="link"
-                type="button"
-                disabled={loading}
-                onClick={() => reload((v) => v + 1)}
-              >
-                <RefreshCw size={14} />
-                {l('Actualiser', 'Refresh')}
-              </button>
-            </div>
-            {loading && <p role="status">{l('Chargement du nœud…', 'Loading node…')}</p>}
-            {options && (
-              <div className="adm-grid" key={mode}>
-                <label>
-                  {l('Nom de l’instance', 'Guest name')}
-                  <input name="name" required maxLength={63} placeholder="web-01" />
-                </label>
-                <label>
-                  VMID
-                  <input
-                    type="number"
-                    name="id"
-                    required
-                    min={100}
-                    max={999999999}
-                    defaultValue={options.next ?? ''}
-                  />
-                </label>
-                <label>
-                  {vm ? 'ISO' : l('Modèle LXC', 'LXC template')}
-                  <select name="media" required>
-                    {media.map((m) => (
-                      <option key={m}>{m}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {l('Stockage', 'Storage')}
-                  <select required name="storage">
-                    {stores.map((s) => (
-                      <option value={s.name} key={s.name}>
-                        {s.name} · {size(s.avail)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {l('Zone réseau', 'Network zone')}
-                  <select
-                    value={zones.findIndex((z) => z.bridge === bridge && String(z.tag ?? '') === tag)}
-                    onChange={(e) => {
-                      const zone = zones[Number(e.target.value)]
-                      if (zone) {
-                        link(zone.bridge)
-                        vlan(String(zone.tag ?? ''))
-                      }
-                    }}
-                  >
-                    <option value="-1">{l('Personnalisée', 'Custom')}</option>
-                    {zones.map((z, i) => (
-                      <option key={i} value={i}>
-                        {z.name} · {segmentTitle(z)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="adm-grid">
-                  <label>
-                    Bridge
-                    <select value={bridge} onChange={(e) => link(e.target.value)} required>
-                      {options.bridges.map((b) => (
-                        <option key={b}>{b}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    VLAN
-                    <input
-                      type="number"
-                      min="1"
-                      max="4094"
-                      placeholder="—"
-                      value={tag}
-                      onChange={(e) => vlan(e.target.value)}
-                    />
-                  </label>
-                </div>
-                {!vm && (
-                  <>
-                    <label>
-                      IPv4 / CIDR · dhcp
-                      <input value={ip} onChange={(e) => address(e.target.value)} required />
-                    </label>
-                    <label>
-                      {l('Passerelle', 'Gateway')}
-                      <input name="gw" placeholder="10.0.2.1" disabled={ip === 'dhcp'} />
-                    </label>
-                  </>
-                )}
-              </div>
-            )}
-            {options && (!media.length || !stores.length || !options.bridges.length) && (
-              <Notice error>
-                {l(
-                  'Il faut un support disponible, un stockage compatible et un bridge sur ce nœud.',
-                  'Provide installation media, compatible storage and a bridge on this node.',
-                )}{' '}
-                {vm ? 'ISO' : 'LXC · vztmpl'}
-              </Notice>
-            )}
-            {!!options?.failed.length && (
-              <small>
-                {l('Supports indisponibles', 'Media unavailable')} · {options.failed.join(', ')}
-              </small>
-            )}
-          </>
-        )}
-        {!vm && (
-          <>
-            <h2>{l('Application Docker', 'Docker application')}</h2>
-            <div className="app-options">
-              {!existing && (
-                <button type="button" aria-pressed={!app} onClick={() => choose('')}>
-                  <Box size={19} />
-                  {l('CT seul', 'CT only')}
-                </button>
-              )}
-              {apps.map((a) => (
-                <button
-                  type="button"
-                  key={a.id}
-                  aria-pressed={appId === a.id}
-                  onClick={() => choose(a.id)}
+          <form className="adm-stack" onSubmit={prepare}>
+            {existing ? (
+              <label>
+                {l('CT de destination', 'Target CT')}
+                <select
+                  value={ctId ?? ''}
+                  required
+                  onChange={(e) => {
+                    target(Number(e.target.value))
+                    aim('')
+                  }}
                 >
-                  <Logo id={a.id} size={19} />
-                  {a.name}
-                </button>
-              ))}
-            </div>
-            {app && (
-              <div className="adm-stack" key={app.id}>
-                <div className="adm-grid">
-                  <label>
-                    Image
-                    <input
-                      name="image"
-                      required
-                      defaultValue={app.image}
-                      placeholder="nginx:stable-alpine"
-                    />
-                  </label>
-                  <label>
-                    {l('Nom du service', 'Service name')}
-                    <input name="service" required defaultValue={app.id} maxLength={48} />
-                  </label>
-                  <label>
-                    {l('Port du CT', 'CT port')}
-                    <input
-                      name="port"
-                      type="number"
-                      min={1}
-                      max={65535}
-                      required
-                      defaultValue={app.port}
-                    />
-                  </label>
-                  <label>
-                    {l('Port du conteneur Docker', 'Docker container port')}
-                    <input
-                      name="internal"
-                      type="number"
-                      min={1}
-                      max={65535}
-                      required
-                      defaultValue={app.port}
-                    />
-                  </label>
+                  <option value="">{l('Sélectionner', 'Select')}</option>
+                  {cts.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.id} · {g.name} · {g.metrics?.status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <>
+                <div className="split">
+                  <h2>{l('Modèles et stockage du nœud', 'Node media and storage')}</h2>
+                  <button
+                    className="link"
+                    type="button"
+                    disabled={loading}
+                    onClick={() => reload((v) => v + 1)}
+                  >
+                    <RefreshCw size={14} />
+                    {l('Actualiser', 'Refresh')}
+                  </button>
                 </div>
-                <label className="adm-check">
-                  <input type="checkbox" name="docker" defaultChecked={!existing} />
-                  {l(
-                    'Installer docker.io si absent (Debian ou Ubuntu avec APT)',
-                    'Install docker.io if missing (Debian or Ubuntu with APT)',
-                  )}
-                </label>
-                <label>
-                  {l('Publier le port TCP', 'Publish TCP port')}
-                  <select value={bind} onChange={(e) => expose(e.target.value)}>
-                    <option value="127.0.0.1">
-                      {l('Dans le CT uniquement', 'Only inside the CT')} · 127.0.0.1
-                    </option>
-                    <option value="0.0.0.0">
-                      {l('Sur toutes les interfaces IPv4 du CT', 'All CT IPv4 interfaces')} · 0.0.0.0
-                    </option>
-                  </select>
-                </label>
-                {bind === '0.0.0.0' && (
-                  <>
-                    <Notice>
-                      {l(
-                        'Le service sera joignable selon le filtrage actuel. Tu pourras créer une règle OPNsense après installation. Elle ne limite pas à elle seule les autres accès.',
-                        'The service will be reachable under the current firewall policy. You can create an OPNsense rule after installation. That rule alone does not restrict other access.',
-                      )}
-                    </Notice>
+                {loading && <p role="status">{l('Chargement du nœud…', 'Loading node…')}</p>}
+                {options && (
+                  <div className="adm-grid" key={mode}>
+                    <label>
+                      {l('Nom de l’instance', 'Guest name')}
+                      <input name="name" required maxLength={63} placeholder="web-01" />
+                    </label>
+                    <label>
+                      VMID
+                      <input
+                        type="number"
+                        name="id"
+                        required
+                        min={100}
+                        max={999999999}
+                        defaultValue={options.next ?? ''}
+                      />
+                    </label>
+                    <label>
+                      {vm ? 'ISO' : l('Modèle LXC', 'LXC template')}
+                      <select name="media" required>
+                        {media.map((m) => (
+                          <option key={m}>{m}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {l('Stockage', 'Storage')}
+                      <select required name="storage">
+                        {stores.map((s) => (
+                          <option value={s.name} key={s.name}>
+                            {s.name} · {size(s.avail)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {l('Zone réseau', 'Network zone')}
+                      <select
+                        value={zones.findIndex(
+                          (z) => z.bridge === bridge && String(z.tag ?? '') === tag,
+                        )}
+                        onChange={(e) => {
+                          const zone = zones[Number(e.target.value)]
+                          if (zone) {
+                            link(zone.bridge)
+                            vlan(String(zone.tag ?? ''))
+                          }
+                        }}
+                      >
+                        <option value="-1">{l('Personnalisée', 'Custom')}</option>
+                        {zones.map((z, i) => (
+                          <option key={i} value={i}>
+                            {z.name} · {segmentTitle(z)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <div className="adm-grid">
                       <label>
-                        {l(
-                          'Source à autoriser dans OPNsense (facultatif)',
-                          'Source for OPNsense (optional)',
-                        )}
+                        Bridge
+                        <select value={bridge} onChange={(e) => link(e.target.value)} required>
+                          {options.bridges.map((b) => (
+                            <option key={b}>{b}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        VLAN
                         <input
-                          value={source}
-                          placeholder="10.1.0.0/24"
-                          onChange={(e) => allow(e.target.value)}
+                          type="number"
+                          min="1"
+                          max="4094"
+                          placeholder="—"
+                          value={tag}
+                          onChange={(e) => vlan(e.target.value)}
                         />
                       </label>
-                      {(existing || ip === 'dhcp') && (
-                        <label>
-                          {l('IPv4 du CT pour la règle', 'CT IPv4 for the rule')}
-                          <input
-                            value={destination}
-                            placeholder="10.0.2.10"
-                            onChange={(e) => aim(e.target.value)}
-                          />
-                        </label>
-                      )}
                     </div>
-                  </>
+                    {!vm && (
+                      <>
+                        <label>
+                          IPv4 / CIDR · dhcp
+                          <input value={ip} onChange={(e) => address(e.target.value)} required />
+                        </label>
+                        <label>
+                          {l('Passerelle', 'Gateway')}
+                          <input name="gw" placeholder="10.0.2.1" disabled={ip === 'dhcp'} />
+                        </label>
+                      </>
+                    )}
+                  </div>
                 )}
-                <small>
-                  {l(
-                    'Un conteneur Docker avec redémarrage automatique. Configure ensuite les comptes et la persistance des données propres à l’image.',
-                    'One Docker container with automatic restart. Configure image-specific accounts and data persistence afterwards.',
-                  )}
-                </small>
+                {options && (!media.length || !stores.length || !options.bridges.length) && (
+                  <Notice error>
+                    {l(
+                      'Il faut un support disponible, un stockage compatible et un bridge sur ce nœud.',
+                      'Provide installation media, compatible storage and a bridge on this node.',
+                    )}{' '}
+                    {vm ? 'ISO' : 'LXC · vztmpl'}
+                  </Notice>
+                )}
+                {!!options?.failed.length && (
+                  <small>
+                    {l('Supports indisponibles', 'Media unavailable')} · {options.failed.join(', ')}
+                  </small>
+                )}
+              </>
+            )}
+            {existing && (
+              <>
+                <h2>{l('Application Docker', 'Docker application')}</h2>
+                <div className="app-options">
+                  {apps.map((a) => (
+                    <button
+                      type="button"
+                      key={a.id}
+                      aria-pressed={appId === a.id}
+                      onClick={() => choose(a.id)}
+                    >
+                      <Logo id={a.id} size={19} />
+                      {a.name}
+                    </button>
+                  ))}
+                </div>
+                {app && (
+                  <div className="adm-stack" key={app.id}>
+                    <div className="adm-grid">
+                      <label>
+                        Image
+                        <input
+                          name="image"
+                          required
+                          defaultValue={app.image}
+                          placeholder="nginx:stable-alpine"
+                        />
+                      </label>
+                      <label>
+                        {l('Nom du service', 'Service name')}
+                        <input name="service" required defaultValue={app.id} maxLength={48} />
+                      </label>
+                      <label>
+                        {l('Port du CT', 'CT port')}
+                        <input
+                          name="port"
+                          type="number"
+                          min={1}
+                          max={65535}
+                          required
+                          defaultValue={app.port}
+                        />
+                      </label>
+                      <label>
+                        {l('Port du conteneur Docker', 'Docker container port')}
+                        <input
+                          name="internal"
+                          type="number"
+                          min={1}
+                          max={65535}
+                          required
+                          defaultValue={app.port}
+                        />
+                      </label>
+                    </div>
+                    <label className="adm-check">
+                      <input type="checkbox" name="docker" defaultChecked={!existing} />
+                      {l(
+                        'Installer docker.io si absent (Debian ou Ubuntu avec APT)',
+                        'Install docker.io if missing (Debian or Ubuntu with APT)',
+                      )}
+                    </label>
+                    <label>
+                      {l('Publier le port TCP', 'Publish TCP port')}
+                      <select value={bind} onChange={(e) => expose(e.target.value)}>
+                        <option value="127.0.0.1">
+                          {l('Dans le CT uniquement', 'Only inside the CT')} · 127.0.0.1
+                        </option>
+                        <option value="0.0.0.0">
+                          {l('Sur toutes les interfaces IPv4 du CT', 'All CT IPv4 interfaces')} · 0.0.0.0
+                        </option>
+                      </select>
+                    </label>
+                    {bind === '0.0.0.0' && (
+                      <>
+                        <Notice>
+                          {l(
+                            'Le service sera joignable selon le filtrage actuel. Tu pourras créer une règle OPNsense après installation. Elle ne limite pas à elle seule les autres accès.',
+                            'The service will be reachable under the current firewall policy. You can create an OPNsense rule after installation. That rule alone does not restrict other access.',
+                          )}
+                        </Notice>
+                        <div className="adm-grid">
+                          <label>
+                            {l(
+                              'Source à autoriser dans OPNsense (facultatif)',
+                              'Source for OPNsense (optional)',
+                            )}
+                            <input
+                              value={source}
+                              placeholder="10.1.0.0/24"
+                              onChange={(e) => allow(e.target.value)}
+                            />
+                          </label>
+                          {(existing || ip === 'dhcp') && (
+                            <label>
+                              {l('IPv4 du CT pour la règle', 'CT IPv4 for the rule')}
+                              <input
+                                value={destination}
+                                placeholder="10.0.2.10"
+                                onChange={(e) => aim(e.target.value)}
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </>
+                    )}
+                    <small>
+                      {l(
+                        'Un conteneur Docker avec redémarrage automatique. Configure ensuite les comptes et la persistance des données propres à l’image.',
+                        'One Docker container with automatic restart. Configure image-specific accounts and data persistence afterwards.',
+                      )}
+                    </small>
+                  </div>
+                )}
+              </>
+            )}
+            {!existing && (
+              <div className="adm-stack" key={mode + appId}>
+                <h2>{l('Ressources', 'Resources')}</h2>
+                <div className="triple">
+                  <label>
+                    vCPU
+                    <input
+                      name="cores"
+                      type="number"
+                      min={1}
+                      max={256}
+                      required
+                      defaultValue={app?.cpu ?? 2}
+                    />
+                  </label>
+                  <label>
+                    {l('RAM (Mio)', 'RAM (MiB)')}
+                    <input
+                      name="memory"
+                      type="number"
+                      min={128}
+                      max={1048576}
+                      required
+                      defaultValue={Math.max(app?.ram ?? (vm ? 2048 : 1024), 1024)}
+                    />
+                  </label>
+                  <label>
+                    {l('Disque (Gio)', 'Disk (GiB)')}
+                    <input
+                      name="disk"
+                      type="number"
+                      min={1}
+                      max={16384}
+                      required
+                      defaultValue={Math.max(app?.disk ?? (vm ? 32 : 8), 8)}
+                    />
+                  </label>
+                </div>
+                {!app && (
+                  <label className="adm-check">
+                    <input type="checkbox" name="start" defaultChecked />
+                    {l('Démarrer après création', 'Start after creation')}
+                  </label>
+                )}
               </div>
             )}
-          </>
-        )}
-        {!existing && (
-          <div className="adm-stack" key={mode + appId}>
-            <h2>{l('Ressources', 'Resources')}</h2>
-            <div className="triple">
-              <label>
-                vCPU
-                <input
-                  name="cores"
-                  type="number"
-                  min={1}
-                  max={256}
-                  required
-                  defaultValue={app?.cpu ?? 2}
-                />
-              </label>
-              <label>
-                {l('RAM (Mio)', 'RAM (MiB)')}
-                <input
-                  name="memory"
-                  type="number"
-                  min={128}
-                  max={1048576}
-                  required
-                  defaultValue={Math.max(app?.ram ?? (vm ? 2048 : 1024), 1024)}
-                />
-              </label>
-              <label>
-                {l('Disque (Gio)', 'Disk (GiB)')}
-                <input
-                  name="disk"
-                  type="number"
-                  min={1}
-                  max={16384}
-                  required
-                  defaultValue={Math.max(app?.disk ?? (vm ? 32 : 8), 8)}
-                />
-              </label>
-            </div>
-            {!app && (
-              <label className="adm-check">
-                <input type="checkbox" name="start" defaultChecked />
-                {l('Démarrer après création', 'Start after creation')}
-              </label>
+            {error && !plan && <Notice error>{reason(error)}</Notice>}
+            {error === 'locked' && !plan && (
+              <button type="button" className="link" onClick={() => go('ssh')}>
+                {pages.ssh}
+              </button>
             )}
-          </div>
+            {existing && ct && ct.metrics?.status !== 'running' && (
+              <button className="link" type="button" onClick={() => open({ type: 'guest', id: ct.id })}>
+                {l('Gérer ce CT pour le démarrer', 'Open this CT to start it')}
+              </button>
+            )}
+            <div>
+              <button
+                className="primary"
+                disabled={
+                  existing
+                    ? !ct || ct.metrics?.status !== 'running'
+                    : loading || !stores.length || !media.length || !bridge
+                }
+              >
+                <Plus size={16} />
+                {l('Vérifier le plan', 'Review plan')}
+              </button>
+            </div>
+          </form>
         )}
-        {error && !plan && <Notice error>{reason(error)}</Notice>}
-        {error === 'locked' && !plan && (
-          <button type="button" className="link" onClick={() => go('ssh')}>
-            {pages.ssh}
-          </button>
-        )}
-        {existing && ct && ct.metrics?.status !== 'running' && (
-          <button className="link" type="button" onClick={() => open({ type: 'guest', id: ct.id })}>
-            {l('Gérer ce CT pour le démarrer', 'Open this CT to start it')}
-          </button>
-        )}
-        <div>
-          <button
-            className="primary"
-            disabled={
-              existing
-                ? !ct || ct.metrics?.status !== 'running'
-                : loading || !stores.length || !media.length || !bridge
-            }
-          >
-            <Plus size={16} />
-            {l('Vérifier le plan', 'Review plan')}
-          </button>
-        </div>
-      </form>
-      <Operations />
+      </div>
+      {!service && <Operations />}
       {plan && (
         <Shell
           title={result ? l('Résultat', 'Result') : title}

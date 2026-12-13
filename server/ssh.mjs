@@ -17,6 +17,7 @@ import {
 } from './ssh-keys.mjs'
 import { openSshStore } from './ssh-vault.mjs'
 import { opnsense } from './opnsense.mjs'
+import { deployments } from './service-deploy.mjs'
 
 const validFingerprint = (value) => typeof value === 'string' && /^SHA256:[A-Za-z0-9+/]{43}$/.test(value)
 function destination(body) {
@@ -42,6 +43,7 @@ export function sshConnector({
   firewallRequest,
 } = {}) {
   const firewall = opnsense(firewallRequest)
+  const service = deployments()
   let store,
     busy = false
   const consoleSessions = terminals()
@@ -88,12 +90,20 @@ export function sshConnector({
       client.destroy()
     }
   }
-  async function guest(tab, body, deploy = false) {
+  function binding(tab, body) {
     const reading = readings.get(body.access)
     requireValue(reading && reading.tab === tab && store.matches(reading.profile), 'changed')
+    return reading
+  }
+  async function guest(tab, body, deploy = false) {
+    const reading = binding(tab, body)
     const { profile, node } = reading
     const target = reading.guests.get(body.id)
-    if (deploy) checkProvision(body)
+    if (deploy === true) checkProvision(body)
+    else if (deploy === 'service')
+      requireValue(
+        ['review', 'apply', 'retry', 'options', 'addresses', 'networks'].includes(body.action),
+      )
     else requireValue(target && target.kind === body.kind, 'changed')
     const key = deploy ? undefined : checkGuestAction(body)
     const client = await connect(profile, await select(tab, profile))
@@ -105,6 +115,20 @@ export function sshConnector({
         if (profile.method === 'vault') store.check(tab)
       }
       checkAccess()
+      if (deploy === 'service')
+        return await service.handle(
+          {
+            client,
+            reading,
+            current,
+            router: (id) => firewall.deployment(tab, store, id),
+            authorize: (id) => {
+              checkAccess()
+              if (id) store.firewall(tab, id)
+            },
+          },
+          body,
+        )
       if (deploy) return await provision(client, reading, body, checkAccess)
       requireValue(
         current.guests.some(
@@ -149,6 +173,8 @@ export function sshConnector({
         return guest(tab, body)
       case 'provision':
         return guest(tab, body, true)
+      case 'service':
+        return guest(tab, body, 'service')
       case 'ct':
         return admin(tab, body)
       case 'terminal/open':
@@ -193,6 +219,7 @@ export function sshConnector({
     close() {
       firewall.close()
       consoleSessions.close()
+      service.clear()
       readings.clear()
       store?.close()
     },
@@ -206,6 +233,14 @@ export function sshConnector({
         return json(400, { error: 'invalid' })
       }
       const input = req.url === '/api/ssh/terminal/input'
+      if (req.url === '/api/ssh/service' && body?.action === 'status') {
+        try {
+          if (!store) return json(422, { error: 'changed' })
+          return json(200, { job: service.status(binding(tab, body)) })
+        } catch {
+          return json(422, { error: 'changed' })
+        }
+      }
       if (!input && busy) return json(409, { error: 'busy' })
       if (!input) busy = true
       try {

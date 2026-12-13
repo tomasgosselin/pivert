@@ -55,12 +55,31 @@ PiVErt compare la version de configuration avant d’écrire les ressources ou l
 
 Dans un CT, l’opération passe par [pct exec](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm) sur le nœud, sans connexion SSH préalable au CT. Dans une VM Linux, elle passe par [qm guest exec](https://github.com/proxmox/qemu-server/blob/master/src/PVE/CLI/qm.pm). Active QEMU Guest Agent dans les ressources de la VM et installe et démarre son service dans l’OS invité. L’ajout de clé n’installe pas le serveur SSH et ne change ni son port, ni sa politique d’accès.
 
+### Déployer une application et ses accès
+
+Sur un nœud connecté en SSH avec les droits de création et de gestion, ouvre **Déployer une application** depuis la vue d’ensemble ou le **Catalogue**.
+
+1. Choisis l’application ou indique une image Docker accessible depuis le CT. Donne un nom au nouveau CT, par exemple `portail`.
+2. Choisis sa zone, par exemple **Web**. PiVErt reprend les zones de la carte. Si la VM OPNsense du nœud est identifiée, il rapproche aussi les adresses MAC de ses cartes et [les interfaces OPNsense](https://docs.opnsense.org/development/api/core/interfaces.html). Si la correspondance est incertaine, sélectionne le bridge et le VLAN.
+3. Sous **Qui peut y accéder ?**, ajoute les machines et réseaux autorisés à joindre le port TCP. Par exemple, choisis le CT du proxy dans Web et le réseau Management. Pour un CT ou une VM, PiVErt relève l’IPv4 en direct via `pct exec` ou QEMU Guest Agent. Tu peux aussi saisir une IPv4 ou un réseau CIDR. Les règles suivent les adresses. Prévois des adresses stables pour les clients et pour le service.
+4. Si les clients passent par OPNsense, sélectionne son profil du coffre. Tu peux aussi importer le fichier API et le certificat de confiance depuis le catalogue. Le compte doit pouvoir consulter, ajouter, activer, supprimer et appliquer les [règles du filtre](https://docs.opnsense.org/development/api/core/firewall.html). La lecture de la vue d’ensemble des interfaces permet la détection des sous-réseaux. Sinon, indique l’interface d’entrée du trafic.
+5. Ouvre **Vérifier le déploiement**. Vérifie les accès et les réglages proposés. **Déployer et appliquer** lance l’ensemble. Le rechargement du filtre OPNsense applique également ses autres changements en attente. Laisse PiVErt ouvert jusqu’au résultat.
+
+**Réglages proposés.** Le catalogue choisit un VMID libre, un stockage CT et un [modèle LXC](https://raw.githubusercontent.com/proxmox/pve-docs/master/pct.adoc) standard Debian ou Ubuntu. En l’absence de modèle compatible, il propose de télécharger Debian si un stockage accepte les modèles et que le catalogue `pveam` est disponible. Le CT utilise DHCP par défaut. Réserve l’adresse attribuée ou choisis une IPv4 fixe avec sa passerelle. Les ressources et les ports sont modifiables dans **Réglages du CT, de l’image et des ports**. Le CT doit pouvoir joindre les dépôts APT et le registre Docker.
+
+**Ce que PiVErt applique.** Le nouveau CT est non privilégié avec démarrage automatique, `nesting` et `keyctl`. PiVErt active [son pare-feu Proxmox](https://raw.githubusercontent.com/proxmox/pve-docs/master/pve-firewall.adoc), refuse par défaut le trafic entrant et autorise les sources sélectionnées sur le port TCP du CT. Il conserve le réglage global du datacenter. Dans le CT, il installe Docker et un filtre nftables persistant [avant la traduction d’adresse](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks). Ce filtre protège le port même si le pare-feu global est désactivé.
+
+Dans l’exemple, le proxy local et Management ont chacun leur règle Proxmox. Seul Management a besoin d’une règle OPNsense. PiVErt crée les règles routées désactivées, les vérifie, les active puis applique le lot. Il lance le conteneur sur l’IPv4 du CT et vérifie le port TCP depuis le CT. L’adresse et le bilan s’affichent à la fin. Vérifie aussi l’accès depuis un client autorisé, car les routes et les règles existantes peuvent toujours bloquer le trafic.
+
+**En cas d’interruption.** PiVErt indique l’étape en cause, conserve le CT et tente d’arrêter le conteneur lancé et de retirer les règles OPNsense de cette tentative. Si la cible reste identifiable, **Reprendre sur ce CT** permet de continuer dans la même session. Le suivi est conservé en mémoire. Après une fermeture complète ou si une opération reste incertaine, vérifie le VMID, l’état de Docker et les règles marquées PiVErt avant de recommencer.
+
+Ce parcours gère une image et un port TCP IPv4. Les secrets, comptes et volumes propres à l’application restent à configurer selon l’image. Pour gérer le conteneur et ses journaux, ouvre **Gérer l’instance**.
+
 ### Créer un CT ou une VM et installer une application
 
-1. Ouvre **Infrastructure → Catalogue**. Choisis **Nouveau CT**, **Nouvelle VM** ou **CT existant**. Pour une création, choisis un modèle LXC ou une image ISO déjà disponible sur le nœud et un stockage de destination. Règle le VMID, le nom, les ressources et le réseau. L’installation du système d’une nouvelle VM se poursuit dans sa console.
-2. Pour installer une application Docker, choisis son image et les ports. Les nouveaux CT sont non privilégiés. Avec une application, PiVErt active `nesting` et `keyctl` à la création. Sur un CT existant, vérifie la compatibilité Docker au préalable. L’option d’installation de `docker.io` nécessite Debian ou Ubuntu, APT et l’accès aux dépôts. Configure les volumes, comptes et secrets requis par l’application selon son image.
-3. Par défaut, le port TCP écoute sur `127.0.0.1` dans le CT. Publier sur toutes ses interfaces IPv4 peut rendre le service joignable immédiatement selon le filtrage existant. Vérifie les accès avant de le faire. Après l’installation, **Créer la règle OPNsense** reprend les paramètres renseignés pour préparer une règle distincte.
-4. Clique sur **Vérifier le plan** et confirme. Si seule une partie a réussi, l’instance créée reste en place. Vérifie son état, puis reprends depuis **CT existant** si nécessaire.
+Pour une instance seule, choisis **Nouveau CT** ou **Nouvelle VM** dans le catalogue. Choisis le modèle LXC ou l’ISO, le stockage, les ressources et le réseau. Confirme le plan. L’installation d’une VM se poursuit dans sa console.
+
+Pour une application dans un **CT existant**, vérifie d’abord sa compatibilité Docker. L’installation facultative de `docker.io` nécessite Debian ou Ubuntu et APT. Par défaut, le port écoute sur `127.0.0.1` dans le CT. Une publication sur toutes ses interfaces IPv4 peut rendre le service joignable immédiatement. Ce parcours conserve les règles du CT. **Créer la règle OPNsense** permet ensuite de préparer une règle distincte.
 
 ## CT et Docker
 

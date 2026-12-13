@@ -21,6 +21,7 @@ Chaque jalon renvoie à son code. Le [journal](../CHANGELOG.md) décrit les chan
 | v2.3.0-rc.2 | [d837d3c7f6](https://github.com/tomasgosselin/pivert/commit/d837d3c7f6f184cd530e2dab102426385dc388122fd450b44ffe2ea21cbafa88) | Cartes inter-hôtes, démo, audit, compatibilité, LDAPS et OpenID Connect |
 | v2.3.0 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.3.0) | PiVErt Desktop, installation MSI, gestion des CT et de Docker, éditeur Compose et consoles intégrées |
 | v2.4.0 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.4.0) | Gestion des VM et CT, clés publiques, réseau, déploiement et coffre OPNsense |
+| v2.5.0 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.0) | Déploiement Docker avec création du CT et application des règles Proxmox et OPNsense |
 
 ## Comparer ou consulter une version
 

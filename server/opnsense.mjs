@@ -48,7 +48,7 @@ function network(value) {
   }
   return value
 }
-function ruleFrom(input, interfaces) {
+export function ruleFrom(input, interfaces) {
   const { action, protocol, port, description, source, destination, iface } = input
   check(
     interfaces.some((item) => item.id === iface),
@@ -88,7 +88,7 @@ function ruleField(raw) {
     .map(([id]) => id)
     .join(', ')
 }
-function details(rule) {
+export function details(rule) {
   const fields = [
     'interface',
     'action',
@@ -127,10 +127,10 @@ export function opnsense(send = request) {
     timer = setTimeout(close, 600000)
     timer.unref()
   }
-  function client({ origin, key, secret, ca }) {
+  function client({ origin, key, secret, ca }, base = 'firewall/filter') {
     return async (path, data) => {
       try {
-        return await send(origin + '/api/firewall/filter/' + path, {
+        return await send(origin + '/api/' + base + '/' + path, {
           method: data ? 'POST' : 'GET',
           ca: ca || undefined,
           headers: {
@@ -149,6 +149,38 @@ export function opnsense(send = request) {
   }
   return {
     close,
+    // This object stays inside the connector. Never return credentials or raw
+    // interface configuration to the browser or store them in a deployment.
+    async deployment(tab, store, id) {
+      const profile = credentials(store.firewall(tab, id))
+      const call = client(profile)
+      const interfaces = await available(call)
+      let rows = []
+      try {
+        const info = await client(profile, 'interfaces/overview')('interfacesInfo?current=1&rowCount=-1')
+        rows = Array.isArray(info?.rows) ? info.rows : Array.isArray(info) ? info : []
+      } catch {
+        /* Filtering-only tokens can still use explicit ingress interfaces. */
+      }
+      for (const iface of interfaces) {
+        const info = rows.find((v) => v?.identifier === iface.id && v.enabled !== false)
+        if (
+          typeof info?.macaddr === 'string' &&
+          /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(info.macaddr)
+        ) {
+          iface.mac = info.macaddr.toLowerCase()
+          iface.vlan = info.vlan_tag == null ? null : Number(info.vlan_tag)
+        }
+        const addresses = [
+          info?.addr4,
+          ...(Array.isArray(info?.ipv4) ? info.ipv4.map((a) => a?.ipaddr) : []),
+        ]
+        iface.addresses = [
+          ...new Set(addresses.filter((s) => typeof s === 'string' && /^[0-9.]+\/\d{1,2}$/.test(s))),
+        ].slice(0, 32)
+      }
+      return { origin: profile.origin, interfaces, call }
+    },
     async handle(action, tab, body, store) {
       if (action === 'profiles') {
         const { exists, expires } = store.status(tab)

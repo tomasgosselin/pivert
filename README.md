@@ -1,6 +1,6 @@
 # ![PiVErt — Your Proxmox VE network, mapped.](docs/brand/banner.png)
 
-**PiVErt te permet d’administrer un nœud Proxmox VE depuis ton poste.** Connecte le nœud, choisis un CT ou une VM et ouvre **Gérer**. Tu peux modifier ses ressources et son réseau, ajouter une clé SSH, ouvrir une console, prendre un snapshot ou créer un clone. Le **Catalogue** crée de nouvelles instances et installe des applications Docker.
+**Déploie une application Docker sur Proxmox VE depuis ton poste.** Choisis l’application, le nom du CT, sa zone et les machines ou réseaux autorisés. PiVErt crée le CT, installe Docker et applique les règles Proxmox et OPNsense nécessaires. Dans **Instances → Gérer**, tu peux ensuite modifier les ressources et le réseau, ajouter une clé SSH, ouvrir une console, prendre un snapshot ou créer un clone.
 
 [**Installer la version stable**](https://github.com/tomasgosselin/pivert/releases/latest) · [Guide de gestion](docs/distribution.md#administrer-un-nœud) · [Essayer hors ligne](#essayer-hors-ligne) · [English quick start](#english-quick-start) · [Compiler les sources](#fichier-autonome-et-lancement-depuis-les-sources)
 
@@ -11,8 +11,8 @@ Déjà installé ? Ouvre **Administration → Mises à jour** et vérifie la d
 1. Télécharge [le MSI pour Windows](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), installe-le et ouvre **Démarrer → PiVErt**. Tu peux aussi lancer [l’exécutable portable](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.exe). Voir les [autres plateformes](docs/distribution.md).
 2. Dans **Vue d’ensemble**, choisis **Connexion SSH**. Vérifie l’empreinte du nœud et utilise une clé d’administration de ton agent ou du coffre. Garde **Mémoriser ce profil pour gérer le nœud** et clique sur **Connecter le nœud**. Les prochaines fois, choisis le profil enregistré puis **Connecter et gérer**.
 3. Dans **Instances**, clique sur **Gérer** ou directement sur l’icône de clé. Tu peux aussi ouvrir la fiche depuis la carte ou la recherche. Les changements confirmés sont exécutés avec les droits de ton compte. Le bouton **Proxmox VE** ouvre l’interface complète du nœud ou de l’instance dans une fenêtre Desktop distincte.
-4. Dans **Catalogue**, crée un CT depuis un modèle, une VM depuis un ISO ou installe une application dans un CT existant. Retrouve ensuite les conteneurs, images, journaux et projets Compose dans [CT et Docker](docs/distribution.md#ct-et-docker).
-5. Dans [Règles OPNsense](docs/distribution.md#règles-opnsense), importe le fichier API et clique sur **Enregistrer**. Le coffre conserve l’accès même si le pare-feu est indisponible. La création d’une règle, son activation et le rechargement du filtrage nécessitent une vérification.
+4. Dans [**Catalogue → Déployer une application**](docs/distribution.md#déployer-une-application-et-ses-accès), choisis ton image, nomme le CT et sélectionne sa zone. Ajoute les réseaux, CT, VM ou IPv4 autorisés sous **Qui peut y accéder ?** Clique sur **Vérifier le déploiement** puis **Déployer et appliquer**. PiVErt affiche l’avancement, l’adresse et les règles appliquées.
+5. Pour les accès entre réseaux, connecte OPNsense directement dans le catalogue ou réutilise le profil chiffré de [Règles OPNsense](docs/distribution.md#règles-opnsense). Vérifie les changements de filtrage en attente avant de lancer un déploiement routé. Retrouve ensuite l’application, ses journaux et ses images dans [CT et Docker](docs/distribution.md#ct-et-docker).
 
 **Enregistrer** sur la carte crée un projet. **Actualiser par SSH** relit le nœud et conserve les zones et affectations compatibles. Une carte restaurée ne déclenche aucune connexion. Pour y retrouver les commandes, reconnecte le profil du nœud. Avec **Start.cmd**, utilise le lien privé du lanceur. Le serveur personnel écoute en local, par défaut sur `127.0.0.1:4310` pour Start.cmd et `127.0.0.1:4312` pour Desktop.
 
@@ -49,7 +49,7 @@ L’interface `net0` du conteneur est passée du VLAN 20 au VLAN 10. Dans **Mon 
 
 ## English quick start
 
-**Manage a Proxmox VE node from your desktop.** Install the [latest Windows MSI](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), open PiVErt and select **EN**. Connect over SSH with a saved admin profile. Open **Instances → Manage** to edit resources and network settings, authorize a public key, control power, take a snapshot or clone a guest. Use **Catalog** to create a CT or VM and deploy Docker apps. The **Proxmox VE** link opens the full management interface.
+**Manage a Proxmox VE node from your desktop.** Install the [latest Windows MSI](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), open PiVErt and select **EN**. Connect over SSH with a saved admin profile. In **Catalog → Deploy an app**, choose the Docker image, CT name, network zone and allowed clients. Connect OPNsense for routed access. **Review deployment → Deploy and apply** creates a CT, installs Docker, configures Proxmox and OPNsense rules and checks the TCP port from the CT. Open **Instances → Manage** to edit resources and network settings, authorize a public key, control power, take a snapshot or clone a guest.
 
 ### Try it offline
 

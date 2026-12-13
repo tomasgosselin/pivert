@@ -1,18 +1,15 @@
 # Journal des versions de PiVErt
 
-## En cours · phase 1
+## 2.5.5
 
 - Le profil SSH ouvre par défaut les configurations, les bridges du nœud et les IPv4 disponibles. Le même onglet peut reprendre la connexion après un rechargement.
 - Pour chaque modification, vérifie le plan puis clique sur **Appliquer**. Pendant une opération, les autres invités restent disponibles.
 - **Activité** conserve les étapes, les résultats et les erreurs sur disque. L’inventaire se met à jour après une opération. Les résultats incertains demandent une vérification sur l’hôte.
-- Les [scénarios de validation](docs/acceptation.md) restent à essayer sur le lab.
-
-## 2.5.5
-
 - **Assistant** peut rouvrir la session ChatGPT et les échanges après un redémarrage. **Mémoire locale** permet de revoir, d’archiver ou d’effacer les échanges. Le rappel cherche une question ou un incident similaire dans le contexte actif.
 - **CT et Docker → Assistant → Examiner le CT** prépare un résumé filtré des dernières opérations. Vérifie les éléments à partager avant d’envoyer ta question.
 - L’arrêt, le démarrage et le redémarrage d’un CT se déroulent en arrière-plan depuis la fiche ou **CT et Docker**. La cloche **Opérations CT** conserve les résultats et signale aussi les états non confirmés.
 - Reprise, rotation des jetons, confidentialité, concurrence et notifications testées avec des fournisseurs et des hôtes fictifs.
+- Les plans, le journal **Activité** et l’inventaire complet ont été vérifiés sur des hôtes et des pare-feu fictifs. Les [scénarios de validation](docs/acceptation.md) décrivent les essais prévus sur une installation réelle.
 
 ## 2.5.4
 

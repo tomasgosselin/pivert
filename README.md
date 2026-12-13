@@ -271,7 +271,7 @@ python3 -B tests/collector_test.py
 
 ## Contributeurs
 
-- [@tomasgosselin](https://github.com/tomasgosselin) pilote le projet, définit les usages et vérifie PiVErt sur son infrastructure.
+- [@tomasgosselin](https://github.com/tomasgosselin), auteur et mainteneur du projet.
 - **Codex**, assistant IA d’OpenAI, contribue au code, aux vérifications ciblées et à la documentation.
 
 ## Licence

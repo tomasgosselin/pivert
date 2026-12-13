@@ -1,6 +1,10 @@
 # Feuille de route de PiVErt
 
-Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecteur testé avec un service simulé reste à valider sur le matériel cible. Voir [les commits de chaque version](docs/versions.md), [le journal des versions](CHANGELOG.md) et [le guide de contribution](CONTRIBUTING.md).
+## Priorité Windows · déployer une application sur Proxmox
+
+**État du parcours complet** · Implémenté, à confirmer sur une installation Proxmox et OPNsense. Le résultat attendu est un nouveau CT dans la zone choisie avec l’application opérationnelle. Un client autorisé peut s’y connecter, un client hors liste est refusé. Les essais sur des services simulés ne suffisent pas à confirmer ce résultat.
+
+Voir [les commits de chaque version](docs/versions.md), [le journal des versions](CHANGELOG.md) et [le guide de contribution](CONTRIBUTING.md).
 
 ## Jalons
 
@@ -27,188 +31,188 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## Comment lire cette liste
 
-Les cases cochées indiquent une fonction présente dans la branche. Depuis la version 2.5.0, les [publications automatiques](docs/distribution.md#mises-à-jour-et-publication) ciblent uniquement Windows x64. Le déploiement d’applications Docker sur Proxmox reste inclus dans PiVErt Desktop.
+Cette liste recense les fonctions du projet et leurs objectifs. Elle ne constitue pas un bilan de validation sur le terrain. Depuis la version 2.5.0, les [publications automatiques](docs/distribution.md#mises-à-jour-et-publication) ciblent uniquement Windows x64. Le déploiement d’applications Docker sur Proxmox reste inclus dans PiVErt Desktop.
 
-Les connecteurs sont validés avec des réponses de test. L’IPAM est déclaratif. Les liens entre hôtes sont déduits des relevés. L’import Compose affiche un aperçu, les intégrations sont détaillées dans [le guide de l’API et de la CLI](docs/integrations.md), et les écritures Proxmox restent expérimentales. Les rapports PDF passent par la boîte de dialogue d’impression.
+Les essais automatisés des connecteurs utilisent des réponses de test. L’IPAM est déclaratif. Les liens entre hôtes sont déduits des relevés. L’import Compose affiche un aperçu, les intégrations sont détaillées dans [le guide de l’API et de la CLI](docs/integrations.md), et les écritures Proxmox restent expérimentales. Les rapports PDF passent par la boîte de dialogue d’impression.
 
 ## 🏢 Gestion multi-infrastructures
 
-- [x] Gestion de plusieurs hôtes Proxmox indépendants
-- [x] Gestion des clusters Proxmox
-- [x] Gestion de plusieurs datacenters
-- [x] Gestion de plusieurs sites géographiques
-- [x] Gestion multi-clients pour les prestataires informatiques
-- [x] Regroupement des infrastructures par dossiers et étiquettes
-- [x] Tableau de bord consolidé
-- [x] Recherche globale des VM et conteneurs
-- [x] Cartographie inter-hôtes
-- [x] Visualisation des ressources disponibles sur l'ensemble du parc
+- Gestion de plusieurs hôtes Proxmox indépendants
+- Gestion des clusters Proxmox
+- Gestion de plusieurs datacenters
+- Gestion de plusieurs sites géographiques
+- Gestion multi-clients pour les prestataires informatiques
+- Regroupement des infrastructures par dossiers et étiquettes
+- Tableau de bord consolidé
+- Recherche globale des VM et conteneurs
+- Cartographie inter-hôtes
+- Visualisation des ressources disponibles sur l'ensemble du parc
 
 ## 📸 Historisation et suivi des changements
 
-- [x] Sauvegarde permanente des inventaires
-- [x] Base de données locale
-- [x] Inventaires automatiques planifiés
-- [x] Conservation configurable de l'historique
-- [x] Comparaison entre deux dates
-- [x] Détection des VM et CT ajoutés ou supprimés
-- [x] Détection des modifications de ressources
-- [x] Détection des changements de VLAN et de bridge
-- [x] Détection des changements de configuration réseau
-- [x] Historique graphique de l'infrastructure
-- [x] Sauvegarde et restauration des cartographies
-- [x] Gestion de versions des configurations souhaitées
+- Sauvegarde permanente des inventaires
+- Base de données locale
+- Inventaires automatiques planifiés
+- Conservation configurable de l'historique
+- Comparaison entre deux dates
+- Détection des VM et CT ajoutés ou supprimés
+- Détection des modifications de ressources
+- Détection des changements de VLAN et de bridge
+- Détection des changements de configuration réseau
+- Historique graphique de l'infrastructure
+- Sauvegarde et restauration des cartographies
+- Gestion de versions des configurations souhaitées
 
 ## 📊 Supervision et métriques
 
-- [x] Métriques CPU, RAM et stockage en temps réel
-- [x] Historique de consommation des ressources
-- [x] Graphiques personnalisables
-- [x] Surveillance des performances réseau
-- [x] Surveillance de la disponibilité des hôtes
-- [x] Surveillance des VM et conteneurs
-- [x] Détection des ressources sous-utilisées
-- [x] Estimation de saturation des stockages
-- [x] Prévisions des besoins en capacité
-- [x] Supervision de l'état des clusters et de la haute disponibilité
-- [x] Intégration Prometheus et Grafana
+- Métriques CPU, RAM et stockage en temps réel
+- Historique de consommation des ressources
+- Graphiques personnalisables
+- Surveillance des performances réseau
+- Surveillance de la disponibilité des hôtes
+- Surveillance des VM et conteneurs
+- Détection des ressources sous-utilisées
+- Estimation de saturation des stockages
+- Prévisions des besoins en capacité
+- Supervision de l'état des clusters et de la haute disponibilité
+- Intégration Prometheus et Grafana
 
 ## 🔔 Notifications et alertes
 
-- [x] Centre de notifications
-- [x] Seuils d'alerte personnalisables
-- [x] Notification des changements d'infrastructure
-- [x] Alertes de saturation des ressources
-- [x] Alertes d'indisponibilité
-- [x] Notifications par e-mail
-- [x] Notifications Discord
-- [x] Notifications Telegram
-- [x] Notifications Microsoft Teams
-- [x] Webhooks personnalisés
-- [x] Rapports quotidiens et hebdomadaires
-- [x] Fenêtres de maintenance
+- Centre de notifications
+- Seuils d'alerte personnalisables
+- Notification des changements d'infrastructure
+- Alertes de saturation des ressources
+- Alertes d'indisponibilité
+- Notifications par e-mail
+- Notifications Discord
+- Notifications Telegram
+- Notifications Microsoft Teams
+- Webhooks personnalisés
+- Rapports quotidiens et hebdomadaires
+- Fenêtres de maintenance
 
 ## 🛡️ Audit et conformité
 
-- [x] Audit des configurations Proxmox
-- [x] Vérification des bonnes pratiques réseau
-- [x] Vérification de l'état du filtrage
-- [x] Contrôle des écarts avec une configuration de référence
-- [x] Vérification des permissions et comptes utilisateurs
-- [x] Inventaire des versions installées
-- [x] Suivi des mises à jour disponibles
-- [x] Indicateurs de conformité personnalisables
-- [x] Historique des résultats d'audit
-- [x] Recommandations de correction
+- Audit des configurations Proxmox
+- Vérification des bonnes pratiques réseau
+- Vérification de l'état du filtrage
+- Contrôle des écarts avec une configuration de référence
+- Vérification des permissions et comptes utilisateurs
+- Inventaire des versions installées
+- Suivi des mises à jour disponibles
+- Indicateurs de conformité personnalisables
+- Historique des résultats d'audit
+- Recommandations de correction
 
 ## 📄 Documentation automatique
 
-- [x] Génération de rapports PDF
-- [x] Export Excel et CSV
-- [x] Export des cartographies en PNG et SVG
-- [x] Export des diagrammes Mermaid et Draw.io
-- [x] Documentation automatique de l'infrastructure
-- [x] Génération d'un dossier technique par client
-- [x] Rapports personnalisables avec logo et identité visuelle
-- [x] Génération de tableaux d'adressage IP
-- [x] Rapports de changements entre deux inventaires
-- [x] Génération et envoi automatique de rapports
+- Génération de rapports PDF
+- Export Excel et CSV
+- Export des cartographies en PNG et SVG
+- Export des diagrammes Mermaid et Draw.io
+- Documentation automatique de l'infrastructure
+- Génération d'un dossier technique par client
+- Rapports personnalisables avec logo et identité visuelle
+- Génération de tableaux d'adressage IP
+- Rapports de changements entre deux inventaires
+- Génération et envoi automatique de rapports
 
 ## 👥 Gestion des utilisateurs
 
-- [x] Mode serveur centralisé auto-hébergé
-- [x] Authentification locale
-- [x] Gestion multi-utilisateurs
-- [x] Gestion des groupes
-- [x] Permissions par rôle (RBAC)
-- [x] Permissions par infrastructure et par client
-- [x] Authentification LDAP et Active Directory par LDAPS
-- [x] Authentification SSO et OpenID Connect
-- [x] Authentification à deux facteurs
-- [x] Journal des actions utilisateurs
-- [x] Partage de cartographies en lecture seule
+- Mode serveur centralisé auto-hébergé
+- Authentification locale
+- Gestion multi-utilisateurs
+- Gestion des groupes
+- Permissions par rôle (RBAC)
+- Permissions par infrastructure et par client
+- Authentification LDAP et Active Directory par LDAPS
+- Authentification SSO et OpenID Connect
+- Authentification à deux facteurs
+- Journal des actions utilisateurs
+- Partage de cartographies en lecture seule
 
 ## 🌍 Gestion réseau avancée
 
-- [x] Gestion de plusieurs bridges
-- [x] Gestion de plusieurs interfaces par instance
-- [x] Prise en charge d'IPv6
-- [x] Prise en charge des sous-réseaux CIDR personnalisés
-- [x] Gestion centralisée des adresses IP (IPAM)
-- [x] Visualisation des plages DHCP
-- [x] Gestion des réservations IP
-- [x] Cartographie des équipements physiques
-- [x] Visualisation des dépendances entre services
-- [x] Gestion de plusieurs VM OPNsense
-- [x] Intégration de l'API OPNsense
-- [x] Intégration du SDN Proxmox
+- Gestion de plusieurs bridges
+- Gestion de plusieurs interfaces par instance
+- Prise en charge d'IPv6
+- Prise en charge des sous-réseaux CIDR personnalisés
+- Gestion centralisée des adresses IP (IPAM)
+- Visualisation des plages DHCP
+- Gestion des réservations IP
+- Cartographie des équipements physiques
+- Visualisation des dépendances entre services
+- Gestion de plusieurs VM OPNsense
+- Intégration de l'API OPNsense
+- Intégration du SDN Proxmox
 
-## ⚙️ Administration et déploiement réel
+## ⚙️ Administration et déploiement
 
-- [x] Connexion à l'API REST Proxmox
-- [x] Authentification par jeton API
-- [x] Création réelle de conteneurs LXC
-- [x] Création réelle de machines virtuelles
-- [x] Gestion du démarrage, de l'arrêt et du redémarrage
-- [x] Clonage des instances
-- [x] Gestion des modèles et images par liste autorisée et vérification sur le nœud
-- [x] Gestion des snapshots
-- [x] Migration entre les nœuds
-- [x] Déploiement d'applications depuis le catalogue
-- [x] Import de fichiers Docker Compose
-- [x] Prévisualisation des opérations avant exécution
-- [x] Validation manuelle des opérations sensibles
-- [x] Suivi des tâches Proxmox
-- [x] Gestion des échecs et des possibilités de retour arrière
+- Connexion à l'API REST Proxmox
+- Authentification par jeton API
+- Création réelle de conteneurs LXC
+- Création réelle de machines virtuelles
+- Gestion du démarrage, de l'arrêt et du redémarrage
+- Clonage des instances
+- Gestion des modèles et images par liste autorisée et vérification sur le nœud
+- Gestion des snapshots
+- Migration entre les nœuds
+- Déploiement d'applications depuis le catalogue
+- Import de fichiers Docker Compose
+- Prévisualisation des opérations avant exécution
+- Validation manuelle des opérations sensibles
+- Suivi des tâches Proxmox
+- Gestion des échecs et des possibilités de retour arrière
 
 ## 💾 Sauvegardes et restauration
 
-- [x] Intégration Proxmox Backup Server
-- [x] Inventaire des sauvegardes disponibles
-- [x] Visualisation des politiques de sauvegarde
-- [x] Détection des instances sans sauvegarde récente
-- [x] Suivi de l'état des dernières sauvegardes
-- [x] Calendrier des sauvegardes
-- [x] Estimation de l'espace de stockage nécessaire
-- [x] Suivi des tests de restauration
-- [x] Sauvegarde de la configuration de PiVErt
+- Intégration Proxmox Backup Server
+- Inventaire des sauvegardes disponibles
+- Visualisation des politiques de sauvegarde
+- Détection des instances sans sauvegarde récente
+- Suivi de l'état des dernières sauvegardes
+- Calendrier des sauvegardes
+- Estimation de l'espace de stockage nécessaire
+- Suivi des tests de restauration
+- Sauvegarde de la configuration de PiVErt
 
 ## 🧠 Intelligence artificielle avancée
 
-- [x] Prise en charge des modèles locaux via Ollama
-- [x] Prise en charge de plusieurs fournisseurs d'IA
-- [x] Analyse comparative de plusieurs infrastructures
-- [x] Explication automatique des changements détectés
-- [x] Suggestions d'optimisation des ressources
-- [x] Génération automatique de documentation
-- [x] Assistance à la conception d'une architecture réseau
-- [x] Analyse de compatibilité avant déploiement (contrôles serveur et avis IA facultatif)
-- [x] Génération de plans de migration
-- [x] Mode entièrement local et confidentiel
+- Prise en charge des modèles locaux via Ollama
+- Prise en charge de plusieurs fournisseurs d'IA
+- Analyse comparative de plusieurs infrastructures
+- Explication automatique des changements détectés
+- Suggestions d'optimisation des ressources
+- Génération automatique de documentation
+- Assistance à la conception d'une architecture réseau
+- Analyse de compatibilité avant déploiement (contrôles serveur et avis IA facultatif)
+- Génération de plans de migration
+- Mode entièrement local et confidentiel
 
 ## 🔌 Intégrations et extensibilité
 
-- [x] API REST propre à PiVErt
-- [x] Système d'extensions communautaires
-- [x] Catalogue d'applications communautaire
-- [x] Intégration Ansible
-- [x] Intégration Terraform et OpenTofu
-- [x] Intégration NetBox
-- [x] Intégration Home Assistant
-- [x] Intégration Uptime Kuma
-- [x] Intégration Caddy
-- [x] Intégration des outils de gestion DNS
-- [x] Interface en ligne de commande
+- API REST propre à PiVErt
+- Système d'extensions communautaires
+- Catalogue d'applications communautaire
+- Intégration Ansible
+- Intégration Terraform et OpenTofu
+- Intégration NetBox
+- Intégration Home Assistant
+- Intégration Uptime Kuma
+- Intégration Caddy
+- Intégration des outils de gestion DNS
+- Interface en ligne de commande
 
 ## 🐳 Distribution et installation
 
-- [x] Image Docker officielle du projet sur GHCR jusqu’à la version 2.4.0
-- [x] Installation Docker Compose
-- [x] Installation dans un conteneur LXC
-- [x] Version portable Linux
-- [x] Version portable macOS
-- [x] Installation simplifiée depuis GitHub
-- [x] Vérification automatique des mises à jour
-- [x] Publication automatisée des versions avec GitHub Actions
-- [x] Empreintes et signatures des distributions
+- Image Docker officielle du projet sur GHCR jusqu’à la version 2.4.0
+- Installation Docker Compose
+- Installation dans un conteneur LXC
+- Version portable Linux
+- Version portable macOS
+- Installation simplifiée depuis GitHub
+- Vérification automatique des mises à jour
+- Publication automatisée des versions avec GitHub Actions
+- Empreintes et signatures des distributions
 - [ ] Démonstration publique avec infrastructure fictive

@@ -99,6 +99,52 @@
   font-size: 12px;
   flex-shrink: 0;
 }
+.ai-memory,
+.ai-recall {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent-text);
+  font-size: 12px;
+  text-align: left;
+}
+.ai-memory {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 20px;
+  flex: none;
+}
+.ai-memory:hover,
+.ai-recall {
+  background: var(--accent-soft);
+}
+.ai-memory small {
+  margin-left: auto;
+  font-size: 11px;
+}
+.ai-recall {
+  border-radius: 8px;
+  padding: 7px 10px;
+  min-width: 0;
+}
+.ai-recall span {
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ai-past {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.ai-past summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.ai-past small {
+  display: block;
+  margin-block: 8px;
+}
 .ai-thread {
   flex: 1;
   min-height: 0;
@@ -489,6 +535,9 @@
   }
   .topbar .spacer {
     display: none;
+  }
+  .topbar:has(.power-bell) .spacer {
+    display: block;
   }
   .topbar .mode {
     order: -1;

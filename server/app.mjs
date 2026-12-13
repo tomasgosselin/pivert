@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises'
 import { localConfig, readInventory } from './inventory.mjs'
 import { sshConnector } from './ssh.mjs'
 import { makeAssistant } from './assistant.mjs'
+import { assistantStore } from './assistant-store.mjs'
 import { release } from './updates.mjs'
 
 const mime = {
@@ -47,7 +48,7 @@ export function makeServer({
   sshOptions,
   openChatGPT,
   updateCheck = release,
-  assistant = makeAssistant(),
+  assistant,
 } = {}) {
   let db
   const store = () => (db ??= projectStore())
@@ -61,6 +62,9 @@ export function makeServer({
   const ssh = !users && !publicOrigin && sshToken ? sshConnector(sshOptions) : null
   // Separate, process-lifetime browser access from the launch tab's SSH capability.
   const personal = ssh ? randomBytes(32).toString('base64url') : null
+  assistant ??= makeAssistant({
+    storage: personal && !localAI ? assistantStore(sshOptions?.directory) : undefined,
+  })
   let loading = false
   const respond = async (req, res) => {
     const origin = publicOrigin ?? 'http://127.0.0.1:' + server.address().port
@@ -289,6 +293,7 @@ export function makeServer({
   server.once('listening', () => pve.start())
   server.once('close', () => pve.close())
   server.once('close', () => ssh?.close())
+  server.once('close', () => assistant.close?.())
   server.once('close', () => db?.close())
   return server
 }

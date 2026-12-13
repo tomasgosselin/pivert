@@ -2,10 +2,20 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { validSnapshot, maxContext, maxHistory, maxQuestion } from '../src/assistant-data.ts'
+import {
+  validSnapshot,
+  validActivity,
+  sharingMode,
+  rememberedAnswer,
+  maxTurns,
+  maxContext,
+  maxHistory,
+  maxQuestion,
+} from '../src/assistant-data.ts'
+import { rememberSeconds } from './assistant-store.mjs'
 import { authorization, opaque, openAI, PublicError, ExpiredSession } from './openai.mjs'
 
-// Persist only registration metadata. OAuth credentials stay in this process.
+// The legacy registration file contains metadata only. Never put tokens here.
 export function registrations(dir = join(homedir(), '.pve-manager')) {
   const file = join(dir, 'chatgpt.json')
   async function save(record) {
@@ -55,7 +65,8 @@ async function read(req) {
   return body
 }
 
-function askPayload({ question, model, history, context, language, eco }, session) {
+const validScope = (scope) => typeof scope === 'string' && /^[a-f0-9]{64}$/.test(scope)
+function askPayload({ question, model, history, context, language, eco, activity, scope }, session) {
   if (
     typeof question !== 'string' ||
     !question.trim() ||
@@ -70,7 +81,9 @@ function askPayload({ question, model, history, context, language, eco }, sessio
         typeof h.content === 'string' &&
         h.content.length <= 6000,
     ) ||
-    (context !== null && (!validSnapshot(context) || JSON.stringify(context).length > maxContext))
+    (context !== null && (!validSnapshot(context) || JSON.stringify(context).length > maxContext)) ||
+    (activity !== undefined && !validActivity(activity)) ||
+    (scope !== undefined && !validScope(scope))
   )
     throw new PublicError('Vérifie la question, le modèle et la carte à partager.')
   return {
@@ -78,6 +91,7 @@ function askPayload({ question, model, history, context, language, eco }, sessio
     model,
     history: history.map(({ role, content }) => ({ role, content })),
     context,
+    activity,
     language: language === 'en' ? 'en' : 'fr',
     eco: eco === true,
   }
@@ -87,7 +101,7 @@ const prefix = '/api/assistant/'
 const lifetime = 8 * 3600 * 1000
 // Local, single-user service. Each login is attached to one HttpOnly browser session.
 // No tool calls, inventory access or SSH dependency from this handler.
-export function makeAssistant({ provider = openAI(), registration = registrations() } = {}) {
+export function makeAssistant({ provider = openAI(), registration = registrations(), storage } = {}) {
   const sessions = new Map()
   function drop(key) {
     const s = sessions.get(key)
@@ -99,16 +113,29 @@ export function makeAssistant({ provider = openAI(), registration = registration
   }
   function touch(key, s) {
     clearTimeout(s.timer)
+    // Evict idle copies, including those whose browser cookie has been cleared.
+    // Durable sessions are reopened by /session after the private launch gate.
+    if (s.persisted) s.account.rotate = (renew) => storage.rotate(key, s.account, renew)
     s.timer = setTimeout(() => drop(key), s.account ? lifetime : 12 * 60 * 1000).unref()
     sessions.set(key, s)
   }
-  return async function handler(req, res, origin, json, openChatGPT) {
-    const cookieName = 'pve_manager_' + new URL(origin).port
+  function readThread(key, s, scope) {
+    return (s.persisted ? storage.read(key, scope) : s.threads?.get(scope)) ?? { turns: [], start: 0 }
+  }
+  function writeThread(key, s, scope, thread) {
+    if (s.persisted) return storage.write(key, scope, thread)
+    s.threads ??= new Map()
+    s.threads.delete(scope)
+    s.threads.set(scope, thread)
+    if (s.threads.size > 16) s.threads.delete(s.threads.keys().next().value)
+  }
+  async function handler(req, res, origin, json, openChatGPT) {
+    const cookieName = 'pve_manager_' + (openChatGPT ? 'desktop' : new URL(origin).port)
     let key = req.headers.cookie
       ?.split(/;\s*/)
       .find((k) => k.startsWith(cookieName + '='))
       ?.slice(cookieName.length + 1)
-    const cookie = (value) =>
+    const cookie = (value, remember = false) =>
       res.setHeader(
         'Set-Cookie',
         cookieName +
@@ -116,8 +143,8 @@ export function makeAssistant({ provider = openAI(), registration = registration
           value +
           '; Path=' +
           prefix +
-          '; HttpOnly; SameSite=Lax' +
-          (value ? '' : '; Max-Age=0'),
+          (remember && !isCallback ? '; HttpOnly; SameSite=Strict' : '; HttpOnly; SameSite=Lax') +
+          (value ? (remember ? '; Max-Age=' + rememberSeconds : '') : '; Max-Age=0'),
       )
     const path = req.url.slice(prefix.length)
     const isCallback = req.method === 'GET' && path.startsWith('callback?')
@@ -130,7 +157,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
         ([, candidate]) => candidate.pending?.desktop && candidate.pending.state === params.get('state'),
       )?.[0]
     }
-    const s = sessions.get(key)
+    let s = sessions.get(key)
     if (isCallback) {
       const pending = s?.pending
       if (
@@ -172,15 +199,26 @@ export function makeAssistant({ provider = openAI(), registration = registration
         // Desktop already has the fresh HttpOnly cookie from /connect.
         const next = pending.desktop ? key : opaque()
         const previous = s.account
+        let persisted = false
+        if (s.remember && account.enabled) {
+          try {
+            storage.save(next, account)
+            persisted = true
+          } catch {
+            s.error = 'Stockage indisponible. Connexion temporaire sur ce poste.'
+          }
+        }
         drop(key)
         touch(next, {
           account,
+          persisted,
+          error: s.error,
           language: s.language,
           version: opaque(),
           welcome: record.welcome,
           showWelcome: account.enabled && !s.welcome,
         })
-        if (!pending.desktop) cookie(next)
+        if (!pending.desktop) cookie(next, persisted)
         success = true
         if (previous && previous.refresh !== account.refresh) void provider.revoke(previous)
       } catch (error) {
@@ -229,8 +267,23 @@ export function makeAssistant({ provider = openAI(), registration = registration
         s.error = 'Connexion expirée. Réessaie.'
       }
       try {
+        // Only resume through the personal-mode gate, never from the OAuth
+        // callback browser or with the installation registration alone.
+        if (!s && storage && typeof key === 'string' && /^[\w-]{43}$/.test(key)) {
+          const account = storage.restore(key)
+          if (account) {
+            s = { account, persisted: true, version: opaque(), welcome: true }
+          } else cookie('')
+        }
+        if (s?.persisted) {
+          storage.touch(key)
+          touch(key, s)
+          cookie(key, true)
+        }
         const { account: a } = s ?? {}
         return json(200, {
+          canRemember: !!storage,
+          persisted: !!s?.persisted,
           registered: !!a || !!(await registration.load())?.client,
           connected: !!a,
           enabled: !!a?.enabled,
@@ -241,6 +294,17 @@ export function makeAssistant({ provider = openAI(), registration = registration
           error: s?.error,
         })
       } catch (e) {
+        if (key && storage && !s?.pending) {
+          drop(key)
+          cookie('')
+          return json(200, {
+            connected: false,
+            canRemember: true,
+            enabled: false,
+            registered: true,
+            error: 'Session locale indisponible. Reconnecte ton compte.',
+          })
+        }
         return json(500, { error: message(e) })
       }
     }
@@ -270,9 +334,11 @@ export function makeAssistant({ provider = openAI(), registration = registration
         if (openChatGPT) pending.desktop = true
         const id = opaque()
         drop(key)
-        cookie(id)
+        const remember = !!storage && body.remember === true
+        cookie(id, remember && !!pending.desktop)
         touch(id, {
           pending,
+          remember,
           language: body.language === 'en' ? 'en' : 'fr',
           host: record.host,
           account: s?.account,
@@ -298,14 +364,34 @@ export function makeAssistant({ provider = openAI(), registration = registration
       if (path === 'logout') {
         drop(key)
         cookie('')
-        return json(200, { revoked: await provider.revoke(s.account) })
+        const revoked = provider.revoke(s.account)
+        if (s.persisted) storage.forget(key)
+        return json(200, { revoked: await revoked })
       }
+      if (s.persisted) touch(key, s)
       if (path === 'welcome') {
         s.showWelcome = false
         return json(200, { ok: true })
       }
       if (!s.account.enabled || s.pending || s.verifying)
         throw new PublicError('Autorise l’utilisation de ton forfait dans ChatGPT.', 403)
+      if (path === 'memory') {
+        const { scope, action } = body
+        if (!validScope(scope) || !['read', 'new', 'clear', 'clearAll'].includes(action))
+          throw new PublicError('Requête invalide.')
+        if (action !== 'read' && s.request) throw new PublicError('Une réponse est déjà en cours.', 409)
+        if (action === 'clear' || action === 'clearAll') {
+          if (s.persisted) storage.clear(key, action === 'clear' ? scope : undefined)
+          else if (action === 'clear') s.threads?.delete(scope)
+          else s.threads?.clear()
+        }
+        const thread = readThread(key, s, scope)
+        if (action === 'new') {
+          thread.start = thread.turns.length
+          writeThread(key, s, scope, thread)
+        }
+        return json(200, thread)
+      }
       if (path === 'models') {
         s.models = await provider.models(s.account)
         return json(200, { models: s.models })
@@ -323,21 +409,54 @@ export function makeAssistant({ provider = openAI(), registration = registration
       }
       res.once('close', () => controller.abort())
       try {
-        await provider.answer(s.account, input, controller.signal, (delta) => stream({ delta }))
-        stream({ done: true })
+        let text = ''
+        await provider.answer(s.account, input, controller.signal, (delta) => {
+          text += delta
+          stream({ delta })
+        })
+        if (controller.signal.aborted || sessions.get(key) !== s) return res.end()
+        let saved
+        if (body.scope) {
+          try {
+            const thread = readThread(key, s, body.scope)
+            if (body.fresh === true) thread.start = thread.turns.length
+            thread.turns.push({
+              question: input.question,
+              answer: rememberedAnswer(text),
+              at: Date.now(),
+              sharing: sharingMode(input.context, input.activity),
+              activity: input.activity,
+            })
+            if (thread.turns.length > maxTurns) {
+              thread.turns.shift()
+              thread.start = Math.max(0, thread.start - 1)
+            }
+            writeThread(key, s, body.scope, thread)
+            saved = true
+          } catch {
+            saved = false
+          }
+        }
+        stream({ done: true, saved })
         res.end()
       } finally {
         s.request = null
       }
     } catch (error) {
-      if (res.destroyed || res.writableEnded) return
       if (error instanceof ExpiredSession && s?.account && sessions.get(key) === s) {
         drop(key)
+        if (s.persisted) storage.forget(key)
         if (!res.headersSent) cookie('')
       }
+      if (res.destroyed || res.writableEnded) return
       const payload = { error: message(error) }
       if (res.headersSent) return res.end(JSON.stringify(payload) + '\n')
       return json(error instanceof PublicError ? error.status : 502, payload)
     }
   }
+  handler.close = () => {
+    for (const key of sessions.keys()) drop(key)
+    storage?.close()
+  }
+  return handler
 }

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CloudOff,
   Eye,
+  History,
   Layers,
   LoaderCircle,
   LockKeyhole,
@@ -17,12 +18,14 @@ import {
   ShieldCheck,
   Sparkles,
   Square,
+  Trash2,
   Undo2,
   X,
 } from 'lucide-react'
 import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
 import { ask, failure, useChatGPT } from './chatgpt.ts'
-import { language, l } from './locale.ts'
+import { useMemory } from './assistant-memory.ts'
+import { language, l, locale } from './locale.ts'
 import {
   maxContext,
   contextPayload,
@@ -30,13 +33,24 @@ import {
   maxQuestion,
   proposal,
   snapshot,
+  sharingMode,
+  similarTurn,
+  type Activity,
+  type ActivityEvent,
   type Source,
   type Proposal,
 } from './assistant-data.ts'
 import { type Board } from './exploration.ts'
 
-type Props = { open: boolean; close: () => void; source: Source; update: (b: Board) => void }
-type Turn = { question: string; answer: string; plan?: Proposal | null; legend: string[] }
+type Props = {
+  open: boolean
+  close: () => void
+  source: Source
+  project?: string
+  hostKey?: string
+  activity: Activity
+  update: (b: Board) => void
+}
 const names = {
   get example() {
     return tr('Exemple fictif')
@@ -115,6 +129,20 @@ function SignIn({ auth }: { auth: ReturnType<typeof useChatGPT> }) {
               'Utilise ton forfait ChatGPT si ton compte est éligible. La connexion seule ne transmet aucune carte.',
             )}
       </p>
+      {session?.canRemember && (
+        <label className="ai-check">
+          <input
+            type="checkbox"
+            checked={auth.persist}
+            onChange={(event) => auth.setPersist(event.target.checked)}
+            disabled={busy}
+          />
+          {l(
+            'Garder ma connexion et mes discussions sur ce poste',
+            'Keep me signed in and save chats on this computer',
+          )}
+        </label>
+      )}
       <button
         data-oai-siwc-button=""
         className="chatgpt-button"
@@ -131,8 +159,9 @@ function SignIn({ auth }: { auth: ReturnType<typeof useChatGPT> }) {
       <details>
         <summary>{tr('Confidentialité et connexion')}</summary>
         <p>
-          {tr(
-            'OpenAI vérifie ton identité. PiVErt affiche ton adresse vérifiée et garde les jetons en mémoire sur ce poste. Seuls l’identifiant d’installation, l’inscription du dernier compte, une empreinte de son identifiant et l’état de l’accueil sont conservés sur disque.',
+          {l(
+            'Avec la connexion persistante, PiVErt chiffre la session et les échanges sur ce poste. Utilise le même profil de navigateur. La déconnexion efface la session et sa mémoire.',
+            'When you stay signed in, PiVErt encrypts the session and chats on this computer. Use the same browser profile. Signing out clears this session and its memory.',
           )}
         </p>
         <p>
@@ -199,7 +228,7 @@ function Suggestion({
     </div>
   )
 }
-export function Assistant({ open, close, source, update }: Props) {
+export default function Assistant({ open, close, source, update, project, hostKey, activity }: Props) {
   const auth = useChatGPT(open)
   const { session, busy, model, models, act } = auth
   const { go, notify } = useUI()
@@ -208,34 +237,77 @@ export function Assistant({ open, close, source, update }: Props) {
   const scroll = useRef<HTMLDivElement>(null)
   const request = useRef<AbortController | null>(null)
   const [preview, showPreview] = useState(false)
-  const [attach, share] = useState(true)
+  const [attach, share] = useState(false)
   const [eco, saveTokens] = useState(true)
   const [includeNames, name] = useState(false)
   const [follow, remember] = useState(true)
+  const [recall, setRecall] = useState(true)
+  const [archives, includeArchives] = useState(false)
+  const [journal, showJournal] = useState(false)
+  const [shareActivity, track] = useState(false)
+  const [simulations, log] = useState<ActivityEvent[]>([])
   const [question, write] = useState('')
-  const [turns, setTurns] = useState<Turn[]>([])
   const [working, run] = useState(false)
   const [partial, stream] = useState('')
   const [error, warn] = useState('')
   const [welcome, greet] = useState(false)
   const board = source && 'report' in source ? source : null
   const personal = board && board.origin !== 'example'
-  const scope = board?.report ?? (source ? 'simulation' : 'aucun')
+  const scope = useMemo(() => {
+    if (!board) return source ? 'simulation' : 'general'
+    if (board.origin === 'example') return 'example'
+    if (project) return 'project/' + project
+    if (hostKey) return 'ssh/' + hostKey + '/' + board.report.name
+    return JSON.stringify([
+      board.origin,
+      board.report.name,
+      board.report.guests.map((g) => [g.kind, g.id, g.name]),
+    ])
+  }, [board?.report, !!source, project, hostKey])
   const lastVersion = useRef<string | undefined>(undefined)
   const active = session?.enabled
+  const thread = useMemory(scope, active ? session.version : undefined)
+  const turns = thread.turns.slice(thread.start)
   const context = useMemo(
     () => (open && source && attach ? snapshot(source, includeNames) : null),
     [open, source, attach, includeNames],
   )
   const size = useMemo(() => JSON.stringify(context).length, [context])
   const tooLarge = size > maxContext
+  const shared = shareActivity
+    ? {
+        ...activity,
+        events: [...activity.events, ...simulations].sort((a, b) => b.at - a.at).slice(0, 8),
+      }
+    : undefined
+  const sharing = sharingMode(context, shared)
+  const compatible = turns.filter((t) => t.sharing === sharing)
+  const limit = eco ? 1 : maxHistory / 2
+  const recent = compatible.slice(-limit)
+  const best =
+    follow && recall && question.trim()
+      ? similarTurn(
+          thread.turns.slice(archives ? 0 : thread.start).filter((t) => t.sharing === sharing),
+          question,
+          shared,
+        )
+      : undefined
+  const similar = best && !recent.includes(best) ? best : undefined
+  const selectedTurns = similar
+    ? [similar, ...recent.slice(Math.max(0, recent.length + 1 - limit))]
+    : recent
   const history = follow
-    ? turns.slice(eco ? -1 : -maxHistory / 2).flatMap((t) => [
-        { role: 'user', content: t.question },
+    ? selectedTurns.flatMap((t) => [
+        {
+          role: 'user',
+          content: t.activity
+            ? 'Past PiVErt activity (JSON)\n' + JSON.stringify(t.activity) + '\n' + t.question
+            : t.question,
+        },
         { role: 'assistant', content: t.answer.slice(0, eco ? 1500 : 6000) },
       ])
     : []
-  const data = { context, history, question: question.trim() }
+  const data = { context, history, question: question.trim(), activity: shared }
   const sourceName = source ? names[board?.origin ?? 'simulation'] : tr('Sans inventaire')
   const suggestions = source
     ? [
@@ -269,15 +341,35 @@ export function Assistant({ open, close, source, update }: Props) {
     request.current = null
     run(false)
     stream('')
-    setTurns([])
     warn('')
     write('')
     remember(true)
+    setRecall(true)
+    includeArchives(false)
+    showJournal(false)
+  }
+  async function manage(action: 'new' | 'clear' | 'clearAll') {
+    if (working || busy || thread.loading) return
+    if (
+      action !== 'new' &&
+      !confirm(
+        action === 'clear'
+          ? l('Effacer toutes les discussions de ce contexte ?', 'Delete all chats for this context?')
+          : l(
+              'Effacer toutes les discussions de cette session PiVErt ?',
+              'Delete all chats in this PiVErt session?',
+            ),
+      )
+    )
+      return
+    if (await thread.change(action)) reset()
   }
   useEffect(() => {
     reset()
     name(false)
     share(!personal)
+    track(false)
+    log([])
     showPreview(false)
     return () => request.current?.abort()
   }, [scope])
@@ -286,6 +378,8 @@ export function Assistant({ open, close, source, update }: Props) {
       reset()
       name(false)
       share(!personal)
+      track(false)
+      log([])
       showPreview(false)
     }
     lastVersion.current = session?.version
@@ -299,9 +393,14 @@ export function Assistant({ open, close, source, update }: Props) {
     }
     const media = matchMedia('(min-width: 1280px)')
     const display = () => {
+      // Reopening the assistant as a modal on narrow screens must not cover
+      // an already open preview, memory panel or welcome dialog.
+      const overlay = d.querySelector<HTMLDialogElement>('dialog:modal')
+      overlay?.close()
       d.close()
       if (media.matches) d.show()
       else d.showModal()
+      overlay?.showModal()
     }
     display()
     media.addEventListener('change', display)
@@ -321,7 +420,7 @@ export function Assistant({ open, close, source, update }: Props) {
   useEffect(() => {
     const el = scroll.current
     if (el && (turns.length || working || error)) el.scrollTop = el.scrollHeight
-  }, [partial, turns, working, error])
+  }, [partial, thread.turns, working, error, open])
   const pick = (prompt: string) => {
     write(prompt)
     if (source && !attach) showPreview(true)
@@ -329,7 +428,8 @@ export function Assistant({ open, close, source, update }: Props) {
   }
   async function send(event: FormEvent) {
     event.preventDefault()
-    if (!active || busy || !model || !data.question || tooLarge || request.current) return
+    if (!active || busy || thread.loading || !model || !data.question || tooLarge || request.current)
+      return
     const controller = new AbortController()
     request.current = controller
     run(true)
@@ -337,8 +437,8 @@ export function Assistant({ open, close, source, update }: Props) {
     stream('')
     let text = ''
     try {
-      await ask(
-        { ...data, version: session.version, model, eco, language },
+      const saved = await ask(
+        { ...data, version: session.version, model, eco, language, scope: thread.scope, fresh: !follow },
         controller.signal,
         (chunk) => {
           text += chunk
@@ -354,15 +454,23 @@ export function Assistant({ open, close, source, update }: Props) {
         : text
       // Resolve references for display only. Never feed these labels into conversation history.
       const legend: string[] = []
-      if (context && !includeNames) {
+      if ((context || shared) && !(context && includeNames)) {
         for (const ref of new Set(answer.match(/\b[MZ]\d+\b/g))) {
           const item = (ref.startsWith('M') ? localNames : localZones)[Number(ref.slice(1)) - 1]
           if (item) legend.push(ref + ' · ' + item.name)
         }
       }
-      setTurns((prev) =>
-        [...(follow ? prev : []), { question: data.question, answer, plan, legend }].slice(-12),
+      thread.append(
+        { question: data.question, answer, plan, legend, at: Date.now(), sharing, activity: shared },
+        !follow,
       )
+      if (!saved)
+        warn(
+          l(
+            'Réponse reçue, mais la mémoire locale n’a pas pu être mise à jour.',
+            'Reply received, but local memory could not be updated.',
+          ),
+        )
       remember(true)
       write('')
     } catch (e) {
@@ -381,15 +489,35 @@ export function Assistant({ open, close, source, update }: Props) {
   }
   const change = (value: boolean, f: (v: boolean) => void) => {
     f(value)
-    if (turns.length) remember(false)
+    if (thread.turns.length) remember(false)
   }
   const apply = (b: Board) => {
+    const event: ActivityEvent = {
+      action: turns.some((t) => t.plan?.after === b) ? 'simulate' : 'undo',
+      outcome: 'succeeded',
+      at: Date.now(),
+    }
+    log((prev) => [event, ...prev].slice(0, 8))
     update(b)
     notify(tr('Schéma mis à jour localement'))
     if (!matchMedia('(min-width: 1280px)').matches) close()
   }
   const localNames = source ? ('report' in source ? source.report.guests : source.instances) : []
   const localZones = source ? ('report' in source ? source.lanes : source.zones) : []
+  const selected = activity.selected
+  const selectedGuest = selected && board?.report.guests[Number(selected.ref.slice(1)) - 1]
+  function reviewGuest() {
+    // The preview can only recall exchanges that also included activity.
+    track(true)
+    if (!question.trim())
+      write(
+        l(
+          'Que s’est-il passé sur le CT sélectionné ? Compare avec les incidents précédents et indique les vérifications utiles.',
+          'What happened on the selected CT? Compare with past incidents and suggest useful checks.',
+        ),
+      )
+    showPreview(true)
+  }
   const dismiss = () => {
     greet(false)
     void act('welcome')
@@ -424,7 +552,8 @@ export function Assistant({ open, close, source, update }: Props) {
             className="icon-btn"
             title={tr('Nouvelle discussion')}
             aria-label={tr('Nouvelle discussion')}
-            onClick={reset}
+            disabled={working || busy || thread.loading}
+            onClick={() => void manage('new')}
           >
             <MessageCirclePlus size={18} />
           </button>
@@ -451,27 +580,44 @@ export function Assistant({ open, close, source, update }: Props) {
             </button>
           </div>
         )}
+        {active && (
+          <button className="ai-memory" disabled={thread.loading} onClick={() => showJournal(true)}>
+            <History size={15} />
+            {thread.loading
+              ? l('Ouverture du fil…', 'Opening chat…')
+              : l('Mémoire locale', 'Local memory')}
+            <small>
+              {sourceName} · {thread.turns.length}
+            </small>
+            <ChevronRight size={14} />
+          </button>
+        )}
         <div className="ai-thread" ref={scroll}>
           {!turns.length && !working && (
             <>
               <div className="ai-intro">
                 <h3>{source ? tr('Que veux-tu vérifier ?') : tr('Comment puis-je t’aider ?')}</h3>
                 <p>
-                  {personal && !attach
-                    ? tr(
-                        'Ta carte reste sur ce poste. Choisis « Voir les données » pour la joindre à ta question.',
+                  {activity.page === 'containers' && selectedGuest
+                    ? l(
+                        'Je peux examiner les dernières opérations du CT. Vérifie les données proposées avant d’envoyer ta question.',
+                        'I can review recent CT operations. Check the proposed data before sending your question.',
                       )
-                    : board
+                    : personal && !attach
                       ? tr(
-                          'Je peux t’aider à lire le relevé et proposer une autre répartition des machines.',
+                          'Ta carte reste sur ce poste. Choisis « Voir les données » pour la joindre à ta question.',
                         )
-                      : source
+                      : board
                         ? tr(
-                            'Je peux examiner les zones et les accès de la simulation. Pour un relevé réel, ouvre Exploration.',
+                            'Je peux t’aider à lire le relevé et proposer une autre répartition des machines.',
                           )
-                        : tr(
-                            'Aucun accès SSH depuis la discussion. Ouvre Exploration pour choisir un relevé à partager.',
-                          )}
+                        : source
+                          ? tr(
+                              'Je peux examiner les zones et les accès de la simulation. Pour un relevé réel, ouvre Exploration.',
+                            )
+                          : tr(
+                              'Aucun accès SSH depuis la discussion. Ouvre Exploration pour choisir un relevé à partager.',
+                            )}
                 </p>
               </div>
               {source ? (
@@ -510,7 +656,7 @@ export function Assistant({ open, close, source, update }: Props) {
                 <Sparkles size={15} /> Assistant
               </div>
               <Answer text={t.answer} />
-              {!!t.legend.length && (
+              {!!t.legend?.length && (
                 <div className="ai-legend">
                   <small>{tr('Repères locaux · non transmis')}</small>
                   {t.legend.map((entry) => (
@@ -530,9 +676,9 @@ export function Assistant({ open, close, source, update }: Props) {
               <Answer text={partial.split('```pveplan')[0]} />
             </div>
           )}
-          {(auth.error || session?.error || error) && (
+          {(auth.error || session?.error || error || thread.error) && (
             <Notice error>
-              {tr(auth.error || session?.error || error)}
+              {tr(auth.error || session?.error || error || thread.error)}
               {auth.error && (
                 <button className="link" onClick={auth.reload}>
                   {tr('Actualiser la connexion')}
@@ -580,8 +726,8 @@ export function Assistant({ open, close, source, update }: Props) {
               <small>
                 {eco
                   ? l(
-                      'Carte compacte, un échange précédent et réponse courte.',
-                      'Compact map, one previous exchange and a brief reply.',
+                      'Carte compacte, un échange en contexte et réponse courte.',
+                      'Compact map, one past exchange and a brief reply.',
                     )
                   : l(
                       'Carte détaillée et jusqu’à trois échanges précédents.',
@@ -595,9 +741,33 @@ export function Assistant({ open, close, source, update }: Props) {
             {tr('Voir les données')}
             <span>
               {context ? (includeNames ? tr('Noms inclus') : tr('Noms masqués')) : tr('Sans carte')}
+              {shared && l(' · activité', ' · activity')}
             </span>
             <ChevronRight size={14} />
           </button>
+          {activity.page === 'containers' && selectedGuest?.kind === 'CT' && auth.chatGPT && (
+            <button
+              type="button"
+              className="ai-recall"
+              disabled={working || thread.loading}
+              onClick={reviewGuest}
+            >
+              <ScanEye size={15} />
+              <span>
+                {l('Examiner le CT ', 'Review CT ')}
+                {selectedGuest.id} · {selectedGuest.name}
+              </span>
+              <ChevronRight size={14} />
+            </button>
+          )}
+          {similar && (
+            <button type="button" className="ai-recall" onClick={() => showPreview(true)}>
+              <History size={14} />
+              <span>
+                {l('Échange similaire joint', 'Similar exchange included')} · {similar.question}
+              </span>
+            </button>
+          )}
           {tooLarge && (
             <small className="danger">
               {tr('Carte trop grande. Désactive son partage ou importe un extrait.')}
@@ -650,7 +820,7 @@ export function Assistant({ open, close, source, update }: Props) {
                     type="submit"
                     className="ai-send"
                     aria-label={tr('Envoyer à l’assistant')}
-                    disabled={!active || !model || busy || !data.question || tooLarge}
+                    disabled={!active || !model || busy || thread.loading || !data.question || tooLarge}
                   >
                     <ArrowUp size={18} />
                   </button>
@@ -670,6 +840,67 @@ export function Assistant({ open, close, source, update }: Props) {
           )}
         </div>
       </div>
+      {open && journal && active && (
+        <Shell
+          title={l('Mémoire locale', 'Local memory')}
+          kicker={sourceName}
+          onClose={() => showJournal(false)}
+          footer={
+            <>
+              <button
+                className="secondary"
+                disabled={working || busy || thread.loading}
+                onClick={() => void manage('clearAll')}
+              >
+                <Trash2 size={14} />
+                {l('Tout effacer', 'Clear all chats')}
+              </button>
+              <button
+                className="secondary"
+                disabled={working || busy || thread.loading || !thread.turns.length}
+                onClick={() => void manage('clear')}
+              >
+                {l('Effacer ce contexte', 'Clear this context')}
+              </button>
+            </>
+          }
+        >
+          <p>
+            {session.persisted
+              ? l(
+                  'La connexion et les discussions sont chiffrées sur ce poste. La déconnexion les efface.',
+                  'Your session and chats are encrypted on this computer. Signing out clears them.',
+                )
+              : l(
+                  'Session temporaire. Tes discussions restent en mémoire jusqu’à la fin de la session.',
+                  'Temporary session. Chats stay in memory until the session ends.',
+                )}
+          </p>
+          <small>
+            {l(
+              'PiVErt garde les 24 derniers échanges par contexte, dont 6 000 caractères par réponse. Une nouvelle discussion met les échanges précédents de côté. Consulte « Voir les données » pour décider quoi reprendre.',
+              'PiVErt keeps the last 24 exchanges per context, up to 6,000 characters per reply. Starting a new chat archives older exchanges. Use Preview data to choose what to include.',
+            )}
+          </small>
+          {thread.error && <Notice error>{thread.error}</Notice>}
+          {!thread.turns.length && (
+            <small>{l('Aucun échange enregistré ici.', 'No exchanges saved here.')}</small>
+          )}
+          {thread.turns
+            .slice()
+            .reverse()
+            .map((t, i) => (
+              <details className="ai-past" key={i}>
+                <summary>{t.question}</summary>
+                <small>
+                  {new Date(t.at).toLocaleString(locale())}
+                  {i >= turns.length && l(' · Archivé', ' · Archived')}
+                </small>
+                <Answer text={t.answer} />
+              </details>
+            ))}
+        </Shell>
+      )}
       {open && preview && (
         <Shell
           title={tr('Données partagées')}
@@ -719,27 +950,72 @@ export function Assistant({ open, close, source, update }: Props) {
               )}
             </>
           )}
-          {!!turns.length && (
-            <label className="ai-check">
-              <input
-                type="checkbox"
-                disabled={working}
-                checked={follow}
-                onChange={(e) => remember(e.target.checked)}
-              />
-              {eco
-                ? l('Joindre le dernier échange', 'Include the last exchange')
-                : l(
-                    'Joindre les trois derniers échanges au maximum',
-                    'Include up to three previous exchanges',
-                  )}
-            </label>
+          <label className="ai-check">
+            <input
+              type="checkbox"
+              checked={shareActivity}
+              disabled={working}
+              onChange={(event) => change(event.target.checked, track)}
+            />
+            {l('Joindre l’activité récente de PiVErt', 'Include recent PiVErt activity')}
+          </label>
+          <small>
+            {l(
+              'Page ouverte, état de la machine sélectionnée et jusqu’à huit opérations. Aucun journal, nom de service ou contenu de console.',
+              'Current page, selected machine status and up to eight operations. No logs, service names or console content.',
+            )}
+          </small>
+          {!!thread.turns.length && (
+            <>
+              <label className="ai-check">
+                <input
+                  type="checkbox"
+                  disabled={working}
+                  checked={follow}
+                  onChange={(e) => remember(e.target.checked)}
+                />
+                {eco
+                  ? l('Joindre un échange précédent', 'Include one past exchange')
+                  : l(
+                      'Joindre jusqu’à trois échanges précédents',
+                      'Include up to three previous exchanges',
+                    )}
+              </label>
+              {follow && (
+                <label className="ai-check">
+                  <input
+                    type="checkbox"
+                    disabled={working}
+                    checked={recall}
+                    onChange={(event) => setRecall(event.target.checked)}
+                  />
+                  {l('Privilégier une question similaire', 'Prioritize a similar question')}
+                </label>
+              )}
+              {follow && recall && thread.start > 0 && (
+                <label className="ai-check">
+                  <input
+                    type="checkbox"
+                    disabled={working}
+                    checked={archives}
+                    onChange={(event) => includeArchives(event.target.checked)}
+                  />
+                  {l('Chercher aussi dans les discussions archivées', 'Search archived chats too')}
+                </label>
+              )}
+              <small>
+                {l(
+                  'Seuls les échanges avec les mêmes choix de partage sont repris.',
+                  'Only exchanges with matching sharing settings are included.',
+                )}
+              </small>
+            </>
           )}
-          {context && (
+          {(context || (shared && board)) && (
             <details className="ai-key">
               <summary>
                 {tr('Correspondances locales')}
-                {includeNames ? tr(' · noms inclus') : tr(' · non transmises')}
+                {context && includeNames ? tr(' · noms inclus') : tr(' · non transmises')}
               </summary>
               <div>
                 {localZones.map((z, i) => (
@@ -759,13 +1035,11 @@ export function Assistant({ open, close, source, update }: Props) {
             {JSON.stringify({ ...data, context: contextPayload(context, eco) }, null, 2)}
           </pre>
           <small>
-            {tr(
-              'Les IP, noms de bridges, VMID et clés SSH ne figurent pas dans la carte filtrée. La discussion est effacée au rechargement.',
-            )}
+            {tr('Les IP, noms de bridges, VMID et clés SSH ne figurent pas dans la carte filtrée.')}
           </small>
         </Shell>
       )}
-      {open && welcome && !preview && (
+      {open && welcome && !preview && !journal && (
         <Shell
           title={tr('Ton forfait ChatGPT est activé')}
           onClose={dismiss}

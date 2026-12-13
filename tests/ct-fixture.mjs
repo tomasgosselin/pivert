@@ -206,7 +206,8 @@ export async function ctFixture(options) {
       if (cmd === '/usr/sbin/pct enter 121') return shell(stream)
       const chunks = []
       stream.on('data', (chunk) => chunks.push(chunk))
-      stream.once('end', () => {
+      stream.once('end', async () => {
+        await state.beforeCommand?.(cmd)
         const [output, code = 0] = reply(cmd, Buffer.concat(chunks).toString())
         if (code) stream.stderr.write('private-setting')
         stream.write(output)

@@ -145,14 +145,17 @@ export async function fakeOpenAI() {
       { headers: { 'Content-Type': 'text/event-stream' } },
     )
   }
-  fixture.assistant = makeAssistant({
-    provider: openAI(transport),
-    registration: {
-      load: async () => record,
-      save: async (value) => {
-        record = value
+  fixture.handler = (storage) =>
+    makeAssistant({
+      storage,
+      provider: openAI(transport),
+      registration: {
+        load: async () => record,
+        save: async (value) => {
+          record = value
+        },
       },
-    },
-  })
+    })
+  fixture.assistant = fixture.handler()
   return fixture
 }

@@ -17,6 +17,7 @@ import { l, locale } from './locale.ts'
 import { Notice, Status, useUI } from './ui.tsx'
 import { GuestKey, Unlock } from './GuestKey.tsx'
 import { VmKey, type AgentReading } from './VmKey.tsx'
+import { PowerFeedback } from './CtPower.tsx'
 
 const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 type Port = {
@@ -552,6 +553,10 @@ export default function GuestActions({
   const target = guest.kind + ' ' + guest.id + ' · ' + guest.name + ' · ' + profile.host
   const running = guest.metrics?.status === 'running'
   const vm = guest.kind === 'VM'
+  const job = host.power.latest(guest)
+  const powering = host.power.active(guest)
+  const [dismissed, dismiss] = useState<string>()
+  const jobError = job && job.key !== dismissed ? job.error : undefined
   const vmKeys = vm && tab === 'keys'
   const binding = { id: guest.id, kind: guest.kind, access: profile.access! }
   function clearFeedback() {
@@ -571,7 +576,7 @@ export default function GuestActions({
     ['copies', l('Snapshots et clone', 'Snapshots and clone')],
   ]
   async function call(action: string, data: object = {}, description?: string) {
-    if (busy || host.busy) return
+    if (busy || host.busy || powering) return
     if (
       description &&
       !confirm(
@@ -583,12 +588,31 @@ export default function GuestActions({
       )
     )
       return
+    if (!vm && description && (action === 'start' || action === 'shutdown' || action === 'reboot')) {
+      clearFeedback()
+      void host.power.start(guest, action)
+      return
+    }
+    dismiss(job?.key)
     work(true)
     setOperation(action)
     warn('')
     report('')
     if (action === 'agentStatus') readAgent(undefined)
+    const track = (outcome: 'succeeded' | 'failed' | 'unverified') => {
+      if (
+        action === 'settings' ||
+        action === 'network' ||
+        action === 'snapshot' ||
+        action === 'clone' ||
+        action === 'start' ||
+        action === 'shutdown' ||
+        action === 'reboot'
+      )
+        host.activity.record(guest, action, outcome)
+    }
     let scroll = !['refresh', 'agentStatus', 'enableAgent', 'opnAgent'].includes(action)
+    let completed = false
     try {
       const reply = await privateRequest<
         Config &
@@ -607,6 +631,8 @@ export default function GuestActions({
         ...binding,
         confirmed: !!description,
       })
+      completed = true
+      track('succeeded')
       if (reply.snapshots) list(reply.snapshots)
       if (reply.digest && action !== 'refresh') configure(reply)
       if (['refresh', 'agentStatus', 'config', 'snapshots'].includes(action)) {
@@ -664,6 +690,7 @@ export default function GuestActions({
         )
     } catch (e) {
       const code = (e as Error).message || 'invalid'
+      if (!completed) track(['unverified', 'timeout'].includes(code) ? 'unverified' : 'failed')
       scroll = true
       if (vmKeys && ['stale', 'locked', 'changed', 'unverified', 'missing'].includes(code))
         readAgent(undefined)
@@ -701,7 +728,8 @@ export default function GuestActions({
   }, [nic, keys, guest.id])
   return (
     <div className="guest-actions adm-stack">
-      <fieldset className="adm-form" disabled={busy || host.busy}>
+      {job && job.key !== dismissed && <PowerFeedback job={job} />}
+      <fieldset className="adm-form" disabled={busy || host.busy || powering}>
         <div className="split">
           <div className="actions">
             {running || guest.metrics?.status === 'stopped' ? (
@@ -861,11 +889,13 @@ export default function GuestActions({
           </div>
         )}
         {error && <Notice error>{errorText(error)}</Notice>}
-        {error === 'locked' && <Unlock done={() => view(tab)} />}
-        {error &&
+        {(error === 'locked' || jobError === 'locked') && <Unlock done={() => view(tab)} />}
+        {(error || jobError) &&
           !busy &&
           (['resources', 'network', 'copies'].includes(tab) ||
-            ['unverified', 'power', 'timeout', 'state', 'partial', 'stale'].includes(error)) && (
+            ['unverified', 'power', 'timeout', 'state', 'partial', 'stale'].includes(
+              jobError || error,
+            )) && (
             <button type="button" className="secondary" onClick={refresh}>
               <RefreshCw size={15} />
               {l('Actualiser maintenant', 'Refresh now')}

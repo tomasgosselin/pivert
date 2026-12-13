@@ -40,8 +40,12 @@ export function ctError(e: unknown) {
   const code = (e as Error).message
   const messages: Record<string, string> = {
     power: l(
-      'Commande refusée par Proxmox. Actualise l’état du CT avant de réessayer.',
-      'Proxmox refused the operation. Refresh CT status before retrying.',
+      'Commande refusée ou interrompue. Actualise l’état du CT avant de réessayer.',
+      'Command refused or interrupted. Refresh CT status before retrying.',
+    ),
+    unverified: l(
+      'Proxmox n’a pas confirmé le nouvel état. Actualise le CT avant de réessayer.',
+      'Proxmox did not confirm the new state. Refresh the CT before retrying.',
     ),
     docker: l(
       'Docker inaccessible dans ce CT. Vérifie que le client est installé et que le moteur tourne.',

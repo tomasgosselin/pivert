@@ -1,8 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fakeOpenAI } from './fake-openai.mjs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { assistantStore } from '../server/assistant-store.mjs'
 import { makeServer } from '../server/app.mjs'
-import { snapshot, proposal, validSnapshot } from '../src/assistant-data.ts'
+import {
+  snapshot,
+  proposal,
+  validSnapshot,
+  similarTurn,
+  validActivity,
+  sharingMode,
+} from '../src/assistant-data.ts'
 import { initLab } from '../src/model.ts'
 import { example } from '../src/exploration.ts'
 
@@ -254,4 +265,159 @@ test('Une autorisation expirée est effacée, sans répétition des requêtes', 
   const { version } = await login()
   assert.equal((await action('models', { version })).status, 401)
   assert.equal((await action('session')).body.connected, false)
+})
+
+test('Assistant · reconnexion Desktop, rotation, mémoire chiffrée et déconnexion définitive', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'pivert-assistant-'))
+  const mock = await fakeOpenAI()
+  mock.config = { nearExpiry: true }
+  const sshToken = 'q'.repeat(43)
+  let server,
+    base,
+    cookie = '',
+    login
+  const stop = async () => {
+    if (server?.listening) await new Promise((resolve) => server.close(resolve))
+  }
+  const restart = async () => {
+    await stop()
+    server = makeServer({
+      sshToken,
+      openChatGPT: (url) => {
+        login = url
+      },
+      assistant: mock.handler(assistantStore(dir)),
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    base = 'http://127.0.0.1:' + server.address().port
+  }
+  t.after(async () => {
+    await stop()
+    await rm(dir, { recursive: true, force: true })
+  })
+  async function call(path, body, session = cookie, capability = sshToken) {
+    const response = await fetch(base + '/api/assistant/' + path, {
+      method: body ? 'POST' : 'GET',
+      body: JSON.stringify(body),
+      headers: {
+        Origin: base,
+        'X-PVE-Request': 'local',
+        'Content-Type': 'application/json',
+        'X-Pivert-SSH': capability,
+        Cookie: session,
+      },
+    })
+    const text = await response.text()
+    assert.doesNotMatch(text, /secret-|refresh_token|access_token|code_verifier/)
+    const next = response.headers.get('set-cookie')
+    return { status: response.status, text, next, body: path === 'ask' ? null : JSON.parse(text) }
+  }
+  await restart()
+  cookie = (await call('connect', { remember: true })).next.split(';')[0]
+  const callback = await fetch(mock.authorize(login))
+  assert.equal(callback.headers.has('set-cookie'), false)
+  const first = await call('session')
+  assert.match(first.next, /HttpOnly; SameSite=Strict; Max-Age=2592000/)
+  assert.ok(first.body.persisted)
+  assert.equal((await call('session', undefined, '')).body.connected, false)
+  const scope = 'b'.repeat(64)
+  const read = { scope, action: 'read', version: first.body.version }
+  await Promise.all([call('models', read), call('models', read)])
+  const activity = {
+    page: 'containers',
+    selected: { ref: 'M1', type: 'CT', state: 'stopped' },
+    events: [{ ref: 'M1', action: 'shutdown', outcome: 'succeeded', at: Date.now() }],
+  }
+  const data = { ...input, ...read, context: null, activity }
+  assert.equal((await call('ask', { ...data, activity: { ...activity, raw: 'unsafe' } })).status, 400)
+  assert.match((await call('ask', data)).text, /"saved":true/)
+  assert.match(mock.requests[0].input[0].content, /shutdown/)
+  assert.ok(!JSON.stringify(mock.requests).includes(scope))
+  await restart()
+  const bytes = await readFile(join(dir, 'assistant.sqlite'))
+  for (const secret of [
+    'dev@example',
+    'secret-',
+    cookie.split('=')[1],
+    input.question,
+    'shutdown',
+    'Proposition',
+  ])
+    assert.ok(!bytes.includes(secret))
+  assert.equal((await call('session', undefined, cookie, '')).status, 403)
+  const again = (await call('session')).body
+  assert.ok(again.connected && again.persisted)
+  assert.notEqual(again.version, read.version)
+  assert.equal((await call('memory', read)).status, 401)
+  read.version = again.version
+  assert.equal((await call('models', read)).status, 200)
+  assert.equal(mock.calls.filter((url) => url.endsWith('/token')).length, 2)
+  const history = (await call('memory', read)).body
+  assert.equal(history.turns.length, 1)
+  assert.equal(history.turns[0].question, input.question)
+  assert.deepEqual(history.turns[0].activity, activity)
+  assert.doesNotMatch(history.turns[0].answer, /pveplan|net0/)
+  assert.deepEqual((await call('memory', { ...read, scope: 'c'.repeat(64) })).body.turns, [])
+  assert.equal((await call('memory', { ...read, action: 'new' })).body.start, 1)
+  assert.deepEqual((await call('memory', { ...read, action: 'clear' })).body.turns, [])
+  await call('ask', { ...data, version: again.version })
+  assert.ok((await call('logout', read)).body.revoked)
+  await restart()
+  assert.equal((await call('session')).body.connected, false)
+  assert.equal((await call('memory', read)).status, 401)
+})
+
+test('Assistant · seuls les échanges complets sont repris, avec une limite par contexte', async (t) => {
+  const { login, action, mock } = await setup(t)
+  const { version } = await login()
+  await action('models', { version })
+  const scope = 'a'.repeat(64)
+  const data = { ...input, version, scope }
+  const read = async (op = 'read') => (await action('memory', { version, scope, action: op })).body
+  mock.config = { incomplete: true }
+  await action('ask', data)
+  assert.deepEqual((await read()).turns, [])
+  mock.config = {}
+  for (let n = 0; n < 26; n++) await action('ask', { ...data, question: 'Q' + n, fresh: n === 8 })
+  const thread = await read()
+  assert.equal(thread.turns.length, 24)
+  assert.equal(thread.turns[0].question, 'Q2')
+  assert.equal(thread.start, 6)
+  assert.deepEqual((await read('clearAll')).turns, [])
+})
+
+test('Assistant · rappel par mots clés et schéma fermé pour l’activité', () => {
+  const prior = [
+    { question: 'Mon CT Docker reste bloqué au démarrage' },
+    { question: 'Configurer une zone' },
+  ]
+  assert.equal(similarTurn(prior, 'Docker bloqué au demarrage ?'), prior[0])
+  assert.equal(similarTurn(prior, 'Quel VLAN pour cette zone ?'), undefined)
+  const value = {
+    page: 'containers',
+    events: [{ action: 'start', ref: 'M9', outcome: 'unverified', at: 100 }],
+  }
+  assert.ok(validActivity(value))
+  assert.notEqual(sharingMode(null, value), sharingMode(null))
+  assert.notEqual(sharingMode(input.context), sharingMode(snapshot(example(), true)))
+  for (const patch of [
+    { host: 'internal' },
+    { ref: 'CT 193' },
+    { action: 'shell' },
+    { reason: 'private-setting' },
+    { at: 'yesterday' },
+    { outcome: 'raw log' },
+  ])
+    assert.equal(validActivity({ ...value, events: [{ ...value.events[0], ...patch }] }), false)
+  const previous = { question: 'incident initial', activity: value }
+  const repeated = {
+    ...value,
+    selected: { type: 'CT', ref: 'M9', state: 'stopped' },
+    events: [{ ...value.events[0], at: 200 }],
+  }
+  assert.equal(similarTurn([previous], 'Ça recommence', repeated), previous)
+  assert.equal(
+    similarTurn([previous], 'Ça recommence', { ...repeated, selected: { ref: 'M1' } }),
+    undefined,
+  )
 })

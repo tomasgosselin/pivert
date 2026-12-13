@@ -46,6 +46,56 @@ test('CT · relevé actif, profil, onglet, cible actuelle et confirmation obliga
   assert.equal((await request('inventory', { ...profile, remember: false })).json.access, undefined)
 })
 
+test('CT · arrêt concurrent, verrou par hôte et vérification de l’état final', async (t) => {
+  const { ct, state, request, profile, events } = await setup(t)
+  const otherTab = { 'x-pivert-tab': randomUUID() }
+  const { access } = (await request('inventory', profile, otherTab)).json
+  const started = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  state.beforeCommand = (cmd) => {
+    if (cmd === '/usr/sbin/pct shutdown 121') {
+      started.resolve()
+      return finish.promise
+    }
+  }
+  const shutdown = ct('shutdown', { confirmed: true })
+  try {
+    await started.promise
+    assert.deepEqual(await ct('status', { id: 122 }), { state: 'stopped' })
+    let another = 'stopped'
+    state.service = (cmd) => {
+      if (cmd === '/usr/sbin/pct status 122') return ['status: ' + another + '\n']
+      if (cmd === '/usr/sbin/pct start 122') {
+        another = 'running'
+        return ['']
+      }
+    }
+    assert.deepEqual(await ct('start', { id: 122, confirmed: true }), { state: 'running' })
+    assert.equal((await request('status')).status, 200)
+    assert.equal((await ct('reboot', { confirmed: true })).error, 'busy')
+    assert.equal(
+      (
+        await request(
+          'guest',
+          { action: 'shutdown', kind: 'CT', access, id: 121, confirmed: true },
+          otherTab,
+        )
+      ).status,
+      409,
+    )
+    assert.equal(events.commands.filter((cmd) => cmd.includes('pct shutdown')).length, 1)
+  } finally {
+    finish.resolve()
+  }
+  assert.deepEqual(await shutdown, { state: 'stopped' })
+  state.custom = (cmd) => (cmd.includes('pct start') ? [''] : undefined)
+  assert.equal((await ct('start', { confirmed: true })).error, 'unverified')
+  state.custom = (cmd) => (cmd.includes('pct start') ? ['', 1] : undefined)
+  assert.equal((await ct('start', { confirmed: true })).error, 'power')
+  state.custom = undefined
+  assert.deepEqual(await ct('start', { confirmed: true }), { state: 'running' })
+})
+
 test('Docker · inventaire filtré, logs sur demande, images et commandes ciblées', async (t) => {
   const { ct, state, events } = await setup(t)
   const data = await ct('docker')

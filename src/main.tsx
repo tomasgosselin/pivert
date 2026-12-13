@@ -3,6 +3,7 @@ import { tr } from './messages.ts'
 import { Gate, UserContext, RuntimeContext } from './Gate.tsx'
 import { GuestDetails, InventoryView, sourceName } from './Inventory.tsx'
 import { useHost, type Host } from './useHost.tsx'
+import { PowerCenter } from './CtPower.tsx'
 import type { RuleSeed } from './Opnsense.tsx'
 import { HostPicker } from './HostPicker.tsx'
 import type { Library } from './useLibrary.tsx'
@@ -63,7 +64,7 @@ import { useUpdates } from './useUpdates.ts'
 import { Exploration } from './explore.tsx'
 import { Diagnostics } from './diagnostics.tsx'
 import { language, setLanguage, l } from './locale.ts'
-import { Assistant } from './assistant.tsx'
+import { activityFor } from './assistant-activity.ts'
 import { observed, segmentKey, segmentTitle, type Board } from './exploration.ts'
 import './style.css'
 import './forms.css'
@@ -75,6 +76,7 @@ import './inventory.css'
 import './administration.css'
 
 const Projects = lazy(() => import('./Projects.tsx'))
+const Assistant = lazy(() => import('./assistant.tsx'))
 const SSH = lazy(() => import('./ssh.tsx'))
 const Opnsense = lazy(() => import('./Opnsense.tsx'))
 const Administration = lazy(() => import('./Administration.tsx'))
@@ -487,8 +489,8 @@ function App() {
   useLayoutEffect(() => {
     setLanguage(lang)
   }, [lang])
-  const [assistant, showAssistant] = useState(() =>
-    new URLSearchParams(location.search).has('assistant'),
+  const [assistant, showAssistant] = useState<boolean | null>(
+    () => new URLSearchParams(location.search).has('assistant') || null,
   )
   const [dark, setDark] = useState(() => {
     try {
@@ -598,6 +600,20 @@ function App() {
     bridge?.postMessage(library.dirty ? 'dirty' : 'saved')
   }, [library.dirty])
   const fleet = page === 'projects'
+  const chatBoard =
+    demo ||
+    fleet ||
+    library.empty ||
+    page === 'ssh' ||
+    (personal(page) && (page !== 'containers' || !activeHost.profile?.access))
+      ? null
+      : board
+  const chatGuest =
+    popup?.type === 'guest'
+      ? popup.id
+      : page === 'containers'
+        ? (adminGuest ?? board.report.guests.find((g) => g.kind === 'CT')?.id)
+        : undefined
   const diagnostic = page === 'storage' || page === 'firewall'
   const View = demo && page in views ? views[page as keyof typeof views] : null
   const name = demo
@@ -689,12 +705,13 @@ function App() {
                     : tr('Carte locale')}
               </button>
             )}
+            <PowerCenter power={activeHost.power} />
             {!user && (
               <button
                 className="ask-assistant"
                 aria-label="Assistant"
                 title="Assistant"
-                aria-expanded={assistant}
+                aria-expanded={!!assistant}
                 aria-controls="assistant"
                 onClick={() => showAssistant(!assistant)}
               >
@@ -779,8 +796,9 @@ function App() {
                 <Provision key={adminGuest} guestId={adminGuest} board={board} host={activeHost} />
               ) : page === 'containers' ? (
                 <Containers
-                  key={(activeHost.profile?.access ?? '') + '-' + adminGuest}
+                  key={activeHost.profile?.access}
                   guestId={adminGuest}
+                  selectGuest={selectGuest}
                   board={board}
                   host={activeHost}
                 />
@@ -810,15 +828,25 @@ function App() {
             </Suspense>
           </main>
         </div>
-        {!user && (
-          <Assistant
-            open={assistant}
-            close={() => showAssistant(false)}
-            source={
-              demo ? lab : fleet || page === 'ssh' || personal(page) || library.empty ? null : board
-            }
-            update={setBoard}
-          />
+        {!user && assistant !== null && (
+          <Suspense fallback={null}>
+            <Assistant
+              open={assistant}
+              close={() => showAssistant(false)}
+              source={demo ? lab : chatBoard}
+              project={activeHost.project}
+              hostKey={activeHost.profile?.hostKey}
+              activity={activityFor(
+                page,
+                chatBoard,
+                chatGuest,
+                activeHost.profile?.hostKey,
+                activeHost.power.jobs,
+                activeHost.activity.observations,
+              )}
+              update={setBoard}
+            />
+          </Suspense>
         )}
         {popup && (
           <Suspense fallback={null}>

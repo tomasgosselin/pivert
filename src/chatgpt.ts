@@ -3,6 +3,7 @@ import { language } from './locale.ts'
 import { useCallback, useContext, useEffect, useState } from 'react'
 import { RuntimeContext } from './Gate.tsx'
 import { launchHeaders } from './ssh-client.ts'
+import type { Thread } from './assistant-data.ts'
 
 export type Session = {
   connected: boolean
@@ -12,6 +13,8 @@ export type Session = {
   version?: string
   pending: boolean
   welcome: boolean
+  canRemember: boolean
+  persisted: boolean
   error?: string
 }
 export type Model = { slug: string; label: string }
@@ -53,6 +56,14 @@ async function request<T>(action: string, data?: unknown): Promise<T> {
   return (await call(action, data)).json()
 }
 
+export async function memoryScope(label: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(label))
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+export function memory(version: string, scope: string, action: 'read' | 'new' | 'clear' | 'clearAll') {
+  return request<Thread>('memory', { version, scope, action })
+}
+
 export async function ask(data: unknown, signal: AbortSignal, onText: (chunk: string) => void) {
   const response = await call('ask', data, signal)
   if (!response.body) throw Error(tr('Réponse vide.'))
@@ -66,7 +77,7 @@ export async function ask(data: unknown, signal: AbortSignal, onText: (chunk: st
     for (const line of lines) {
       const event = JSON.parse(line)
       if (event.error) throw Error(tr(event.error))
-      if (event.done) return
+      if (event.done) return event.saved !== false
       if (typeof event.delta === 'string') onText(event.delta)
     }
   }
@@ -79,6 +90,7 @@ export function useChatGPT(open: boolean) {
   const [link, setLink] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [persist, setPersist] = useState(true)
   const [models, setModels] = useState<Model[]>([])
   const [model, choose] = useState('')
   const [retry, refetch] = useState(0)
@@ -94,6 +106,7 @@ export function useChatGPT(open: boolean) {
   useEffect(() => {
     if (!chatGPT || !open || busy) return
     let stopped = false
+    let persistent = false
     let timeout: number
     let retries = 0
     async function poll() {
@@ -108,14 +121,23 @@ export function useChatGPT(open: boolean) {
         setSession(s)
         if (!s.pending) setLink('')
         else timeout = window.setTimeout(poll, 1200)
+        persistent = s.persisted && !s.pending
+        if (persistent) timeout = window.setTimeout(poll, 30 * 60 * 1000)
       } catch (e) {
         if (!stopped) setError(failure(e))
       }
     }
     void poll()
+    const resume = () => {
+      if (!persistent || document.visibilityState !== 'visible') return
+      clearTimeout(timeout)
+      void poll()
+    }
+    document.addEventListener('visibilitychange', resume)
     return () => {
       stopped = true
       clearTimeout(timeout)
+      document.removeEventListener('visibilitychange', resume)
     }
   }, [open, busy, retry, link, chatGPT])
 
@@ -154,6 +176,7 @@ export function useChatGPT(open: boolean) {
       const result = await request<{ url?: string; revoked?: boolean }>(action, {
         version,
         other,
+        remember: persist && !!session?.canRemember,
         language,
       })
       if (result.url) {
@@ -192,6 +215,8 @@ export function useChatGPT(open: boolean) {
       } catch {}
     },
     busy,
+    persist,
+    setPersist,
     pending,
     act,
     link,

@@ -28,6 +28,168 @@ export type Snapshot = {
 export const maxContext = 60000
 export const maxHistory = 6
 export const maxQuestion = 3000
+export const maxTurns = 24
+const pages = [
+  'projects',
+  'home',
+  'explore',
+  'instances',
+  'catalog',
+  'map',
+  'zones',
+  'access',
+  'history',
+  'ssh',
+  'opnsense',
+  'terminal',
+  'containers',
+  'updates',
+  'storage',
+  'firewall',
+] as const
+const actions = [
+  'start',
+  'reboot',
+  'shutdown',
+  'settings',
+  'network',
+  'snapshot',
+  'clone',
+  'docker',
+  'container-start',
+  'container-stop',
+  'container-restart',
+  'pull',
+  'compose-up',
+  'compose-pull',
+  'compose-stop',
+  'compose-restart',
+  'simulate',
+  'undo',
+] as const
+const reasons = [
+  'timeout',
+  'unverified',
+  'power',
+  'state',
+  'pct',
+  'locked',
+  'auth',
+  'connect',
+  'changed',
+  'busy',
+  'docker',
+] as const
+export function activityReason(value: unknown): ActivityEvent['reason'] {
+  return reasons.find((reason) => reason === value)
+}
+export type ActivityEvent = {
+  action: (typeof actions)[number]
+  outcome: 'pending' | 'succeeded' | 'failed' | 'unverified'
+  at: number
+  ref?: string
+  reason?: (typeof reasons)[number]
+}
+export type Activity = {
+  page: (typeof pages)[number]
+  selected?: { ref: string; type: 'CT' | 'VM'; state: 'running' | 'stopped' | 'unknown' }
+  events: ActivityEvent[]
+}
+export function validActivity(value: Activity) {
+  const shape = (obj: object, fields: string[]) =>
+    !!obj &&
+    typeof obj === 'object' &&
+    !Array.isArray(obj) &&
+    Object.keys(obj).every((k) => fields.includes(k))
+  const machineRef = (ref: string) => typeof ref === 'string' && /^M[1-9]\d{0,3}$/.test(ref)
+  return (
+    shape(value, ['page', 'selected', 'events']) &&
+    pages.includes(value.page) &&
+    (value.selected === undefined ||
+      (shape(value.selected, ['ref', 'type', 'state']) &&
+        machineRef(value.selected.ref) &&
+        ['CT', 'VM'].includes(value.selected.type) &&
+        ['running', 'stopped', 'unknown'].includes(value.selected.state))) &&
+    Array.isArray(value.events) &&
+    value.events.length <= 8 &&
+    value.events.every(
+      (e) =>
+        shape(e, ['action', 'outcome', 'at', 'ref', 'reason']) &&
+        actions.includes(e.action) &&
+        (e.reason === undefined || reasons.includes(e.reason)) &&
+        ['pending', 'succeeded', 'failed', 'unverified'].includes(e.outcome) &&
+        Number.isSafeInteger(e.at) &&
+        e.at > 0 &&
+        (e.ref === undefined || machineRef(e.ref)),
+    )
+  )
+}
+
+export type MemoryTurn = {
+  question: string
+  answer: string
+  at: number
+  sharing: string
+  activity?: Activity
+}
+export type Thread = { turns: MemoryTurn[]; start: number }
+export function sharingMode(context: Snapshot | null, activity?: Activity) {
+  const named =
+    context && [...context.zones, ...context.machines].some((entry) => entry.nom !== undefined)
+  return (context ? (named ? 'names' : 'map') : 'none') + (activity ? '+activity' : '')
+}
+
+// Never restore actionable plans, local names from the legend, or raw reports.
+export function rememberedAnswer(text: string) {
+  return text
+    .split(/(?:^|\n)`{3}pveplan\s*/)[0]
+    .trim()
+    .slice(0, 6000)
+}
+
+export function similarTurn(turns: MemoryTurn[], question: string, activity?: Activity) {
+  const words = (s: string) =>
+    new Set(
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .match(/[a-z0-9_-]{4,}|\b\d{3}\b/g)
+        ?.filter(
+          (w) =>
+            !/^(?:avec|pour|dans|cette|sont|plus|quels?|quelle|comment|pourquoi|faire|peux|what|with|this|that|from|when|please|could|should)$/.test(
+              w,
+            ),
+        ),
+    )
+  const query = words(question)
+  const incident = activity?.events.find((e) => e.ref === activity.selected?.ref)
+  let best: MemoryTurn | undefined
+  let score = 0
+  for (const turn of turns) {
+    const tokens = words(turn.question)
+    const common = [...query].filter((w) => tokens.has(w))
+    const repeated =
+      incident &&
+      (incident.outcome === 'failed' || incident.outcome === 'unverified') &&
+      turn.activity?.events.some(
+        (e) =>
+          e.ref === incident.ref &&
+          e.action === incident.action &&
+          e.outcome === incident.outcome &&
+          e.reason === incident.reason &&
+          e.at < incident.at,
+      )
+    const match = repeated || common.length >= 2 || common.some((w) => w.length >= 7)
+    const weight = common.length + (repeated ? 4 : 0)
+    if (match && weight >= score) {
+      score = weight
+      best = turn
+    }
+  }
+  return best
+}
+
 // Remove repeated JSON keys in large inventories while keeping all observations.
 export function contextPayload(s: Snapshot | null, compact: boolean) {
   if (!compact || !s) return s

@@ -1,0 +1,81 @@
+.power-bell {
+  position: relative;
+  color: var(--accent-text);
+}
+.power-bell span {
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  background: var(--accent);
+  color: var(--accent-on);
+  font-size: 10px;
+  font-weight: 650;
+  padding: 2px 4px;
+  min-width: 16px;
+  border-radius: 12px;
+}
+.power-toasts {
+  position: fixed;
+  z-index: 10;
+  bottom: 18px;
+  right: 18px;
+  width: min(365px, calc(100vw - 36px));
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+@media (min-width: 1280px) {
+  .ai-open .power-toasts {
+    right: calc(var(--chat-width) + 18px);
+  }
+}
+.power-toast,
+.power-entry,
+.power-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.power-entry,
+.power-toast {
+  justify-content: space-between;
+}
+.power-toast {
+  pointer-events: auto;
+  border-radius: 12px;
+  border: 1px solid var(--field-line);
+  background: var(--surface);
+  box-shadow: 0 4px 24px #0002;
+  padding: 13px 10px 13px 16px;
+}
+.power-toast .icon-btn {
+  margin-top: -6px;
+}
+.power-entry + .power-entry {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.power-feedback > svg {
+  margin-top: 2px;
+  flex: none;
+}
+.power-feedback:not(.danger) {
+  color: var(--accent-text);
+}
+.power-feedback > div {
+  display: grid;
+  gap: 2px;
+}
+.power-feedback b {
+  font-weight: 570;
+  color: var(--fg);
+}
+@media (max-width: 530px) {
+  .topbar:has(.power-bell) > .tag,
+  .topbar:has(.power-bell) > .mode {
+    display: none;
+  }
+}

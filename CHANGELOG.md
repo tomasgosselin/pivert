@@ -1,5 +1,12 @@
 # Journal des versions de PiVErt
 
+## 2.5.5
+
+- **Assistant** peut rouvrir la session ChatGPT et les échanges après un redémarrage. **Mémoire locale** permet de revoir, d’archiver ou d’effacer les échanges. Le rappel cherche une question ou un incident similaire dans le contexte actif.
+- **CT et Docker → Assistant → Examiner le CT** prépare un résumé filtré des dernières opérations. Vérifie les éléments à partager avant d’envoyer ta question.
+- L’arrêt, le démarrage et le redémarrage d’un CT se déroulent en arrière-plan depuis la fiche ou **CT et Docker**. La cloche **Opérations CT** conserve les résultats et signale aussi les états non confirmés.
+- Reprise, rotation des jetons, confidentialité, concurrence et notifications testées avec des fournisseurs et des hôtes fictifs.
+
 ## 2.5.4
 
 - **Actualiser** se trouve à côté des commandes de démarrage et d’arrêt. Un raccourci apparaît aussi quand Proxmox n’a pas confirmé le résultat. Le résumé recharge l’état, le CPU, la mémoire, les interfaces et les disques de l’instance.

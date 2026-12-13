@@ -53,6 +53,9 @@ export function sshConnector({
     busy = false
   const consoleSessions = terminals()
   const readings = new Map()
+  // A new inventory or another tab can point at the same CT. Never use the
+  // short-lived reading token as the lock key.
+  const powering = new Set()
   function revoke(match) {
     for (const [key, reading] of readings) if (match(reading.profile)) readings.delete(key)
     consoleSessions.close(match)
@@ -208,6 +211,7 @@ export function sshConnector({
     let streaming = false
     try {
       const state = await verifyTarget(client, reading, body.id)
+      requireValue(store.matches(profile), 'changed')
       if (profile.method === 'vault') store.check(tab)
       if (!res) return await manage(client, state, body)
       requireValue(body.id === null || state === 'running', 'state')
@@ -276,7 +280,7 @@ export function sshConnector({
   }
   return {
     get busy() {
-      return busy
+      return busy || powering.size > 0
     },
     close() {
       firewall.close()
@@ -304,7 +308,25 @@ export function sshConnector({
         }
       }
       if (!input && busy) return json(409, { error: 'busy' })
-      if (!input) busy = true
+      const reading = readings.get(body?.access)
+      const target =
+        reading?.tab === tab && Number.isSafeInteger(body.id)
+          ? reading.profile.hostKey + '/' + body.id
+          : null
+      const power =
+        target &&
+        (req.url === '/api/ssh/ct' || (req.url === '/api/ssh/guest' && body.kind === 'CT')) &&
+        ['start', 'shutdown', 'reboot'].includes(body.action)
+      if (
+        !input &&
+        powering.size &&
+        (powering.has(target) ||
+          (power && powering.size >= 6) ||
+          (req.url === '/api/ssh/service' && ['apply', 'retry'].includes(body?.action)))
+      )
+        return json(409, { error: 'busy' })
+      if (power) powering.add(target)
+      else if (!input) busy = true
       try {
         if (input) {
           consoleSessions.input(tab, body, store)
@@ -315,7 +337,8 @@ export function sshConnector({
       } catch (error) {
         return json(422, { error: error instanceof SshError ? error.message : 'unavailable' })
       } finally {
-        if (!input) busy = false
+        if (power) powering.delete(target)
+        else if (!input) busy = false
       }
     },
   }

@@ -229,7 +229,9 @@ export async function manage(client, state, body) {
   if (['start', 'shutdown', 'reboot'].includes(action)) {
     requireValue(state === (action === 'start' ? 'stopped' : 'running'), 'state')
     await execute(client, pct + ' ' + action + ' ' + id, 'power', { timeout: 180000 })
-    return { state: await status(client, id) }
+    const after = await status(client, id).catch(() => null)
+    requireValue(after === (action === 'shutdown' ? 'stopped' : 'running'), 'unverified')
+    return { state: after }
   }
   requireValue(state === 'running', 'state')
   const run = (args, failure, options) =>

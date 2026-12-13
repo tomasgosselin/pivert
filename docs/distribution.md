@@ -45,6 +45,10 @@ Dans **Instances**, clique sur **Gérer**. Tu peux aussi partir du nom sur la ca
 - **Snapshots et clone** liste les instantanés, en crée un ou fait un clone complet vers un VMID libre. Vérifie les capacités du stockage et les adresses du clone avant de le démarrer.
 - **Proxmox VE** ouvre l’administration officielle sur le nœud ou l’instance pour les autres opérations. Desktop utilise une fenêtre séparée. Connecte-toi avec ton compte Proxmox. L’adresse par défaut est `https://hôte:8006`. Pour la personnaliser, utilise **Shell et consoles**. Les identifiants SSH ne sont pas transmis à cette fenêtre.
 
+Après confirmation dans **Gérer** ou **CT et Docker**, tu peux fermer la fiche, choisir un autre CT ou changer de page pendant l’arrêt, le démarrage ou le redémarrage. Laisse la fenêtre PiVErt ou l’onglet ouvert sans le recharger. Une notification indique le nœud, le CT et le résultat. La cloche **Opérations CT** affiche les opérations en cours et les 20 derniers résultats de la fenêtre. Une seconde commande sur le même CT attend la fin de la première avant de redevenir disponible.
+
+Un résultat **non confirmé** signifie que PiVErt n’a pas pu vérifier l’état attendu. Actualise l’instance et consulte les tâches Proxmox avant toute nouvelle tentative. Pour en discuter, ouvre **CT et Docker → Assistant → Examiner le CT** et vérifie l’[aperçu des données](../README.md#reprendre-une-discussion).
+
 PiVErt compare la version de configuration avant d’écrire les ressources ou le réseau, puis relit le résultat. Si une tâche expire ou si le résultat reste incertain, vérifie la tâche côté Proxmox et clique sur **Actualiser maintenant**. Le bouton **Actualiser** près des commandes de démarrage et d’arrêt recharge l’onglet ouvert sans renvoyer la commande. Dans **Résumé**, il relit l’état, le CPU, la mémoire, les interfaces et les disques.
 
 ### Ajouter une clé SSH

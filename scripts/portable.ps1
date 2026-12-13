@@ -54,7 +54,7 @@ $files = @(
     'server/ssh-session.mjs','server/containers.mjs','server/terminal.mjs',
     'server/guests.mjs','server/guest-keys.mjs','server/provision.mjs',
     'server/service-access.mjs','server/service-deploy.mjs','server/service-guest.mjs',
-    'server/app.mjs','server/assistant.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
+    'server/app.mjs','server/assistant.mjs','server/assistant-store.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
     'src/assistant-data.ts','src/catalog.ts','src/exploration.ts','src/host.ts','src/locale.ts','src/messages.ts','src/model.ts',
     'scripts/releve.mjs','scripts/releve.py',
     'node_modules/jose/package.json','node_modules/jose/LICENSE.md'

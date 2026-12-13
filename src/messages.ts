@@ -457,8 +457,11 @@ const english: Record<string, string> = {
   'Continuer avec ChatGPT': 'Continue with ChatGPT',
   'Utiliser un autre compte': 'Use another account',
   'Confidentialité et connexion': 'Privacy and sign-in',
-  'OpenAI vérifie ton identité. PiVErt affiche ton adresse vérifiée et garde les jetons en mémoire sur ce poste. Seuls l’identifiant d’installation, l’inscription du dernier compte, une empreinte de son identifiant et l’état de l’accueil sont conservés sur disque.':
-    'OpenAI verifies your identity. PiVErt displays your verified email address and keeps tokens in memory on this computer. Only the installation ID, last client registration, account identifier hash and welcome status are saved to disk.',
+  'Session locale indisponible. Reconnecte ton compte.': 'Local session unavailable. Sign in again.',
+  'Stockage indisponible. Connexion temporaire sur ce poste.':
+    'Storage unavailable. Using a temporary session on this computer.',
+  'Renouvellement en cours. Réessaie dans un instant.':
+    'Session refresh in progress. Try again shortly.',
   'Chaque envoi à OpenAI consomme ton forfait ou tes crédits autorisés. Tu peux te déconnecter ici et gérer l’accès dans ChatGPT.':
     'Requests use your ChatGPT plan or approved credits. You can sign out here and manage access in ChatGPT.',
   'Proposition de schéma': 'Map proposal',
@@ -527,8 +530,8 @@ const english: Record<string, string> = {
   'Correspondances locales': 'Local references',
   ' · noms inclus': ' · names included',
   ' · non transmises': ' · not sent',
-  'Les IP, noms de bridges, VMID et clés SSH ne figurent pas dans la carte filtrée. La discussion est effacée au rechargement.':
-    'The filtered map excludes IP fields, bridge names, VM IDs and SSH keys. Reloading clears this chat.',
+  'Les IP, noms de bridges, VMID et clés SSH ne figurent pas dans la carte filtrée.':
+    'The filtered map excludes IP fields, bridge names, VM IDs and SSH keys.',
   'Ton forfait ChatGPT est activé': 'You’re using your ChatGPT plan',
   Compris: 'Got it',
   'Les questions envoyées à l’assistant utilisent ton forfait ChatGPT ou les crédits que tu as autorisés. Tu peux fixer une limite dans ChatGPT.':

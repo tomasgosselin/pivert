@@ -6,6 +6,8 @@ import { sshMessage, sshRequest, sshReport, type ReadProfile } from './ssh-clien
 import type { Library } from './useLibrary.tsx'
 import { l } from './locale.ts'
 import { useUI } from './ui.tsx'
+import { useCtPower } from './CtPower.tsx'
+import { useHostActivity } from './assistant-activity.ts'
 
 export type Reading = { report: Report; profile?: ReadProfile; gateway?: number }
 
@@ -96,16 +98,57 @@ export function useHost(library: Library) {
   }
   // Reflect a verified change immediately without dropping the live SSH binding
   // or replacing another project opened while an operation was in flight.
-  const active = useRef(board)
-  active.current = board
-  function updateGuest(id: number, changes: Partial<Pick<Guest, 'metrics' | 'ports' | 'disks'>>) {
-    if (!profile?.access || active.current !== board || library.busy) return
-    const guests = board.report.guests.map((g) =>
+  const project = library.active?.id
+  const active = useRef({ board, profile, project })
+  active.current = { board, profile, project }
+  function updateGuest(
+    id: number,
+    changes: Partial<Pick<Guest, 'metrics' | 'ports' | 'disks'>>,
+    powerResult = false,
+  ) {
+    const { board: current, profile: live } = active.current
+    if (!profile?.access || !live?.access) return
+    if (live.access !== profile.access) {
+      // A fresh inventory can arrive while a CT is shutting down. Only merge
+      // a later status for the same CT on the same live host and project.
+      if (
+        !powerResult ||
+        active.current.project !== project ||
+        live.hostKey !== profile.hostKey ||
+        current.report.name !== board.report.name
+      )
+        return
+      const before = board.report.guests.find((g) => g.id === id)
+      if (!current.report.guests.some((g) => g.id === id && g.kind === 'CT' && g.name === before?.name))
+        return
+    }
+    const guests = current.report.guests.map((g) =>
       g.id === id ? { ...g, ...changes, metrics: { ...g.metrics, ...changes.metrics } } : g,
     )
-    activate({ profile, report: { ...board.report, guests } }, true)
+    const report = { ...current.report, guests }
+    const next: Board = changes.ports
+      ? { ...mergeReport({ board: current }, report), origin: 'ssh' }
+      : { ...current, report }
+    // Two CTs can finish before React renders the first result.
+    active.current = { board: next, profile: live, project: active.current.project }
+    refreshBoard(next)
+    remember({ profile: live, report })
   }
-  return { activate, profile, refresh, busy, error, updateGuest, project: library.active?.id }
+  const power = useCtPower(profile, board.report.name, (id, status) =>
+    updateGuest(id, { metrics: { status } }, true),
+  )
+  const activity = useHostActivity(profile?.hostKey)
+  return {
+    activate,
+    profile,
+    refresh,
+    busy,
+    error,
+    updateGuest,
+    power,
+    activity,
+    project,
+  }
 }
 export type Host = ReturnType<typeof useHost>
 

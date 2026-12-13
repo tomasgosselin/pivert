@@ -1,7 +1,8 @@
 // Read-only operations shared by the CT panel and the local assistant.
 // No arbitrary command, file, endpoint or user-supplied label reaches pct.
 import { collect, execute, quote } from './ssh-session.mjs'
-import { getPve, interfaces, numberIn } from './guests.mjs'
+import { getPve, numberIn } from './guests.mjs'
+import { networkCards } from './network-links.mjs'
 import { listDocker, verifyTarget } from './containers.mjs'
 import { SshError, requireValue as check } from './ssh-keys.mjs'
 
@@ -72,19 +73,16 @@ function network(cfg, policy) {
     if (!policy.bridges.has(name)) policy.bridges.set(name, 'B' + (policy.bridges.size + 1))
     return policy.bridges.get(name)
   }
-  return interfaces(cfg)
+  return networkCards(cfg, 'CT')
     .slice(0, 32)
     .map((p) => ({
       nic: p.nic,
       bridge: bridge(p.bridge),
-      vlan: p.tag === '' ? null : integer(Number(p.tag), 4094),
+      vlan: p.vlan,
       firewall: p.firewall,
-      ipv4: ['dhcp', 'manual'].includes(p.ip)
-        ? p.ip
-        : /^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/.test(p.ip)
-          ? 'static/' + Number(p.ip.split('/')[1])
-          : 'unknown',
-      gatewayConfigured: !!p.gw,
+      ipv4: p.ipv4,
+      gatewayConfigured: !!p.gateways.length,
+      ...(policy.addresses && { configured: p.configured, gateways: p.gateways, mac: p.mac }),
     }))
 }
 

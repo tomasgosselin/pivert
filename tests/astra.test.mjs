@@ -3,8 +3,12 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
 
-async function setup(t) {
-  const f = await astraFixture()
+import { mockNetwork } from './network-fixture.mjs'
+import { login } from './appliance-fixture.mjs'
+
+async function setup(t, net) {
+  const f = await astraFixture(net?.send)
+  net?.configure(f)
   t.after(() => f.close())
   const access = (await f.request('inventory', f.profile)).json.access
   const activate = await f.request('activate', { access })
@@ -67,7 +71,14 @@ test('Astra · assistant → Responses en flux → SSH → résultats corrélés
   assert.equal(f.mock.requests.length, 3)
   assert.deepEqual(
     a.tools[0].tools.map((t) => t.name),
-    ['list_guests', 'inspect_ct'],
+    [
+      'list_guests',
+      'list_networks',
+      'inspect_network',
+      'get_guest_network',
+      'list_network_members',
+      'inspect_ct',
+    ],
   )
   assert.equal(a.tools[0].type, 'namespace')
   assert.equal(a.previous_response_id, undefined)
@@ -514,4 +525,178 @@ test('Astra · perte du profil avant le clic ou juste avant l’écriture', asyn
     assert.equal(f.mock.requests.length, 1)
     assert.deepEqual(writes(f), [])
   }
+})
+
+test('Astra · mêmes zones dans la fiche et les outils, consentement isolé et recherches successives', async (t) => {
+  const net = mockNetwork()
+  const f = await setup(t, net)
+  await f.request('create', { password: randomUUID() })
+  const { id: router } = await (await f.send('opnsense/save', login)).json()
+  assert.ok(router)
+  const local = (await f.request('network', { access: f.access, id: 121 })).json
+  assert.ok(!f.events.commands.some((cmd) => cmd.includes('/lxc/122/')))
+  const [a, b] = local.guest.interfaces
+  assert.deepEqual(a.gateways, ['10.1.1.1'])
+  assert.deepEqual(a.active, ['10.1.1.2/24', '2001:db8:1::2/64'])
+  assert.deepEqual(b.routes, ['10.0.2.1'])
+  assert.equal(b.ipv4, 'dhcp')
+  assert.equal(b.firewall, true)
+  assert.deepEqual(
+    local.zones.map((z) => z.interface.label),
+    ['Bureau', 'Services'],
+  )
+  assert.deepEqual(
+    local.zones[0].gateways.map((g) => g.ip),
+    ['10.1.1.1'],
+  )
+  assert.ok(local.zones[0].subnets.some((s) => s.cidr === '10.7.7.0/26'))
+  assert.ok(local.zones[0].subnets.some((s) => s.cidr === '2001:db8:1::/64'))
+  assert.doesNotMatch(JSON.stringify(local), /private-setting|cipassword|fake-|172\.17\.0/)
+  f.mock.config.respond = (body) => {
+    const outputs = body.input
+      .filter((i) => i.type === 'function_call_output')
+      .map((i) => JSON.parse(i.output))
+    if (!outputs.length) return sse([completed([call('list_networks', {})])])
+    const zone = outputs[0].zones.find((z) => z.vlan === 20)
+    if (outputs.length === 1)
+      return sse([
+        completed([
+          call('inspect_network', { network: zone.ref }),
+          call('list_network_members', { network: zone.ref }),
+          call('get_guest_network', { id: 121 }),
+          call('inspect_ct', { id: 121 }),
+        ]),
+      ])
+    return finalText('Résultat réseau')
+  }
+  f.body.live.router = router
+  let response = await f.ask()
+  assert.equal(response.messages.at(-1).done, true, response.text.slice(-300))
+  assert.doesNotMatch(
+    JSON.stringify([f.mock.requests, response.events]),
+    /192\.0\.2|10\.1\.|10\.0\.|2001:|aa:bb:|vmbr|Bureau|Services"|services-web|private-setting|demo\.invalid|fake-/,
+  )
+  assert.ok(!JSON.stringify(f.mock.requests).includes(router))
+  f.body.live.addresses = true
+  f.body.live.names = true
+  response = await f.ask()
+  const sent = f.mock.requests
+    .at(-1)
+    .input.filter((i) => i.type === 'function_call_output')
+    .map((i) => JSON.parse(i.output))
+  assert.deepEqual(
+    sent,
+    response.events.filter((e) => e.type === 'result').map((e) => e.value),
+  )
+  const [overview, zone, members, guest, ct] = sent
+  assert.deepEqual(overview.multiNicCT, [121])
+  assert.deepEqual(overview.vlans, [10, 20, 30, 70])
+  assert.deepEqual(overview.trunkVlans, [20, 30])
+  const empty = overview.zones.find((z) => z.vlan === 70)
+  assert.equal(empty.memberCount, 0)
+  assert.equal(empty.subnets[0].cidr, '192.0.2.64/26')
+  assert.equal(empty.bridge, 'vmbr0')
+  assert.equal(overview.zones.find((z) => z.bridge === 'vmbr9').vlan, 'unknown')
+  assert.deepEqual(overview.unusedBridges, ['vmbr9'])
+  assert.equal(overview.zones.find((z) => z.vlan === 30).memberCount, 0)
+  assert.equal(overview.zones.find((z) => z.interface?.id === 'opt3').issue, 'missing_mac')
+  assert.equal(zone.zone.interface.label, 'Services')
+  assert.deepEqual(
+    members.members.map((m) => m.id),
+    [121, 150],
+  )
+  assert.deepEqual(guest.guest.interfaces, local.guest.interfaces)
+  assert.deepEqual(ct.config.network[0].configured, a.configured)
+  assert.doesNotMatch(JSON.stringify(sent), /private-key|private-setting|cipassword|fake-|demo\.invalid/)
+  assert.equal(net.requests.length, 3)
+  assert.ok(
+    net.requests.every((r) => r.method === 'GET' && !r.body && r.url.includes('interfaces/overview/')),
+  )
+  assert.doesNotMatch(
+    f.events.commands.join('\n'),
+    /exec 122|set |reboot |shutdown |start |qm guest exec/,
+  )
+  net.partial = true
+  net.denied = true
+  const partial = (await f.request('network', { access: f.access })).json
+  assert.equal(partial.errors.opnsense, 'denied')
+  assert.equal(partial.completeMembership, false)
+  assert.deepEqual(partial.unusedBridges, [])
+  assert.equal(partial.bridges.find((x) => x.bridge === 'vmbr9').used, null)
+  assert.equal(partial.guests[0].interfaces[1].ipv4, 'dhcp')
+})
+
+test('Astra · le périmètre CT et les paramètres réseau sont contrôlés côté serveur', async (t) => {
+  const net = mockNetwork()
+  const f = await setup(t, net)
+  const before = f.events.commands.length
+  f.body.live.only = 121
+  for (const item of [
+    call('list_networks', {}),
+    call('get_guest_network', { id: 122 }),
+    call('get_guest_network', { id: 121, addresses: true }),
+  ]) {
+    f.mock.config.respond = () => sse([completed([item])])
+    assert.ok((await f.ask()).messages.at(-1).error)
+  }
+  assert.equal((await f.ask({ ...f.body, live: { ...f.body.live, addresses: 1 } })).status, 403)
+  assert.equal((await f.request('network', { access: f.access, id: 121, action: 'set' })).status, 422)
+  assert.equal(
+    (await f.request('network', { access: f.access, id: 121 }, { 'x-pivert-tab': randomUUID() })).status,
+    422,
+  )
+  assert.equal(f.events.commands.length, before)
+  f.mock.config.respond = (b) =>
+    b.input.at(-1).type === 'function_call_output'
+      ? finalText('CT 121')
+      : sse([completed([call('get_guest_network', { id: 121 })])])
+  f.body.live.addresses = true
+  const answer = await f.ask()
+  assert.match(answer.text, /10\.0\.2\.23/)
+  assert.doesNotMatch(answer.text, /10\.7\.7|archive|vm-lab|vmbr0/)
+  assert.doesNotMatch(f.events.commands.join('\n'), /122|150|\/network'/)
+  assert.deepEqual(net.requests, [])
+})
+
+test('Astra · comparer une carte de CT et une zone vide, sans action ni nouvelle collecte globale', async (t) => {
+  const net = mockNetwork()
+  const f = await setup(t, net)
+  await f.request('create', { password: randomUUID() })
+  await f.send('opnsense/save', login)
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  f.body.question = 'Que faudrait-il changer pour déplacer net0 du CT 121 dans la zone Invites ?'
+  f.mock.config.respond = (body) => {
+    const outputs = body.input
+      .filter((i) => i.type === 'function_call_output')
+      .map((i) => JSON.parse(i.output))
+    if (!outputs.length) return sse([completed([call('get_guest_network', { id: 121 })])])
+    if (outputs.length === 1) return sse([completed([call('list_networks', {})])])
+    if (outputs.length === 2) {
+      const target = outputs[1].zones.find((z) => z.interface?.label === 'Invites')
+      return sse([completed([call('inspect_network', { network: target.ref })])])
+    }
+    const card = outputs[0].guest.interfaces[0],
+      zone = outputs[2].zone
+    assert.equal(card.ipv4, 'static')
+    assert.deepEqual(card.configured, ['10.1.1.2/24'])
+    assert.equal(card.bridge, zone.bridge)
+    assert.equal(zone.interface.id, 'opt2')
+    assert.deepEqual(zone.gateways, [])
+    assert.deepEqual(zone.subnets, [{ cidr: '10.0.3.0/24', sources: ['opnsense'] }])
+    return finalText('VLAN ' + card.vlan + ' vers ' + zone.vlan + ' · IP et passerelle à confirmer.')
+  }
+  const answer = await f.ask()
+  assert.match(answer.text, /VLAN 10 vers 30/)
+  assert.ok(!answer.events.some((event) => event.type === 'plan' || event.type === 'preparing'))
+  assert.equal(net.requests.length, 1)
+  assert.equal(f.events.commands.filter((cmd) => cmd.includes('/lxc/121/config')).length, 1)
+  assert.equal(f.events.commands.filter((cmd) => cmd.includes("/network'")).length, 1)
+  assert.ok(
+    f.events.commands.every(
+      (cmd) =>
+        cmd.startsWith('/usr/bin/pvesh get ') ||
+        cmd.startsWith('/usr/sbin/pct exec 121 -- ip -j ') ||
+        cmd === '/usr/bin/python3 -I -B - --live',
+    ),
+  )
 })

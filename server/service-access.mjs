@@ -1,6 +1,7 @@
 import { isIPv4 } from 'node:net'
 import { execute } from './ssh-session.mjs'
-import { bridgeName, getPve, numberIn } from './guests.mjs'
+import { getPve } from './guests.mjs'
+import { matchInterface, networkCards } from './network-links.mjs'
 import { requireValue as check, SshError } from './ssh-keys.mjs'
 import { details, ruleFrom } from './opnsense.mjs'
 
@@ -64,25 +65,12 @@ export async function discoverZones(client, reading, live, gateway, interfaces) 
   } catch {
     return []
   }
-  const cards = Object.entries(cfg ?? {})
-    .filter(([k, v]) => /^net\d+$/.test(k) && typeof v === 'string')
-    .map(([, s]) => {
-      const fields = Object.fromEntries(s.split(',').map((p) => p.split('=')))
-      const mac = Object.values(fields).find((value) => /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(value))
-      return { ...fields, mac: mac?.toLowerCase() }
-    })
+  const cards = networkCards(cfg ?? {}, 'VM')
   const zones = []
-  for (const { mac, vlan, id, label } of interfaces) {
-    if (!mac || id === 'wan') continue
-    const matched = cards.filter((c) => c.mac === mac)
-    if (matched.length !== 1) continue
-    const card = matched[0]
-    if (!bridgeName(card.bridge) || card.link_down === '1') continue
-    if (card.tag && vlan !== null) continue
-    const tag = card.tag ? Number(card.tag) : vlan
-    if (tag !== null && !numberIn(tag, 1, 4094)) continue
-    if (card.trunks && !card.trunks.split(';').includes(String(tag))) continue
-    zones.push({ bridge: card.bridge, tag, name: label, id })
+  for (const iface of interfaces) {
+    if (iface.id === 'wan') continue
+    const link = matchInterface(cards, iface)
+    if (!link.issue) zones.push({ bridge: link.bridge, tag: link.vlan, name: iface.label, id: iface.id })
   }
   return zones.filter((z) => zones.filter((p) => p.bridge === z.bridge && p.tag === z.tag).length === 1)
 }

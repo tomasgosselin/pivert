@@ -1,5 +1,11 @@
 # Journal des versions de PiVErt
 
+## 2.5.8
+
+- **Astra** peut examiner les zones, les VLAN, les bridges et les cartes des CT et VM. Elle peut comparer un CT à une zone de destination en lecture seule.
+- **Zones réseau** et les fiches invités utilisent le même relevé que les outils réseau. Les adresses configurées, les observations, les préfixes calculés et les correspondances incertaines sont distingués.
+- **Voir les données** permet d’autoriser séparément le partage des noms et celui des IP et MAC. Chaque résultat filtré est consultable dans le fil.
+
 ## 2.5.7
 
 - **Astra** présente dans la conversation les plans CT de PiVErt pour l’alimentation, la RAM, les cœurs, le swap, le démarrage automatique, les snapshots et les clones complets.

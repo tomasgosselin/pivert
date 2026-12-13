@@ -1,0 +1,108 @@
+.live-network,
+.network-facts,
+.network-cards,
+.network-lines {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.live-network {
+  margin-block: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.network-toolbar,
+.network-toolbar > strong,
+.network-source,
+.network-stats,
+.network-members {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+.network-toolbar > strong {
+  margin-right: auto;
+  font-size: 14px;
+}
+.live-network small,
+.network-source,
+.network-card dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.network-source {
+  flex-direction: row;
+  font-weight: 500;
+  max-width: 100%;
+}
+.network-source select {
+  min-width: 0;
+  width: auto;
+  height: 36px;
+  max-width: min(100%, 255px);
+  flex: 1 1 auto;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+.network-issue {
+  color: var(--danger) !important;
+}
+.network-members span,
+.network-stats span {
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.network-zone,
+.network-card {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.network-zone summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.network-zone details {
+  padding-top: 8px;
+}
+.network-lines {
+  margin-top: 6px;
+  gap: 4px;
+}
+.network-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  margin-top: 4px;
+}
+.network-cards > small {
+  grid-column: 1/-1;
+}
+.network-card dl {
+  margin: 8px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.network-card dd {
+  margin: 0;
+  text-align: right;
+}
+.astra-trace .network-facts {
+  max-height: 330px;
+  overflow: auto;
+  margin: 8px 0;
+}

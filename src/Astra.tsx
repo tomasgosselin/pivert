@@ -3,6 +3,7 @@ import { ScanEye, LoaderCircle, CheckCircle2, AlertCircle, ShieldCheck, Sparkles
 import { l } from './locale.ts'
 import { privateRequest, privateResponse, sshMessage, type Plan } from './ssh-client.ts'
 import { Changes, PlanStages, operationLabel, operationWarning, operationReason } from './Activity.tsx'
+import { NetworkFacts, type NetworkReading } from './LiveNetworks.tsx'
 import './astra.css'
 
 type GuestRow = {
@@ -390,13 +391,21 @@ export function LocalInspection({
   )
 }
 
+function networkTitle(name: string, id?: number) {
+  if (name === 'get_guest_network') return l('Réseau de l’invité ', 'Guest network ') + id
+  if (name === 'list_networks') return l('Réseaux du nœud', 'Node networks')
+  if (name === 'inspect_network') return l('Détail du réseau', 'Network details')
+  if (name === 'list_network_members') return l('Membres du réseau', 'Network members')
+}
 function stage(e: Observation | undefined) {
   if (e?.type === 'preparing')
     return l('Lecture et préparation du plan…', 'Reading configuration and preparing the plan…')
   if (e?.type === 'read')
-    return e.name === 'list_guests'
-      ? l('Lecture de l’inventaire Proxmox…', 'Reading Proxmox inventory…')
-      : l('Inspection du CT ', 'Inspecting CT ') + e.id + '…'
+    return networkTitle(e.name, e.id)
+      ? networkTitle(e.name, e.id) + '…'
+      : e.name === 'list_guests'
+        ? l('Lecture de l’inventaire Proxmox…', 'Reading Proxmox inventory…')
+        : l('Inspection du CT ', 'Inspecting CT ') + e.id + '…'
   if (e?.type === 'part') {
     const parts: Record<string, string> = {
       config: l('Configuration', 'Configuration'),
@@ -422,25 +431,28 @@ export function Trace({
   const results = events.filter((e) => e.type === 'result')
   const outcome = events.find((e) => e.type === 'outcome')
   const guests = results.find((e) => e.value.guests)?.value.guests
-  const covered = new Set(results.filter((e) => e.id !== undefined).map((e) => e.id))
+  const covered = new Set(results.filter((e) => e.name === 'inspect_ct').map((e) => e.id))
   const remaining = guests?.filter((g) => g.kind === 'CT' && g.state === 'running' && !covered.has(g.id))
   return (
     <div className="astra-trace">
-      {results.map(({ value: v, id }, i) => {
+      {results.map(({ value: v, name, id }, i) => {
+        const network = networkTitle(name, id)
         const denied = Object.values(v.errors ?? {}).includes('denied')
         const issue = !!v.error || !!Object.keys(v.errors ?? {}).length
-        const title = v.guests
-          ? v.total + l(' invités découverts', ' guests found')
-          : (id ? 'CT ' + id + ' · ' : '') +
-            (v.error
-              ? errorMessage(v.error)
-              : denied
-                ? errorMessage('denied')
-                : issue
-                  ? l('Lecture partielle', 'Partial read')
-                  : v.state === 'stopped'
-                    ? stateText(v.state)
-                    : l('Inspection terminée', 'Inspection complete'))
+        const title = network
+          ? network + (v.error ? ' · ' + errorMessage(v.error) : '')
+          : v.guests
+            ? v.total + l(' invités découverts', ' guests found')
+            : (id ? 'CT ' + id + ' · ' : '') +
+              (v.error
+                ? errorMessage(v.error)
+                : denied
+                  ? errorMessage('denied')
+                  : issue
+                    ? l('Lecture partielle', 'Partial read')
+                    : v.state === 'stopped'
+                      ? stateText(v.state)
+                      : l('Inspection terminée', 'Inspection complete'))
         return (
           <details key={i} className="astra-result">
             <summary>
@@ -448,7 +460,7 @@ export function Trace({
               <span>{title}</span>
               <small>{new Date(v.at).toLocaleTimeString()}</small>
             </summary>
-            <Summary data={v} />
+            {network && !v.error ? <NetworkFacts data={v as NetworkReading} /> : <Summary data={v} />}
             <details>
               <summary>{l('Résultat filtré pour le modèle', 'Filtered result for model')}</summary>
               <pre>{JSON.stringify(v, null, 2)}</pre>

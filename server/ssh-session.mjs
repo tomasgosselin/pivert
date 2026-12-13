@@ -117,7 +117,8 @@ export function execute(
   })
 }
 
-// Live addresses are never added to a project, export, or assistant context.
+// These local readings stay outside projects and exports. Sharing addresses
+// with Astra uses the separate, explicitly authorized network reader.
 function liveDetails(raw, data) {
   const bridges = Array.isArray(raw?.bridges)
     ? [

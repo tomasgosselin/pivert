@@ -4,6 +4,8 @@ import { operations, step } from './activity.mjs'
 import { inspect, isMutation, resources, validateInput } from './plans.mjs'
 import { collect, connect } from './ssh-session.mjs'
 import { identifier, listGuests, inspectCt } from './inspection.mjs'
+import { networkGraph, networkResult, networkTools, validRouter } from './networks.mjs'
+import { readNetwork, deepenGuest } from './network-read.mjs'
 import { awaitDecision, guestRequest, resolveCt, validProposal } from './astra-plans.mjs'
 import { checkAction, manage, verifyTarget } from './containers.mjs'
 import { checkGuestAction, guestAction } from './guests.mjs'
@@ -112,8 +114,11 @@ export function sshConnector({
     return reading
   }
   // A chat session, a VMID or a saved map alone can never authorize a read.
-  function reader(tab, access, { names, only, previous, plans }, selected) {
-    const policy = { names, only, bridges: new Map() }
+  function reader(tab, access, { names, only, previous, plans, addresses, router, local }, selected) {
+    const policy = { names, only, addresses, router, bridges: new Map() }
+    requireValue(validRouter(router))
+    // Retained only for this investigation, never in the binding or a plan.
+    let snapshot, verifyNetwork
     const reading = binding(tab, { access })
     const { profile } = reading
     const target = reading.guests.get(selected)
@@ -122,9 +127,13 @@ export function sshConnector({
       policy.only === undefined || (target?.kind === 'CT' && target.id === policy.only),
       'changed',
     )
-    function check() {
+    function checkBinding() {
       requireValue(active.get(tab)?.access === access && binding(tab, { access }) === reading, 'changed')
       if (profile.method === 'vault') store.check(tab)
+    }
+    function check() {
+      checkBinding()
+      verifyNetwork?.()
     }
     check()
     if (previous !== undefined)
@@ -165,14 +174,22 @@ export function sshConnector({
           check()
         }
         guard()
+        const network = networkTools.includes(name) || (local && name === 'network_view')
         requireValue(
-          name === 'list_guests' ||
+          (network &&
+            (policy.only === undefined || (name === 'get_guest_network' && policy.only === id)) &&
+            (name !== 'get_guest_network' || reading.guests.has(id))) ||
+            name === 'list_guests' ||
             (name === 'inspect_ct' &&
               Number.isSafeInteger(id) &&
               reading.cts.has(id) &&
               (policy.only === undefined || id === policy.only)),
           'changed',
         )
+        // All non-targeted calls in this question consult the same inventory.
+        // The binding and any live OPNsense profile have just been checked.
+        if (network && snapshot && snapshot.focus === undefined && name !== 'get_guest_network')
+          return networkResult(networkGraph(snapshot, policy), name, id)
         inFlight++
         let client
         const stop = () => client?.destroy()
@@ -182,10 +199,41 @@ export function sshConnector({
           client = await connect(profile, signer)
           signal.addEventListener('abort', stop, { once: true })
           guard()
-          const value =
-            name === 'list_guests'
-              ? await listGuests(client, reading, policy)
-              : await inspectCt(client, reading, policy, id, guard, progress)
+          let value
+          if (network) {
+            if (
+              !snapshot ||
+              (snapshot.focus !== undefined && (name !== 'get_guest_network' || snapshot.focus !== id))
+            ) {
+              const focus = name === 'get_guest_network' && !snapshot ? id : undefined
+              snapshot = await readNetwork(
+                client,
+                reading,
+                policy,
+                guard,
+                async () => {
+                  const result = await firewall.network(tab, store, router, () => {
+                    signal.throwIfAborted()
+                    checkBinding()
+                  })
+                  verifyNetwork = result.verify
+                  return result
+                },
+                focus,
+                snapshot,
+              )
+            }
+            if (name === 'get_guest_network') {
+              const guest = snapshot.guests.find((g) => g.id === id)
+              requireValue(guest, 'changed')
+              await deepenGuest(client, reading, guest, guard)
+            }
+            value = networkResult(networkGraph(snapshot, policy), name, id)
+          } else
+            value =
+              name === 'list_guests'
+                ? await listGuests(client, reading, policy)
+                : await inspectCt(client, reading, policy, id, guard, progress)
           guard()
           return value
         } finally {
@@ -557,6 +605,28 @@ export function sshConnector({
         if (input) {
           consoleSessions.input(tab, body, store)
           return json(200, {})
+        }
+        if (req.url === '/api/ssh/network') {
+          requireValue(
+            body &&
+              Object.keys(body).every((k) => ['access', 'id', 'router'].includes(k)) &&
+              (body.id === undefined || Number.isSafeInteger(body.id)) &&
+              validRouter(body.router),
+          )
+          const abort = new AbortController()
+          res.once('close', () => abort.abort())
+          const source = reader(
+            tab,
+            body.access,
+            { names: true, addresses: true, local: true, router: body.router },
+            body.id,
+          )
+          const data = await source.run(
+            body.id === undefined ? 'network_view' : 'get_guest_network',
+            body.id,
+            AbortSignal.any([abort.signal, AbortSignal.timeout(180000)]),
+          )
+          return json(200, data)
         }
         if (req.url === '/api/ssh/inspect-ct') {
           requireValue(body && Number.isSafeInteger(body.id))

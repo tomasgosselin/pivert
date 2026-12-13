@@ -65,13 +65,14 @@ export function transcript(body) {
       first.docker?.containers?.[0]?.image,
   )
 }
-export async function astraFixture() {
+export async function astraFixture(firewallRequest) {
   const mock = await fakeOpenAI()
   mock.config.respond = transcript
   const f = await ctFixture({
     app: (options) =>
       makeServer({
         ...options,
+        sshOptions: { ...options.sshOptions, firewallRequest },
         assistant: mock.handler(assistantStore(options.sshOptions.directory)),
         updateCheck: async () => ({}),
       }),

@@ -1,6 +1,7 @@
 import { validActivity } from '../src/assistant-data.ts'
 import { PublicError } from './openai.mjs'
 import { readError } from './inspection.mjs'
+import { validRouter } from './networks.mjs'
 import { SshError } from './ssh-keys.mjs'
 import { proposals, validProposal, planError } from './astra-plans.mjs'
 
@@ -22,6 +23,10 @@ const tool = (name, description, properties) => ({
     additionalProperties: false,
   },
 })
+const network = {
+  type: 'string',
+  description: 'Référence N… renvoyée par list_networks dans cette question.',
+}
 const namespace = {
   type: 'namespace',
   name: 'pivert',
@@ -31,6 +36,26 @@ const namespace = {
       'list_guests',
       'Découvre les VM et CT accessibles, leur VMID, leur état et leurs ressources. Ne lit pas les applications.',
       {},
+    ),
+    tool(
+      'list_networks',
+      'Réseaux réels et références, VLAN, bridges libres, CT multi-cartes, couverture et lacunes. Inclut les zones vides et les interfaces OPNsense non rapprochées.',
+      {},
+    ),
+    tool(
+      'inspect_network',
+      'Détaille une zone, ses sources, passerelles constatées et associations incertaines.',
+      { network },
+    ),
+    tool(
+      'get_guest_network',
+      'Cartes d’un CT ou d’une VM par VMID, zones, VLAN, filtrage, configuration et adresses observées. Approfondit les routes par défaut d’un CT en marche.',
+      { id: { type: 'integer' } },
+    ),
+    tool(
+      'list_network_members',
+      'Liste les invités et leurs cartes par référence réseau. Distingue les cartes du routeur.',
+      { network },
     ),
     tool(
       'inspect_ct',
@@ -53,9 +78,23 @@ const withPlans = {
 export function astra(reader, live, event) {
   if (
     !reader ||
-    !closed(live, ['page', 'selected', 'names', 'only', 'access', 'inspect', 'plans', 'previous']) ||
+    !closed(live, [
+      'page',
+      'selected',
+      'names',
+      'only',
+      'access',
+      'inspect',
+      'plans',
+      'previous',
+      'addresses',
+      'router',
+    ]) ||
     !validActivity({ page: live.page, events: [] }) ||
     typeof live.names !== 'boolean' ||
+    (live.addresses !== undefined && typeof live.addresses !== 'boolean') ||
+    !validRouter(live.router) ||
+    (live.only !== undefined && live.router !== undefined) ||
     (live.plans !== undefined && typeof live.plans !== 'boolean') ||
     (live.previous !== undefined && (!live.plans || !vmid(live.previous))) ||
     typeof live.access !== 'string' ||
@@ -64,9 +103,9 @@ export function astra(reader, live, event) {
     (live.inspect !== undefined && (live.inspect !== true || !vmid(live.selected)))
   )
     throw new PublicError('Sélection ou autorisation de lecture invalide.', 403)
-  const { page, selected, names, only, previous } = live
+  const { page, selected, names, only, previous, addresses = false, router } = live
   const plans = live.plans && !live.inspect
-  const source = reader(live.access, { names, only, previous, plans }, selected)
+  const source = reader(live.access, { names, only, previous, plans, addresses, router }, selected)
   let finished = false
   function prepare(name, args, count) {
     if (plans && Object.hasOwn(proposals, name)) {
@@ -92,17 +131,26 @@ export function astra(reader, live, event) {
         return value
       }
     }
-    const list = name === 'list_guests'
-    if (!closed(args, list ? [] : ['id']) || (!list && (name !== 'inspect_ct' || !vmid(args.id))))
+    const list = name === 'list_guests' || name === 'list_networks'
+    const zone = name === 'inspect_network' || name === 'list_network_members'
+    const guest = name === 'inspect_ct' || name === 'get_guest_network'
+    if (
+      !closed(args, list ? [] : zone ? ['network'] : ['id']) ||
+      (zone && (typeof args.network !== 'string' || !/^N[1-9]\d{0,5}$/.test(args.network))) ||
+      (guest && !vmid(args.id)) ||
+      (!zone && !list && !guest)
+    )
       throw new PublicError('Paramètres de lecture refusés.')
-    const id = list ? undefined : args.id
-    if (only !== undefined && !list && only !== id)
-      throw new PublicError('Ce CT est hors du périmètre autorisé.', 403)
+    const id = guest ? args.id : undefined
+    if (only !== undefined && name !== 'list_guests' && only !== id)
+      throw new PublicError('Lecture hors du périmètre autorisé.', 403)
     return async (signal) => {
       event({ type: 'read', name, id })
       let value
       try {
-        value = await source.run(name, id, signal, (part) => event({ type: 'part', id, part }))
+        value = await source.run(name, zone ? args.network : id, signal, (part) =>
+          event({ type: 'part', id, part }),
+        )
       } catch (error) {
         signal.throwIfAborted()
         source.check()
@@ -115,8 +163,17 @@ export function astra(reader, live, event) {
       return value
     }
   }
+  const allowed = plans ? withPlans : namespace
   return {
-    namespace: plans ? withPlans : namespace,
+    namespace:
+      only === undefined
+        ? allowed
+        : {
+            ...allowed,
+            tools: allowed.tools.filter(
+              (t) => !['list_networks', 'inspect_network', 'list_network_members'].includes(t.name),
+            ),
+          },
     plans,
     get finished() {
       return finished
@@ -130,6 +187,7 @@ export function astra(reader, live, event) {
       const current = {
         page,
         node: source.node,
+        networkSharing: { names, addresses },
         selected: source.selected,
         previous: plans && previous ? { kind: 'CT', id: previous } : undefined,
         scope: only === undefined ? 'node' : { ct: only },

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
 import { ask, failure, useChatGPT } from './chatgpt.ts'
+import { NetworkSource } from './LiveNetworks.tsx'
 import { Trace, CtReview, type Observation } from './Astra.tsx'
 import type { Plan } from './ssh-client.ts'
 import { useMemory } from './assistant-memory.ts'
@@ -259,6 +260,8 @@ export default function Assistant({
   const [reviewed, markReviewed] = useState(false)
   const [only, restrict] = useState<number>()
   const [guestNames, includeGuestNames] = useState(false)
+  const [addresses, shareAddresses] = useState(false)
+  const [router, selectRouter] = useState('')
   const [inspection, selectInspection] = useState<number>()
   const [preview, showPreview] = useState(false)
   const [attach, share] = useState(false)
@@ -310,7 +313,16 @@ export default function Assistant({
   const restricted = only !== undefined && only !== selectedGuest?.id
   const live: LiveRequest | undefined =
     canRead && access && enabled && !restricted
-      ? { access, page: activity.page, selected: selectedGuest?.id, names: guestNames, only, plans }
+      ? {
+          access,
+          page: activity.page,
+          selected: selectedGuest?.id,
+          names: guestNames,
+          addresses,
+          router: only === undefined ? router || undefined : undefined,
+          only,
+          plans,
+        }
       : undefined
   const sharing = sharingMode(context, shared, live)
   const compatible = turns.filter((t) => t.sharing === sharing)
@@ -360,6 +372,13 @@ export default function Assistant({
           l(
             'Fais-moi l’inventaire de mon Proxmox et explique-moi ce qu’il y a dans mes CT.',
             'Inventory my Proxmox host and explain what is in my CTs.',
+          ),
+        ],
+        [
+          l('Comprendre mon réseau', 'Understand my network'),
+          l(
+            'Comment sont organisés mes réseaux, VLAN et invités ? Quelles données te manquent ?',
+            'How are my networks, VLANs and guests organized? What information is missing?',
           ),
         ],
         [
@@ -435,6 +454,8 @@ export default function Assistant({
     allowPlans(true)
     restrict(undefined)
     includeGuestNames(false)
+    shareAddresses(false)
+    selectRouter('')
     name(false)
     share(!personal)
     track(false)
@@ -454,13 +475,17 @@ export default function Assistant({
     if (restricted) {
       markReviewed(false)
       enable(false)
+      shareAddresses(false)
       restrict(undefined)
       selectInspection(undefined)
     }
     if (inspection !== selectedId) selectInspection(undefined)
   }, [selectedId, restricted, inspection])
   useEffect(() => {
-    if (!open) request.current?.abort()
+    if (!open) {
+      request.current?.abort()
+      shareAddresses(false)
+    }
   }, [open])
   useEffect(() => {
     if (lastVersion.current && lastVersion.current !== session?.version) {
@@ -469,6 +494,8 @@ export default function Assistant({
       enable(false)
       restrict(undefined)
       includeGuestNames(false)
+      shareAddresses(false)
+      selectRouter('')
       name(false)
       share(!personal)
       track(false)
@@ -775,8 +802,8 @@ export default function Assistant({
                   {canRead
                     ? live
                       ? l(
-                          'Je peux relire les invités, leurs ressources et leurs services sur le nœud connecté.',
-                          'I can read guests, resources and services on this node.',
+                          'Je peux relire les réseaux, les invités, leurs ressources et leurs services sur le nœud connecté.',
+                          'I can read networks, guests, resources and services on this node.',
                         )
                       : l(
                           'Pour examiner tes CT, autorise la lecture du nœud. Tu peux choisir les données partagées.',
@@ -964,6 +991,7 @@ export default function Assistant({
             <span>
               {context ? (includeNames ? tr('Noms inclus') : tr('Noms masqués')) : tr('Sans carte')}
               {shared && l(' · activité', ' · activity')}
+              {live?.addresses && l(' · IP et MAC', ' · IP and MAC')}
             </span>
             <ChevronRight size={14} />
           </button>
@@ -1186,6 +1214,8 @@ export default function Assistant({
                     if (!e.target.checked) {
                       restrict(undefined)
                       includeGuestNames(false)
+                      shareAddresses(false)
+                      selectRouter('')
                       selectInspection(undefined)
                     }
                   }}
@@ -1195,8 +1225,8 @@ export default function Assistant({
               </label>
               <p>
                 {l(
-                  'Sur demande uniquement. OpenAI recevra la page, la sélection, les VMID, états, ressources, réseaux sans IP, systèmes, services, images, ports et noms Docker/Compose. Aucun terminal, journal brut ni fichier Compose.',
-                  'Only on request. OpenAI receives the page, selection, VMIDs, states, resources, networks without IPs, OS, services, images, ports and Docker/Compose names. No shell, raw logs or Compose files.',
+                  'Sur demande uniquement. OpenAI recevra la page, la sélection, les VMID, états, ressources, réseaux et VLAN sans adresses par défaut, systèmes, services, images, ports et noms Docker/Compose. Aucun terminal, journal brut ni fichier Compose.',
+                  'Only on request. OpenAI receives the page, selection, VMIDs, states, resources, networks and VLANs without addresses by default, OS, services, images, ports and Docker/Compose names. No shell, raw logs or Compose files.',
                 )}
               </p>
               {live && (
@@ -1243,10 +1273,45 @@ export default function Assistant({
                       onChange={(e) => change(e.target.checked, includeGuestNames)}
                     />
                     {l(
-                      'Inclure les noms du nœud, des invités et des bridges',
-                      'Include node, guest and bridge names',
+                      'Inclure les noms du nœud, des invités, des bridges, des interfaces et des zones',
+                      'Include node, guest, bridge, interface and zone names',
                     )}
                   </label>
+                  <label className="ai-check">
+                    <input
+                      type="checkbox"
+                      checked={addresses}
+                      disabled={working}
+                      onChange={(e) => change(e.target.checked, shareAddresses)}
+                    />
+                    {l(
+                      'Partager les adresses IP et MAC avec OpenAI',
+                      'Share IP and MAC addresses with OpenAI',
+                    )}
+                  </label>
+                  <p>
+                    {l(
+                      'Inclut les IP configurées et actives, les préfixes et les passerelles. Le choix reste actif jusqu’à la fermeture du panneau. Les messages saisis et les réponses peuvent contenir ces adresses.',
+                      'Includes configured and live IPs, prefixes and gateways. This setting stays on until you close the panel. Messages and replies may contain addresses.',
+                    )}
+                  </p>
+                  {only === undefined ? (
+                    <NetworkSource
+                      value={router}
+                      disabled={working}
+                      choose={(v) => {
+                        selectRouter(v)
+                        if (thread.turns.length) remember(false)
+                      }}
+                    />
+                  ) : (
+                    <p>
+                      {l(
+                        'Le CT seul exclut les autres invités et la lecture OPNsense.',
+                        'CT-only scope excludes other guests and OPNsense reads.',
+                      )}
+                    </p>
+                  )}
                   <p>
                     {l(
                       'Chaque résultat sera consultable dans la réponse. Les observations détaillées restent dans cette fenêtre.',
@@ -1382,6 +1447,8 @@ export default function Assistant({
                   plans: live.plans,
                   scope: only ?? 'node',
                   names: guestNames,
+                  addresses,
+                  opnsense: only === undefined && router !== 'off',
                 },
               },
               null,

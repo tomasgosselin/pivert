@@ -106,13 +106,30 @@ L’assistant traite le schéma visible dans Exploration ou les zones et accès 
 3. Déplie les opérations pour vérifier les résultats horodatés. **Contexte et question envoyés** montre la page, la sélection et les échanges repris. **Résultat filtré pour le modèle** montre les données de chaque lecture. Tu peux arrêter l’analyse et modifier ta question.
 4. Poursuis avec « Lesquels utilisent Docker ? » ou « Quels ports sont publiés ? ». Astra peut relire l’inventaire et les CT nécessaires. Une sélection ne limite les appels à ce seul CT que si tu as coché la restriction.
 
-La fonction `list_guests` relève les VM et CT, leurs VMID, états et ressources. La fonction `inspect_ct` lit la configuration du CT, dont le réseau sans adresses IP, et relève le système, les services chargés par systemd ou signalés par OpenRC, les conteneurs Docker, leurs images, leurs ports et leurs projets Compose. L’identification des applications repose sur ces indices. Un service absent du relevé peut être installé. PiVErt signale les refus et les lectures partielles. Les CT arrêtés restent arrêtés et PiVErt interroge Docker uniquement si le moteur local est détecté en marche.
+La fonction `list_guests` relève les VM et CT, leurs VMID, états et ressources. La fonction `inspect_ct` lit la configuration du CT, dont le réseau avec les adresses masquées par défaut, et relève le système, les services chargés par systemd ou signalés par OpenRC, les conteneurs Docker, leurs images, leurs ports et leurs projets Compose. L’identification des applications repose sur ces indices. Un service absent du relevé peut être installé. PiVErt signale les refus et les lectures partielles. Les CT arrêtés restent arrêtés et PiVErt interroge Docker uniquement si le moteur local est détecté en marche.
 
 Depuis la fiche d’un CT, **Examiner les services du CT** affiche une lecture locale sans envoi à OpenAI. **Demander à Astra** ouvre la discussion sur cette sélection. Dans le panneau, **Examiner le CT** lance une nouvelle inspection avec les autorisations choisies. Les résultats détaillés sont consultables dans la fenêtre en cours. Seuls les échanges et leur contexte de partage rejoignent la mémoire habituelle.
 
+### Comprendre le réseau réel
+
+Depuis **Zones réseau**, clique sur **Lire les réseaux**. Dans la fiche d’un CT ou d’une VM, **Lire le réseau** affiche les cartes, leur bridge, le VLAN, la MAC, le mode d’adressage, les adresses et passerelles disponibles et l’option de filtrage Proxmox. Ces deux lectures restent locales. Les affectations du dessin conservent leur propre section.
+
+Par défaut, PiVErt consulte la session OPNsense du même onglet ou l’unique profil disponible dans le coffre déverrouillé. S’il existe plusieurs profils, choisis celui du nœud. **Ne pas interroger** limite la lecture à Proxmox et aux invités. Une MAC et des tags compatibles permettent de rattacher une interface de la VM OPNsense au bridge et au VLAN. Une association ambiguë reste signalée. Les adresses de l’interface OPNsense et les passerelles des invités apparaissent séparément.
+
+Dans **Voir les données**, autorise Astra à lire le nœud. Les noms et les adresses ont deux options distinctes. Coche **Partager les adresses IP et MAC avec OpenAI** pour obtenir les valeurs exactes, y compris les préfixes et les passerelles. Cette option se désactive à la fermeture du panneau. Un changement de partage sépare les historiques utilisés pour la réponse suivante. Le texte des questions et des réponses peut contenir des adresses. Vérifie le contexte et les résultats filtrés dans le fil. Les profils, identifiants de connexion et sorties brutes restent locaux.
+
+| Demande | Lecture |
+| --- | --- |
+| « Quels sont mes VLAN et quels bridges sont inutilisés ? » | `list_networks` distingue les VLAN identifiés, les tags autorisés sur les trunks, les zones sans invité et les configurations non lues. La VM OPNsense compte pour l’utilisation d’un bridge. |
+| « Qui se trouve dans cette zone ? » | `inspect_network` et `list_network_members` indiquent les sources, les cartes et leurs VMID. La VM du routeur est distinguée des autres invités. |
+| « Quelle est la passerelle de ce CT ? » | `get_guest_network` sépare les paramètres Proxmox et les adresses actives. Pour un CT en marche, PiVErt tente aussi de lire les routes par défaut IPv4 et IPv6 avec `pct exec`. Les adresses actives d’une VM dépendent de son agent invité. |
+| « Que faudrait-il changer pour déplacer ce CT dans cette zone ? » | Astra peut comparer les deux lectures et préciser les valeurs à vérifier. Aucun déplacement, aucune attribution d’IP ni modification de règle. |
+
+Un même bridge et VLAN peut porter plusieurs préfixes. Les préfixes sont calculés uniquement à partir des masques disponibles. Une carte en DHCP ne prouve pas la disponibilité du service. L’option de filtrage d’une carte ne prouve pas qu’un flux est autorisé ou bloqué. **Limiter à ce CT** exclut les autres invités, les lectures globales du réseau et la consultation d’OPNsense.
+
 ### Administrer un CT avec Astra
 
-Avec le profil SSH actif et la lecture autorisée, **Préparer des plans CT à ma demande** est coché par défaut. Décoche cette option pour conserver uniquement les deux outils de lecture. Astra peut préparer un démarrage, un arrêt propre, un redémarrage, une modification de RAM, de cœurs, de swap ou de démarrage automatique, un snapshot ou un clone complet.
+Avec le profil SSH actif et la lecture autorisée, **Préparer des plans CT à ma demande** est coché par défaut. Décoche cette option pour conserver uniquement les outils de lecture. Astra peut préparer un démarrage, un arrêt propre, un redémarrage, une modification de RAM, de cœurs, de swap ou de démarrage automatique, un snapshot ou un clone complet.
 
 1. Demande « Passe Paperless à 4 Go de RAM ». PiVErt recherche le CT par VMID, nom ou sélection et relit sa configuration. Précise le VMID si plusieurs machines correspondent. Pour un clone, indique le nouveau nom et le VMID de destination. Sans nom de snapshot, PiVErt propose un nom horodaté.
 2. Vérifie le nœud, le CT, les valeurs avant et après, les conséquences et les étapes dans la carte de la conversation. Pour 4 Go, la valeur proposée est de 4096 Mio. **Annuler** abandonne le plan. Seul **Appliquer** autorise cette opération, une seule fois et pendant deux minutes. Le modèle ne reçoit jamais le jeton du plan. Fermer le panneau avant approbation invalide la proposition.

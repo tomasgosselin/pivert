@@ -25,6 +25,7 @@ import {
 import { l, locale } from './locale.ts'
 import { tr } from './messages.ts'
 import { LocalInspection } from './Astra.tsx'
+import { LocalNetwork } from './LiveNetworks.tsx'
 import { RuntimeContext } from './Gate.tsx'
 import {
   type Board,
@@ -157,7 +158,13 @@ export function GuestDetails({
           busy={busy}
           work={work}
         >
-          <GuestSummary guest={guest} board={board} ports={ports} live={host.profile?.live} />
+          <GuestSummary
+            guest={guest}
+            board={board}
+            ports={ports}
+            live={host.profile?.live}
+            access={host.profile?.access}
+          />
           {guest.kind === 'CT' && host.profile?.access && (
             <LocalInspection
               key={host.profile.access + id}
@@ -200,13 +207,32 @@ function GuestSummary({
   board,
   ports,
   live,
+  access,
 }: {
   guest: Guest
   board: Board
   ports: Placement[]
   live?: Live
+  access?: string
 }) {
   const { id, metrics: m } = guest
+  const initial = (
+    <>
+      <h3>{l('Interfaces observées', 'Observed interfaces')}</h3>
+      {ports.map((p) => (
+        <div key={p.key} className="split">
+          <b>{p.port?.nic}</b>
+          <span>{describePort(p)}</span>
+          {live && p.port && <small>{portText(live, guest.id, p.port.nic)}</small>}
+          {p.port && (
+            <small>
+              {l('Filtrage', 'Filtering')} · {flag(p.port.firewall)}
+            </small>
+          )}
+        </div>
+      ))}
+    </>
+  )
   return (
     <>
       <div className="split">
@@ -222,19 +248,7 @@ function GuestSummary({
           RAM · {size(m?.mem)} / {size(m?.maxmem)}
         </span>
       </div>
-      <h3>{l('Interfaces observées', 'Observed interfaces')}</h3>
-      {ports.map((p) => (
-        <div key={p.key} className="split">
-          <b>{p.port?.nic}</b>
-          <span>{describePort(p)}</span>
-          {live && p.port && <small>{portText(live, guest.id, p.port.nic)}</small>}
-          {p.port && (
-            <small>
-              {l('Filtrage', 'Filtering')} · {flag(p.port.firewall)}
-            </small>
-          )}
-        </div>
-      ))}
+      {access ? <LocalNetwork key={access + id} access={access} id={id} initial={initial} /> : initial}
       <h3>{l('Disques identifiés', 'Identified disks')}</h3>
       {guest.disks?.length ? (
         guest.disks.map((disk) => (
@@ -853,7 +867,12 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
               live={!!host.profile?.access && board.origin === 'ssh' && !report.sample}
             />
           ) : (
-            <Networks board={board} zones={page === 'zones'} />
+            <>
+              {page === 'zones' && host.profile?.access && board.origin === 'ssh' && !report.sample && (
+                <LocalNetwork key={host.profile.access} access={host.profile.access} />
+              )}
+              <Networks board={board} zones={page === 'zones'} />
+            </>
           )}
         </>
       )}

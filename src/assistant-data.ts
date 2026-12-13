@@ -141,6 +141,8 @@ export type LiveRequest = {
   page: Activity['page']
   selected?: number
   names: boolean
+  addresses?: boolean
+  router?: string
   only?: number
   inspect?: true
   plans?: boolean
@@ -153,7 +155,12 @@ export function sharingMode(context: Snapshot | null, activity?: Activity, live?
     (context ? (named ? 'names' : 'map') : 'none') +
     (activity ? '+activity' : '') +
     (live
-      ? '+live/' + (live.only ?? 'node') + (live.names ? '/names' : '') + (live.plans ? '/plans' : '')
+      ? '+live/' +
+        (live.only ?? 'node') +
+        (live.names ? '/names' : '') +
+        (live.plans ? '/plans' : '') +
+        (live.addresses ? '/addresses' : '') +
+        (live.router ? '/router/' + live.router : '')
       : '')
   )
 }

@@ -4,6 +4,7 @@ import { isIPv4 } from 'node:net'
 import { isDeepStrictEqual } from 'node:util'
 import { request } from './pve.mjs'
 import { requireValue as check, SshError } from './ssh-keys.mjs'
+import { overviewInterfaces } from './network-links.mjs'
 import { verifyAppliance, configureAgent, authorizeKey } from './opnsense-guest.mjs'
 
 // The destination and trust anchor belong to the same credential. Stored
@@ -149,8 +150,78 @@ export function opnsense(send = request) {
       }
     }
   }
+  async function overview(profile, guard) {
+    // Both spellings occur in PiVErt's existing appliance integrations.
+    const get = client(profile, 'interfaces/overview')
+    for (const action of ['interfacesInfo', 'interfaces_info']) {
+      guard()
+      try {
+        const response = await get(action + '?current=1&rowCount=-1')
+        const rows = response?.rows ?? response
+        if (Array.isArray(rows)) {
+          check(rows.length <= 512 && !(Number(response?.total) > rows.length), 'limit')
+          guard()
+          return overviewInterfaces(rows)
+        }
+      } catch (error) {
+        if (error.message !== 'remote' || action === 'interfaces_info') throw error
+      }
+    }
+    throw new SshError('interface')
+  }
   return {
     close,
+    // No filter administration permission is needed for an overview. Do not
+    // alter or renew a rule-management session while consulting its profile.
+    async network(tab, store, router, guard) {
+      const current = !router && session?.tab === tab ? session : undefined
+      let saved = router ?? current?.saved
+      if (!current && !saved) {
+        const choices = store.firewalls(tab)
+        if (!choices.length) throw new SshError(store.firewallCount() ? 'locked' : 'missing')
+        check(choices.length === 1, 'multiple_profiles')
+        saved = choices[0].id
+      }
+      const profile = credentials(saved ? store.firewall(tab, saved) : current.profile)
+      const verify = () => {
+        guard()
+        if (current) check(current === session && current.origin === profile.origin, 'changed')
+        if (saved) check(isDeepStrictEqual(credentials(store.firewall(tab, saved)), profile), 'changed')
+      }
+      let interfaces = [],
+        warning
+      try {
+        interfaces = await overview(profile, verify)
+        if (!interfaces.length) warning = 'interface'
+      } catch (e) {
+        if (!['denied', 'interface'].includes(e.message)) throw e
+        warning = e.message
+      }
+      verify()
+      // The session or the filter interface list can supply missing labels,
+      // but never proves a link or an address on its own.
+      if (warning || interfaces.some((i) => i.label === i.id)) {
+        const labels = current?.interfaces ?? (await available(client(profile)).catch(() => []))
+        verify()
+        if (warning)
+          interfaces = labels.map(({ id, label }) => ({
+            id,
+            label,
+            mac: null,
+            vlan: 'unknown',
+            addresses: [],
+          }))
+        else
+          for (const row of interfaces) {
+            if (row.label === row.id) row.label = labels.find((i) => i.id === row.id)?.label ?? row.id
+          }
+      }
+      check(interfaces.length, warning ?? 'interface')
+      for (const iface of interfaces)
+        if ([profile.key, profile.secret].some((value) => iface.label.includes(value)))
+          iface.label = iface.id
+      return { interfaces, verify, warning }
+    },
     operation(tab, id, action) {
       check(session && session.tab === tab && session.id === id, 'expired')
       const change = action === 'applyChange' ? session.change : undefined
@@ -186,27 +257,18 @@ export function opnsense(send = request) {
       const interfaces = await available(call)
       let rows = []
       try {
-        const info = await client(profile, 'interfaces/overview')('interfacesInfo?current=1&rowCount=-1')
-        rows = Array.isArray(info?.rows) ? info.rows : Array.isArray(info) ? info : []
+        rows = await overview(profile, () => store.firewall(tab, id))
       } catch {
         /* Filtering-only tokens can still use explicit ingress interfaces. */
       }
       for (const iface of interfaces) {
-        const info = rows.find((v) => v?.identifier === iface.id && v.enabled !== false)
-        if (
-          typeof info?.macaddr === 'string' &&
-          /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(info.macaddr)
-        ) {
-          iface.mac = info.macaddr.toLowerCase()
-          iface.vlan = info.vlan_tag == null ? null : Number(info.vlan_tag)
+        const matches = rows.filter((v) => v.id === iface.id && !v.disabled)
+        const info = matches.length === 1 ? matches[0] : undefined
+        if (info?.mac) {
+          iface.mac = info.mac
+          iface.vlan = info.vlan
         }
-        const addresses = [
-          info?.addr4,
-          ...(Array.isArray(info?.ipv4) ? info.ipv4.map((a) => a?.ipaddr) : []),
-        ]
-        iface.addresses = [
-          ...new Set(addresses.filter((s) => typeof s === 'string' && /^[0-9.]+\/\d{1,2}$/.test(s))),
-        ].slice(0, 32)
+        iface.addresses = info?.addresses.filter((s) => s.includes('/') && isIPv4(s.split('/')[0])) ?? []
       }
       return { origin: profile.origin, interfaces, call }
     },

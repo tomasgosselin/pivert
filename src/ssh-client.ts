@@ -112,6 +112,7 @@ export type Field = {
   after: string | number | boolean | null
 }
 export type FirewallReport = {
+  reason?: string
   index: number
   layer: string
   op: string
@@ -120,6 +121,7 @@ export type FirewallReport = {
   state: string
 }
 export type Plan = {
+  move?: import('./MoveInfo.tsx').MoveDetails
   firewall?: { warnings: string[]; risks: string[]; gaps: string[] }
   token: string
   expires: number
@@ -134,7 +136,13 @@ export type Plan = {
 }
 export type Review = { plan: Plan; decide: (ok: boolean) => void }
 export const operations = new EventTarget()
-export async function approve(family: 'guest' | 'ct' | 'provision' | 'firewall', input: object) {
+export function moved(access: string, id: number, router: string) {
+  operations.dispatchEvent(new CustomEvent('moved', { detail: { access, id, router } }))
+}
+export async function approve(
+  family: 'guest' | 'ct' | 'provision' | 'firewall' | 'move',
+  input: object,
+) {
   const plan = await privateRequest<Plan>('ssh/plan', { family, input })
   const approved = await new Promise<boolean>((resolve) => {
     const event = new CustomEvent<Review>('review', {

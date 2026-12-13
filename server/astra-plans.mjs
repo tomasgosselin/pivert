@@ -1,4 +1,5 @@
 import { SshError, requireValue as check } from './ssh-keys.mjs'
+import { moveProposal, validMove } from './move.mjs'
 import { firewallProposal, validFirewall } from './firewall-plan.mjs'
 import { identifier, readError } from './inspection.mjs'
 
@@ -12,6 +13,7 @@ const target = {
 const choice = (...values) => ({ type: 'string', enum: values })
 export const proposals = {
   prepare_firewall: firewallProposal,
+  prepare_move: moveProposal,
   prepare_ct_power: [
     'Prépare un démarrage, un arrêt propre ou un redémarrage du CT.',
     { target, action: choice('start', 'shutdown', 'reboot') },
@@ -42,6 +44,7 @@ export const proposals = {
 export function validProposal(name, args) {
   if (!Object.hasOwn(proposals, name) || !args || typeof args !== 'object' || Array.isArray(args))
     return false
+  if (name === 'prepare_move') return validMove(args)
   if (name === 'prepare_firewall') return validFirewall(args)
   const fields = proposals[name][1]
   return (
@@ -114,6 +117,23 @@ export function planError(error) {
   if (!(error instanceof SshError)) return 'unavailable'
   const code = error.message
   return [
+    'move_nic',
+    'move_link',
+    'move_zone',
+    'move_read',
+    'move_router',
+    'move_overlap',
+    'move_access',
+    'move_limit',
+    'move_dhcp',
+    'move_gateway',
+    'move_gateway4',
+    'move_gateway6',
+    'move_ipv4',
+    'move_ipv6',
+    'move_conflict',
+    'move_manual',
+    'move_mismatch',
     'firewall_value',
     'firewall_position',
     'firewall_alias',
@@ -148,8 +168,32 @@ export function planError(error) {
 
 // The guest operation has already verified its result. Only return the affected
 // fields, never a full config, snapshot list, journal entry or local plan.
-function outcome(body, reply, names, changes) {
+function outcome(body, reply, names, changes, addresses) {
   const { id, action } = body
+  if (action === 'move')
+    return {
+      id,
+      action,
+      at: Date.now(),
+      status: reply.status,
+      reports: reply.reports,
+      error: reply.error,
+      live: reply.live,
+      network: reply.network && {
+        nic: reply.network.nic,
+        vlan: reply.network.vlan,
+        ...(names && { bridge: identifier(reply.network.bridge, 15) }),
+        ...(addresses && {
+          mac: reply.network.mac,
+          configured: reply.network.configured,
+          gateways: reply.network.gateways,
+          active: reply.network.active,
+          routes: reply.network.routes,
+        }),
+      },
+      connectivity: reply.connectivity,
+      cleanup: reply.cleanup,
+    }
   if (action === 'firewall')
     return {
       id,
@@ -176,7 +220,16 @@ function outcome(body, reply, names, changes) {
 // The pending promise belongs to this investigation. Only ssh/apply and
 // ssh/cancel can consume the token held by the local UI. No SSH connection
 // or resource lock is held while a user reviews the plan.
-export async function awaitDecision({ body, names, checkAccess, signal, review, discard, present }) {
+export async function awaitDecision({
+  body,
+  names,
+  addresses,
+  checkAccess,
+  signal,
+  review,
+  discard,
+  present,
+}) {
   const { promise, resolve } = Promise.withResolvers()
   let plan,
     decided = false
@@ -209,7 +262,7 @@ export async function awaitDecision({ body, names, checkAccess, signal, review, 
       checkAccess()
     },
     success(reply) {
-      resolve(outcome(body, reply, names, plan.changes))
+      resolve(outcome(body, reply, names, plan.changes, addresses))
     },
     failure(error, entry) {
       const observed =

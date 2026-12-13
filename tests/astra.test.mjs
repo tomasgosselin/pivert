@@ -5,6 +5,7 @@ import { astraFixture, call, completed, sse, finalText } from './astra-fixture.m
 
 import { mockNetwork } from './network-fixture.mjs'
 import { mockFilters, edit, allow } from './firewall-fixture.mjs'
+import { moveFixture, simulate } from './move-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
 
 async function setup(t, net) {
@@ -79,6 +80,7 @@ test('Astra · assistant → Responses en flux → SSH → résultats corrélés
       'get_guest_network',
       'list_network_members',
       'inspect_ct',
+      'inspect_move',
       'inspect_firewall',
     ],
   )
@@ -275,6 +277,47 @@ test('Astra · pare-feu, lecture confidentielle, approbation unique et résultat
     /10\.1\.1\.2|REDACT_ME|partners|private-setting|demo\.invalid|fake-transient-secret|fake-lab-credential|pve-lab|digest|cipassword/,
   )
   assert.ok(!payload.includes(plan.token))
+})
+test('Astra · simulation puis déplacement complet sans exposer de secrets ni d’adresses et sans seconde approbation', async (t) => {
+  const net = moveFixture(),
+    f = await setup(t, net)
+  await f.send('opnsense/connect', login)
+  f.mock.config.respond = (body) => simulate(body)
+  const response = await f.send('assistant/investigate', {
+    ...f.body,
+    question: 'Déplace le CT 121 dans Services.',
+    live: { ...f.body.live, plans: true },
+  })
+  let buffer = '',
+    plan,
+    result,
+    simulation
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      const o = JSON.parse(line).observation
+      if (o?.type === 'result' && o.name === 'inspect_move') simulation = o.value
+      if (o?.type === 'plan') {
+        assert.equal(plan, undefined)
+        plan = o.plan
+        assert.equal(plan.action, 'move')
+        assert.deepEqual(net.writes, [])
+        assert.equal((await f.request('apply', { token: plan.token })).status, 200)
+      }
+      if (o?.type === 'outcome') result = o.value
+    }
+  }
+  assert.equal(simulation?.families?.[0].availability, 'candidate', JSON.stringify(simulation))
+  assert.deepEqual(result?.network, { nic: 'net0', vlan: 20 })
+  assert.equal(result?.status, 'verified', JSON.stringify(result))
+  assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
+  assert.deepEqual(JSON.parse(f.mock.requests.at(-1).input.at(-1).output), result)
+  assert.doesNotMatch(
+    JSON.stringify(f.mock.requests),
+    /10\.1\.1|10\.0\.2|hwaddr|BB:CC|private-setting|REDACT_ME|fake-transient-secret|demo.invalid|cipassword|digest/,
+  )
+  assert.ok(!JSON.stringify(f.mock.requests).includes(plan.token))
 })
 test('Astra · CT seul ne consulte ni le routeur ni les règles partagées', async (t) => {
   const net = mockFilters(),

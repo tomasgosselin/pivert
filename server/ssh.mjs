@@ -1,3 +1,4 @@
+import { destination as moveDestination, moveInput, planMove, previewMove, zoneKey } from './move.mjs'
 import { readFirewall, firewallView, stamp } from './firewall-read.mjs'
 import { prepareFirewall, resolvePeers, validSteps } from './firewall-plan.mjs'
 import { executeFirewall } from './firewall-execute.mjs'
@@ -120,6 +121,17 @@ export function sshConnector({
   function reader(tab, access, { names, only, previous, plans, addresses, router, local }, selected) {
     const policy = { names, only, addresses, router, local, bridges: new Map() }
     const firewallVersions = new Map()
+    const moves = new Map()
+    function prepareInput(args) {
+      requireValue(only === undefined && reading.guests.has(args.id), 'changed')
+      return {
+        ...args,
+        network: moveDestination(snapshot, policy, args.network),
+        access,
+        router,
+        action: 'move',
+      }
+    }
     requireValue(validRouter(router))
     // Retained only for this investigation, never in the binding or a plan.
     let snapshot, verifyNetwork, verifyFilters
@@ -146,6 +158,21 @@ export function sshConnector({
     async function propose(tool, args, signal, present) {
       requireValue(plans && validProposal(tool, args))
       check()
+      if (tool === 'prepare_move') {
+        const body = prepareInput(args)
+        const version = moves.get(stamp(body))
+        requireValue(version, 'move_read')
+        return awaitDecision({
+          body,
+          addresses,
+          names,
+          checkAccess: check,
+          signal,
+          present,
+          review: (monitor) => planned(tab, 'move', body, undefined, { ...monitor, version }),
+          discard: (token) => actions.discard(tab, token),
+        })
+      }
       if (tool === 'prepare_firewall') {
         const { id, steps } = args
         const version = firewallVersions.get(id)
@@ -188,6 +215,24 @@ export function sshConnector({
       propose: plans ? propose : undefined,
       node: policy.names ? (identifier(reading.node, 63) ?? 'active') : 'active',
       selected: target && { id: target.id, kind: target.kind },
+      async preview(args, signal) {
+        const body = prepareInput(args)
+        const key = stamp(body)
+        moves.delete(key)
+        const guard = () => {
+          signal.throwIfAborted()
+          check()
+        }
+        inFlight++
+        try {
+          const preview = await planned(tab, 'move', body, undefined, { check: guard, preview: true })
+          guard()
+          moves.set(key, preview.guard)
+          return previewMove(preview.view, addresses)
+        } finally {
+          inFlight--
+        }
+      },
       async run(name, id, signal, progress = () => {}, page = 1) {
         function guard() {
           signal.throwIfAborted()
@@ -278,6 +323,7 @@ export function sshConnector({
               previous,
             )
             value = networkResult(networkGraph(snapshot, policy), name, id)
+            if (local && name === 'network_view') for (const z of value.zones) z.selector = zoneKey(z)
             if (local) value.declaredBridges = snapshot.bridges?.map((b) => b.bridge) ?? null
           } else if (name === 'list_guests') value = await listGuests(client, reading, policy)
           else {
@@ -422,6 +468,7 @@ export function sshConnector({
   async function planned(tab, family, input, plan, monitor) {
     const reading = binding(tab, input)
     const { profile, node } = reading
+    const moving = family === 'move'
     const filtering = family === 'firewall'
     if (filtering) {
       const allowed = [
@@ -446,8 +493,18 @@ export function sshConnector({
         'firewall_value',
       )
     }
-    const body = filtering ? input : validateInput(family, input, reading)
+    const body = moving
+      ? moveInput(input, reading)
+      : filtering
+        ? input
+        : validateInput(family, input, reading)
     const keys = resources(reading, body)
+    if (moving)
+      keys.push(
+        profile.hostKey + '/firewall',
+        profile.hostKey + '/move',
+        ...(body.router === 'off' ? [] : ['opnsense']),
+      )
     if (filtering) {
       keys.push(profile.hostKey + '/firewall')
       if (body.steps.some((s) => ['opnsense', 'alias'].includes(s.layer))) keys.push('opnsense')
@@ -455,12 +512,12 @@ export function sshConnector({
     if (!plan) actions.checkFree(keys)
     const client = await connect(profile, await select(tab, profile))
     function authorize() {
-      if (filtering)
+      if (filtering || moving)
         requireValue(
           active.get(tab)?.access === body.access && binding(tab, body) === reading,
           'changed',
         )
-      if (monitor && plan) requireValue(plan.expires > Date.now(), 'plan')
+      if (monitor && plan && !moving) requireValue(plan.expires > Date.now(), 'plan')
       monitor?.check()
       requireValue(store.matches(profile), 'changed')
       if (profile.method === 'vault') store.check(tab)
@@ -469,6 +526,23 @@ export function sshConnector({
       authorize()
       const current = await collect(client, profile)
       monitor?.verifyTarget?.(current)
+      if (moving) {
+        const move = await planMove(
+          client,
+          reading,
+          current,
+          body,
+          authorize,
+          () => firewall.network(tab, store, body.router, authorize),
+          () => firewall.rulesApi(tab, store, body.router, authorize),
+        )
+        if (monitor?.preview) return { guard: move.guard, view: move.view }
+        if (monitor) requireValue(monitor.version === move.guard, 'stale')
+        if (!plan) return actions.review(tab, { family, body, monitor }, move.view, keys, move.guard)
+        requireValue(plan.guard === move.guard && isDeepStrictEqual(move.view, plan.view), 'stale')
+        requireValue(plan.expires > Date.now(), 'plan')
+        return await move.run()
+      }
       if (filtering) {
         const state = await readFirewall(client, reading, current, body.id, body, authorize, () =>
           firewall.rulesApi(tab, store, body.router, authorize),

@@ -3,6 +3,35 @@
   line-height: 1.5;
   font-size: 13px;
 }
+.move-info,
+.move-impacts {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.move-info {
+  margin: 12px 0;
+}
+.move-info > strong {
+  color: var(--accent-text);
+}
+.move-impacts {
+  max-height: 250px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.move-impacts > div {
+  border-top: 1px solid var(--line);
+  padding-block: 5px;
+}
+.move-impacts small {
+  display: block;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .op-button {
   flex-shrink: 0;
   gap: 7px;

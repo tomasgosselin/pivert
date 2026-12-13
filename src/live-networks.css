@@ -1,3 +1,36 @@
+.move-form fieldset,
+.move-form,
+.move-inputs,
+.move-inputs > div {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.move-form fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 0;
+}
+.move-form input:not([type='checkbox']),
+.move-form select {
+  min-width: 0;
+  width: 100%;
+  font-size: 13px;
+  height: 36px;
+}
+.move-form label {
+  min-width: 0;
+}
+.move-form .move-impacts label {
+  display: block;
+}
+.move-form .move-impacts input {
+  margin-right: 6px;
+}
+.move-inputs > div {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
 .live-network,
 .network-facts,
 .network-cards,

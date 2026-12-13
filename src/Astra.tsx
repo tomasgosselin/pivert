@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { ScanEye, LoaderCircle, CheckCircle2, AlertCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { l } from './locale.ts'
 import { privateRequest, privateResponse, sshMessage, type Plan } from './ssh-client.ts'
+import { MoveInfo, MoveResult, moveLabel } from './MoveInfo.tsx'
 import { Changes, PlanStages, operationLabel, operationWarning, operationReason } from './Activity.tsx'
 import { FirewallNotes, FirewallReports } from './FirewallInfo.tsx'
 import { NetworkFacts, type NetworkReading } from './LiveNetworks.tsx'
@@ -54,6 +55,8 @@ type Reading = {
 }
 type PlanView = Omit<Plan, 'token'>
 type Outcome = {
+  live?: string
+  connectivity?: string
   reports?: import('./ssh-client.ts').FirewallReport[]
   status: 'partial' | 'verified' | 'failed' | 'unverified' | 'cancelled' | 'expired' | 'refused'
   at: number
@@ -65,7 +68,8 @@ type Outcome = {
   reason?: string
 }
 
-export function CtReview({ plan }: { plan: Plan }) {
+export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string) => void }) {
+  const [revision, edit] = useState('')
   const [expired, expire] = useState(false)
   const [decision, decide] = useState<'apply' | 'cancel'>()
   const [error, fail] = useState('')
@@ -89,7 +93,13 @@ export function CtReview({ plan }: { plan: Plan }) {
   return (
     <section
       className="astra-plan"
-      aria-label={plan.firewall ? l('Plan de pare-feu', 'Firewall plan') : l('Plan CT', 'CT plan')}
+      aria-label={
+        plan.move
+          ? l('Plan de déplacement', 'Move plan')
+          : plan.firewall
+            ? l('Plan de pare-feu', 'Firewall plan')
+            : l('Plan CT', 'CT plan')
+      }
     >
       <small>
         <ShieldCheck size={14} />
@@ -100,6 +110,7 @@ export function CtReview({ plan }: { plan: Plan }) {
       </h3>
       <strong>{operationLabel(plan.action)}</strong>
       <Changes items={plan.changes} />
+      <MoveInfo plan={plan} />
       <FirewallNotes plan={plan} />
       <p>{operationWarning(plan.action, plan.changes)}</p>
       <details>
@@ -124,6 +135,32 @@ export function CtReview({ plan }: { plan: Plan }) {
               ? l('Plan expiré', 'Plan expired')
               : l('Valable jusqu’à ', 'Valid until ') + new Date(plan.expires).toLocaleTimeString()}
           </small>
+          {plan.move && revise && !expired && (
+            <div className="move-revise">
+              <label>
+                {l('Modifier la demande', 'Revise the request')}
+                <textarea
+                  rows={2}
+                  placeholder={l('Finalement, utilise plutôt…', 'Actually, use…')}
+                  value={revision}
+                  maxLength={1024}
+                  onChange={(e) => edit(e.target.value)}
+                />
+              </label>
+              {revision.trim() && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    revise(revision.trim())
+                    void submit('cancel')
+                  }}
+                >
+                  {l('Annuler ce plan et recalculer', 'Cancel this plan and recalculate')}
+                </button>
+              )}
+            </div>
+          )}
           <div className="astra-decide">
             <button type="button" className="secondary" onClick={() => void submit('cancel')}>
               {l('Annuler', 'Cancel')}
@@ -131,7 +168,7 @@ export function CtReview({ plan }: { plan: Plan }) {
             <button
               type="button"
               className="primary"
-              disabled={expired}
+              disabled={expired || !!revision.trim()}
               onClick={(event) => {
                 if (event.isTrusted) void submit('apply')
               }}
@@ -148,7 +185,9 @@ export function CtReview({ plan }: { plan: Plan }) {
 function OperationResult({ result, view }: { result: Outcome; view?: PlanView }) {
   const statuses = {
     partial: l('Modifications partielles ou incertaines', 'Partial or uncertain changes'),
-    verified: l('Résultat vérifié', 'Verified result'),
+    verified: view?.move
+      ? l('Configuration du déplacement vérifiée', 'Move configuration verified')
+      : l('Résultat vérifié', 'Verified result'),
     cancelled: l('Plan annulé', 'Plan cancelled'),
     expired: l('Plan expiré', 'Plan expired'),
     unverified: l('Résultat non confirmé', 'Result unconfirmed'),
@@ -189,8 +228,17 @@ function OperationResult({ result, view }: { result: Outcome; view?: PlanView })
           {view.kind} {view.guest} · {operationLabel(view.action)}
         </div>
       )}
+      <MoveResult result={result} />
       <FirewallReports items={result.reports} />
       {changes && (verified || result.observed) && <Changes items={changes} />}
+      {view?.move && !verified && result.reports && changes && (
+        <details>
+          <summary>
+            {l('Plan approuvé à comparer au résultat', 'Compare approved plan to result')}
+          </summary>
+          <Changes items={changes} />
+        </details>
+      )}
       {result.error && (
         <div>
           {refusal[result.error] ?? operationReason({ error: result.error, detail: result.reason })}
@@ -215,6 +263,7 @@ export type Observation =
   | { type: 'result'; id?: number; name: string; value: Reading }
 
 function errorMessage(code: string) {
+  if (code.startsWith('move_')) return moveLabel(code) ?? code
   if (code === 'denied') return l('Accès refusé', 'Access denied')
   if (code === 'unsupported' || code === 'command')
     return l('Collecte non prise en charge', 'Unsupported collector')
@@ -400,6 +449,7 @@ export function LocalInspection({
 }
 
 function networkTitle(name: string, id?: number) {
+  if (name === 'inspect_move') return l('Simulation du déplacement · ', 'Move simulation · ') + id
   if (name === 'inspect_firewall') return l('Pare-feu de l’invité ', 'Guest firewall ') + id
   if (name === 'get_guest_network') return l('Réseau de l’invité ', 'Guest network ') + id
   if (name === 'list_networks') return l('Réseaux du nœud', 'Node networks')
@@ -489,7 +539,16 @@ export function Trace({
               <span>{title}</span>
               <small>{new Date(v.at).toLocaleTimeString()}</small>
             </summary>
-            {filter && !v.error ? (
+            {name === 'inspect_move' ? (
+              <small>
+                {v.error
+                  ? errorMessage(v.error)
+                  : l(
+                      'Simulation sans écriture. Voir les effets par référence ci-dessous.',
+                      'Read-only simulation. See effects by reference below.',
+                    )}
+              </small>
+            ) : filter && !v.error ? (
               <div className="astra-facts">
                 {Object.entries(filter.levels).map(([key, v]) => (
                   <div key={key}>

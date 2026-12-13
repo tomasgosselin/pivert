@@ -8,6 +8,7 @@ import {
   privateRequest,
   launched,
 } from './ssh-client.ts'
+import { MoveInfo, MoveResult, moveLabel } from './MoveInfo.tsx'
 import { FirewallNotes, FirewallReports, firewallLabel } from './FirewallInfo.tsx'
 import { ctError } from './containers-client.ts'
 import { stepNames, problem } from './service.ts'
@@ -16,6 +17,8 @@ import { Shell, Notice } from './ui.tsx'
 import './activity.css'
 
 export type Entry = Partial<Plan> & {
+  live?: string
+  connectivity?: string
   scope?: string
   ruleId?: string
   reports?: import('./ssh-client.ts').FirewallReport[]
@@ -39,6 +42,17 @@ export { label as operationLabel, warning as operationWarning, reason as operati
 function label(key: string) {
   const values: Record<string, string> = {
     settings: l('Modifier les ressources', 'Change resources'),
+    move: l('Déplacer entre zones', 'Move between zones'),
+    move_stage: l('Préparer les règles désactivées', 'Stage disabled rules'),
+    move_nic: l('Changer la carte et son adressage', 'Change NIC and addressing'),
+    move_check: l(
+      'Relire le lien, les adresses et tester la passerelle si possible',
+      'Check link, IPs and gateway where possible',
+    ),
+    move_filters: l('Basculer les règles et alias', 'Switch rules and aliases'),
+    gw6: l('Passerelle IPv6', 'IPv6 gateway'),
+    ip6: 'IPv6',
+    zone: 'Zone',
     network: l('Configurer la carte', 'Configure adapter'),
     snapshot: l('Créer un snapshot', 'Create snapshot'),
     clone: l('Créer un clone complet', 'Create full clone'),
@@ -139,7 +153,7 @@ export function Changes({ items }: { items: Field[] }) {
         <b>{l('Après', 'After')}</b>
       </div>
       {items.map(({ field, before, after, operation }) => (
-        <div key={field}>
+        <div key={field} className={operation ? 'op-rule' : undefined}>
           <span>
             {operation && <b>{firewallLabel(operation)} · </b>}
             {label(field === 'clone' ? 'copy' : field)}
@@ -162,6 +176,11 @@ export function PlanStages({ plan }: { plan: Plan }) {
   )
 }
 function warning(action: string, changes: Field[] = []) {
+  if (action === 'move')
+    return l(
+      'En cas d’échec, PiVErt tente de restaurer la carte, les règles et les alias modifiés après relecture. Une écriture concurrente ou une perte de liaison peut empêcher cette restauration. Pas de transaction atomique.',
+      'On failure, PiVErt attempts to restore the NIC, rules and aliases after reading them back. Concurrent edits or a lost connection can prevent recovery. No atomic transaction.',
+    )
   if (action === 'firewall')
     return l(
       'Une règle peut ouvrir un accès ou interrompre la connexion, y compris celle de PiVErt. En cas d’échec, PiVErt tente d’annuler les étapes vérifiées dans l’ordre inverse. Une suppression restaurée peut changer d’identifiant. Aucun test de flux.',
@@ -321,7 +340,7 @@ function reason(e: Pick<Entry, 'error' | 'detail'>) {
       ['alias_in_use', 'ambiguous_address', 'interface', 'conflict', 'rejected', 'apply'].includes(code))
   )
     return firewallLabel(code)
-  return messages[code] ?? problem(code, (c) => ctError(Error(c)))
+  return moveLabel(code) ?? messages[code] ?? problem(code, (c) => ctError(Error(c)))
 }
 function RecordView({ entry: e }: { entry: Entry }) {
   const date = new Date(e.started)
@@ -349,6 +368,7 @@ function RecordView({ entry: e }: { entry: Entry }) {
       </summary>
       {e.ruleId && <small>UUID · {e.ruleId}</small>}
       <FirewallReports items={e.reports} />
+      <MoveResult result={e} />
       {e.changes && <Changes items={e.changes} />}
       <ol>
         {e.steps.map((s, i) => (
@@ -378,10 +398,15 @@ function RecordView({ entry: e }: { entry: Entry }) {
       )}
       {(e.cleanup === false || e.stopFailed) && (
         <Notice error>
-          {l(
-            'Retour arrière incomplet. Vérifie les règles et le service.',
-            'Incomplete rollback. Check rules and service.',
-          )}
+          {e.action === 'move'
+            ? l(
+                'Restauration incomplète. Contrôle les éléments signalés et les adresses actives de la carte.',
+                'Incomplete recovery. Check flagged items and live IPs.',
+              )
+            : l(
+                'Retour arrière incomplet. Vérifie les règles et le service.',
+                'Incomplete rollback. Check rules and service.',
+              )}
         </Notice>
       )}
     </details>
@@ -484,6 +509,7 @@ export function ActivityCenter({ recent }: { recent: (items: Entry[]) => void })
       </button>
       {p && (
         <Shell
+          wide={!!p.move}
           title={label(p.action)}
           kicker={describe(p)}
           onClose={() => decide(false)}
@@ -499,6 +525,7 @@ export function ActivityCenter({ recent }: { recent: (items: Entry[]) => void })
           }
         >
           <Changes items={p.changes} />
+          <MoveInfo plan={p} />
           <FirewallNotes plan={p} />
           <PlanStages plan={p} />
           <Notice>{warning(p.action, p.kind === 'CT' ? p.changes : undefined)}</Notice>

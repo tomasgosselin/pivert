@@ -210,7 +210,7 @@ export function useHost(library: Library) {
     updateGuest(id, { metrics: { status } }, true),
   )
   const [activity, setActivity] = useState<Entry[]>([])
-  const network = useNetworkReading(profile?.access, board.report)
+  const network = useNetworkReading(profile?.access, board.report, profile?.hostKey)
   return {
     network,
     activate,

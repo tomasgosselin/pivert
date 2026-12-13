@@ -44,6 +44,27 @@
   background: var(--accent-soft);
   border-radius: 9px 9px 0 0;
 }
+.astra-plan .op-changes > .op-rule,
+.astra-outcome .op-changes > .op-rule {
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr);
+}
+.astra-plan .op-rule > :first-child,
+.astra-outcome .op-rule > :first-child {
+  grid-column: 1/-1;
+  color: var(--muted);
+  font-size: 11px;
+}
+.move-revise {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.move-revise textarea {
+  width: 100%;
+  margin-top: 5px;
+  font: inherit;
+  resize: vertical;
+}
 .astra-decide {
   margin-top: 3px;
   display: flex;

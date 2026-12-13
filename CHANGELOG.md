@@ -1,5 +1,11 @@
 # Journal des versions de PiVErt
 
+## 2.5.11
+
+- **Déplacement entre zones existantes.** Dans Astra, la fiche d’un CT ou d’une VM et Zones réseau, examine le plan avant et après. Une seule approbation autorise le changement de carte, les adaptations de filtrage et les contrôles annoncés. Tu peux modifier la demande avant de l’appliquer.
+- **Adressage.** Pour un CT, PiVErt adapte IPv4, IPv6 et les passerelles en conservant les autres cartes et options. Il distingue les candidats des réservations visibles dans Kea et Dnsmasq. La disponibilité reste à vérifier. Pour une VM, le changement de bridge et VLAN et les éventuels paramètres cloud-init nécessitent un contrôle dans le système invité.
+- **Accès et restauration.** Le plan distingue les accès dédiés des règles collectives et historiques. Choisis la conservation, la politique de destination, une sélection d’exceptions ou le réseau seul. En cas d’échec, PiVErt tente une restauration ciblée après relecture. Activité indique les étapes réussies, restaurées et à vérifier.
+
 ## 2.5.10
 
 - **Pare-feu par invité.** Dans la fiche d’un CT ou d’une VM et dans Astra, consulte les règles Proxmox et OPNsense, les politiques, les groupes, les alias et les ensembles d’adresses accessibles. La vue indique les limites de lecture et les correspondances possibles par carte. Aucun flux réseau n’est testé.

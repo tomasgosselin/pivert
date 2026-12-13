@@ -239,8 +239,17 @@ export async function guestConfig(client, node, g, guard, previous, detail) {
   return guest
 }
 
-export async function readNetwork(client, reading, policy, guard, loadRouter, target, previous) {
-  const focus = !previous || previous.focus === target ? target : undefined
+export async function readNetwork(
+  client,
+  reading,
+  policy,
+  guard,
+  loadRouter,
+  target,
+  previous,
+  full = false,
+) {
+  const focus = full ? undefined : !previous || previous.focus === target ? target : undefined
   const inventoryAt = previous?.inventoryAt ?? Date.now()
   const current = await collect(client, reading.profile)
   guard()

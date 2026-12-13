@@ -6,6 +6,9 @@ export function firewallLabel(key: string) {
     active: l('actif', 'active'),
     inactive: l('inactif', 'inactive'),
     guest: l('Invité', 'Guest'),
+    network: l('Carte réseau', 'Network adapter'),
+    checking: l('Contrôle', 'Checking'),
+    written: l('Écriture relue', 'Write read back'),
     node: l('Nœud', 'Node'),
     datacenter: 'Datacenter',
     group: l('Groupe', 'Group'),
@@ -20,6 +23,7 @@ export function firewallLabel(key: string) {
     verified: l('Configuration vérifiée', 'Configuration verified'),
     failed: l('Échec', 'Failed'),
     partial: l('Partiel', 'Partial'),
+    config_restored: l('Carte restaurée, adresses actives à vérifier', 'NIC restored, check live IPs'),
     restored: l('État initial rétabli', 'Initial state restored'),
     recreated: l('Recréé avec un nouvel identifiant', 'Recreated with a new ID'),
     uncertain: l('Écriture incertaine', 'Write uncertain'),
@@ -152,10 +156,24 @@ export function FirewallReports({ items }: { items?: FirewallReport[] }) {
           <b>
             {r.index} · {firewallLabel(r.layer)} · {firewallLabel(r.op)}
           </b>{' '}
-          {r.ref} — {firewallLabel(r.state)} {r.result && r.result !== r.ref ? r.result : ''}
+          {r.ref} — {firewallLabel(r.state)}{' '}
+          {r.reason === 'stale'
+            ? l('· écart détecté, contrôle manuel requis', '· changed, manual check required')
+            : r.reason}{' '}
+          {r.result && r.result !== r.ref ? r.result : ''}
         </div>
       ))}
-      <small>{l('Connectivité non testée.', 'Connectivity not tested.')}</small>
+      {!items.some((r) => r.layer === 'network') && (
+        <small>{l('Connectivité non testée.', 'Connectivity not tested.')}</small>
+      )}
+      {items.some((r) => ['rollback_failed', 'uncertain', 'reload_unverified'].includes(r.state)) && (
+        <div className="danger">
+          {l(
+            'Relis les éléments signalés avant toute reprise. Compare-les aux valeurs avant et après du plan, puis vérifie le chargement du filtre.',
+            'Re-read marked items before retrying. Compare to the reviewed values and check that the filter was loaded.',
+          )}
+        </div>
+      )}
     </div>
   )
 }

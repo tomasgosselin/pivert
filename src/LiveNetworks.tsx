@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { LoaderCircle, Network, ShieldCheck } from 'lucide-react'
 import { l } from './locale.ts'
-import { privateResponse, sshMessage } from './ssh-client.ts'
+import { operations, privateResponse, sshMessage } from './ssh-client.ts'
 import { profiles } from './OpnAccessForm.tsx'
 import './live-networks.css'
 
+const MoveGuest = lazy(() => import('./MoveGuest.tsx'))
 type Vlan = number | null | 'unknown'
 type RouteStatus = {
   ipv4: string
@@ -15,6 +16,7 @@ type RouteStatus = {
 }
 type Member = { id: number; kind: string; name?: string; nic: string; role: string }
 type Zone = {
+  selector?: string
   ref: string
   hostVlans?: { device?: string; configured?: string[] }[]
   bridgeOnly?: boolean
@@ -555,7 +557,22 @@ export function NetworkSource({
 
 // This cache is local to the tab and the exact SSH report. Never merge
 // independently fetched zones by N reference or save them in the project.
-export function useNetworkReading(access: string | undefined, report: object) {
+export function useNetworkReading(access: string | undefined, report: object, scope?: string) {
+  const [checked, confirmRead] = useState<{
+    access: string
+    id: number
+    rules?: number
+    failed?: boolean
+  }>()
+  const follow = useRef<{ access: string; id: number; router: string; scope?: string }>(undefined)
+  useEffect(() => {
+    function moved(e: Event) {
+      const detail = (e as CustomEvent).detail
+      if (detail.access === access) follow.current = { ...detail, scope }
+    }
+    operations.addEventListener('moved', moved)
+    return () => operations.removeEventListener('moved', moved)
+  }, [access, scope])
   const [reading, setReading] = useState<{
     access?: string
     report: object
@@ -565,6 +582,35 @@ export function useNetworkReading(access: string | undefined, report: object) {
   const current = useRef<AbortController | null>(null)
   useEffect(() => {
     setReading(undefined)
+    const next = follow.current
+    if (next && next.access !== access && access) {
+      follow.current = undefined
+      if (scope && scope === next.scope) {
+        const req = new AbortController()
+        const timer = setTimeout(() => {
+          void Promise.all([
+            load(undefined, req, next.router),
+            privateResponse(
+              'ssh/firewall',
+              { access, id: next.id, router: next.router || undefined },
+              req.signal,
+            ).then((r) => r.json()),
+          ])
+            .then(([, data]) => {
+              if (!req.signal.aborted) confirmRead({ access, id: next.id, rules: data.rules.length })
+            })
+            .catch(() => {
+              if (!req.signal.aborted) confirmRead({ access, id: next.id, failed: true })
+            })
+        }, 250)
+        return () => {
+          clearTimeout(timer)
+          req.abort()
+          current.current?.abort()
+          current.current = null
+        }
+      }
+    }
     return () => {
       current.current?.abort()
       current.current = null
@@ -574,10 +620,10 @@ export function useNetworkReading(access: string | undefined, report: object) {
   function select(router: string) {
     current.current?.abort()
     current.current = null
+    confirmRead(undefined)
     setReading({ access, report, router })
   }
-  async function load(id: number | undefined, request: AbortController) {
-    const router = active?.router ?? ''
+  async function load(id: number | undefined, request: AbortController, router = active?.router ?? '') {
     select(router)
     current.current = request
     const response = await privateResponse(
@@ -589,7 +635,14 @@ export function useNetworkReading(access: string | undefined, report: object) {
     if (!request.signal.aborted && current.current === request)
       setReading({ access, report, router, data: result })
   }
-  return { router: active?.router ?? '', data: active?.data, load, select }
+  return {
+    access,
+    checked: access && checked?.access === access ? checked : undefined,
+    router: active?.router ?? '',
+    data: active?.data,
+    load,
+    select,
+  }
 }
 
 export type NetworkView = ReturnType<typeof useNetworkReading>
@@ -689,6 +742,20 @@ export function LocalNetwork({
           {error}
         </span>
       )}
+      {view.checked && (!id || view.checked.id === id) && (
+        <small role="status">
+          {view.checked.id} ·{' '}
+          {view.checked.failed
+            ? l(
+                'Actualisation réseau ou pare-feu incomplète. Relance le relevé.',
+                'Incomplete network or firewall refresh. Read again.',
+              )
+            : l('Zones actualisées, règles relues', 'Zones refreshed, rules read back') +
+              ' · ' +
+              view.checked.rules}
+        </small>
+      )}
+      <MoveGuest key={router} view={view} id={id} />
       {data ? <NetworkFacts data={data} /> : !busy && !error && initial}
     </section>
   )

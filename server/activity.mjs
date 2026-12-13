@@ -11,6 +11,9 @@ const context = new AsyncLocalStorage()
 export function step(name) {
   context.getStore()?.advance(name)
 }
+export function progress(reports) {
+  context.getStore()?.progress(reports)
+}
 export function cause(code) {
   const operation = context.getStore()
   if (operation) operation.detail = code
@@ -76,7 +79,8 @@ export function operations(directory) {
     async perform(keys, view, execute, settled) {
       checkFree(keys)
       const entry = { ...view, id: randomUUID(), started: Date.now(), state: 'running', steps: [] }
-      if (view.action === 'firewall') delete entry.firewall
+      if (view.action === 'move') delete entry.move
+      if (view.firewall) delete entry.firewall
       // The confirmation may include an account, path, key fingerprint, or
       // image reference. Persist only bounded, non-secret change fields.
       if (view.changes)
@@ -95,6 +99,8 @@ export function operations(directory) {
             'start',
             'ip',
             'gw',
+            'ip6',
+            'gw6',
             'snapshot',
             'clone',
             'rule',
@@ -102,6 +108,10 @@ export function operations(directory) {
         )
       const save = () => log().save(entry)
       const ctx = {
+        progress(reports) {
+          entry.reports = structuredClone(reports)
+          save()
+        },
         advance(name) {
           const prior = entry.steps.at(-1)
           if (prior?.name === name) return
@@ -116,7 +126,11 @@ export function operations(directory) {
         ctx.advance('checks')
         const result = await context.run(ctx, execute)
         entry.error = result.partial || result.error
-        if (view.action === 'firewall') {
+        if (view.action === 'move') {
+          entry.connectivity = result.connectivity
+          entry.live = result.live
+        }
+        if (view.action === 'firewall' || view.action === 'move') {
           if (result.status === 'failed') entry.state = 'failed'
           entry.reports = result.reports
           entry.cleanup = result.cleanup
@@ -167,6 +181,8 @@ export function operations(directory) {
         if (item.state === 'running' && !running.has(item.id)) {
           item.state = 'unverified'
           item.error = 'interrupted'
+          for (const report of item.reports ?? [])
+            if (['checking', 'written'].includes(report.state)) report.state = 'uncertain'
           for (const s of item.steps) if (s.state === 'running') s.state = 'unverified'
         }
         return item

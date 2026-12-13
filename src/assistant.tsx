@@ -26,7 +26,7 @@ import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
 import { ask, failure, useChatGPT } from './chatgpt.ts'
 import { NetworkSource } from './LiveNetworks.tsx'
 import { Trace, CtReview, type Observation } from './Astra.tsx'
-import type { Plan } from './ssh-client.ts'
+import { moved, type Plan } from './ssh-client.ts'
 import { useMemory } from './assistant-memory.ts'
 import { language, l, locale } from './locale.ts'
 import {
@@ -256,6 +256,7 @@ export default function Assistant({
   const [enabled, enable] = useState(false)
   const [plans, allowPlans] = useState(true)
   const [pending, review] = useState<Plan>()
+  const revision = useRef<{ prompt: string; access?: string; token: string; ready?: boolean }>(undefined)
   const settled = useRef(false)
   const [reviewed, markReviewed] = useState(false)
   const [only, restrict] = useState<number>()
@@ -539,11 +540,13 @@ export default function Assistant({
   }, [open, close])
   useEffect(() => {
     const el = scroll.current
-    if (el && (turns.length || working || error)) el.scrollTop = el.scrollHeight
+    if (el && pending?.move) {
+      el.querySelector('.astra-plan')?.scrollIntoView({ block: 'start' })
+    } else if (el && (turns.length || working || error)) el.scrollTop = el.scrollHeight
   }, [partial, thread.turns, working, error, open, observations, pending])
   useEffect(() => {
     const el = scroll.current
-    if (!pending || !el) return
+    if (!pending || !el || pending.move) return
     const resize = new ResizeObserver(() => {
       el.scrollTop = el.scrollHeight
     })
@@ -556,10 +559,21 @@ export default function Assistant({
     if (canRead ? !live : source && !attach) showPreview(true)
     else field.current?.focus()
   }
-  async function send(event?: FormEvent, direct?: string, fromPreview = false) {
+  useEffect(() => {
+    if (working || !revision.current) return
+    const next = revision.current
+    revision.current = undefined
+    if (open && next.ready && access === next.access && live?.plans) {
+      write(next.prompt)
+      if (!busy && !thread.loading && next.prompt.length <= maxQuestion)
+        void send(undefined, next.prompt, false, true)
+    }
+  }, [working])
+  async function send(event?: FormEvent, direct?: string, fromPreview = false, revised = false) {
     event?.preventDefault()
     const prompt = direct ?? data.question
-    const inspect = !!direct || (inspection !== undefined && inspection === selectedGuest?.id)
+    const inspect =
+      (!revised && !!direct) || (inspection !== undefined && inspection === selectedGuest?.id)
     if (!active || busy || thread.loading || !model || !prompt || tooLarge || request.current) return
     if (canRead && !live && (inspect || (!reviewed && !fromPreview))) {
       showPreview(true)
@@ -572,6 +586,7 @@ export default function Assistant({
     warn('')
     stream('')
     const trace: Observation[] = []
+    let tokenSeen: string | undefined
     let view: Omit<Plan, 'token'> | undefined
     function append(answer: string, plan?: Proposal | null, legend?: string[]) {
       const inspected = trace.filter((o) => o.type === 'result' && o.id !== undefined && !o.value.error)
@@ -631,10 +646,18 @@ export default function Assistant({
           if (item.type === 'plan') {
             const { token: _token, ...description } = item.plan
             view = description
+            tokenSeen = item.plan.token
             review(item.plan)
             return
           }
           if (item.type === 'outcome') {
+            if (
+              revision.current &&
+              revision.current.token === tokenSeen &&
+              item.value.status === 'cancelled'
+            )
+              revision.current.ready = true
+            if (view?.move && access && item.value.reports) moved(access, view.guest, router)
             settled.current = true
             review(undefined)
             item.view = view
@@ -895,7 +918,19 @@ export default function Assistant({
                 )}
               </div>
               <Trace events={observations} busy pending={!!pending} />
-              {pending && <CtReview key={pending.token} plan={pending} />}
+              {pending && (
+                <CtReview
+                  key={pending.token}
+                  plan={pending}
+                  revise={(value) => {
+                    revision.current = {
+                      prompt: data.question + '\n' + value,
+                      access,
+                      token: pending.token,
+                    }
+                  }}
+                />
+              )}
               <Answer text={partial.split('```pveplan')[0]} />
             </div>
           )}
@@ -1052,7 +1087,10 @@ export default function Assistant({
                   <small>
                     <ShieldCheck size={14} />
                     {live?.plans
-                      ? l('Plans CT et pare-feu à approuver', 'CT and firewall plans require approval')
+                      ? l(
+                          'Plans CT, déplacements et pare-feu à approuver',
+                          'CT, move and firewall plans require approval',
+                        )
                       : l('Lecture seule', 'Read only')}
                   </small>
                 ) : (
@@ -1239,15 +1277,15 @@ export default function Assistant({
                       onChange={(e) => change(e.target.checked, allowPlans)}
                     />
                     {l(
-                      'Préparer des plans CT et pare-feu à ma demande',
-                      'Prepare CT and firewall plans on request',
+                      'Préparer des plans CT, déplacements et pare-feu à ma demande',
+                      'Prepare CT, move and firewall plans on request',
                     )}
                   </label>
                   {plans && (
                     <p>
                       {l(
-                        'Alimentation, RAM, cœurs, swap, démarrage automatique, snapshot, clone ou règles de pare-feu CT/VM et alias OPNsense. Seul ton clic sur « Appliquer » autorise le plan affiché. OpenAI reçoit le résultat filtré et, pour une relance, le VMID du CT précédent.',
-                        'Power, RAM, cores, swap, start at boot, snapshots, clones, CT/VM firewall rules or OPNsense aliases. Only clicking Apply authorizes the displayed plan. OpenAI receives the filtered result and the previous CT ID for follow-ups.',
+                        'Alimentation, RAM, cœurs, swap, démarrage automatique, snapshot, clone, déplacement entre zones, règles de pare-feu CT/VM et alias OPNsense. Seul ton clic sur « Appliquer » autorise le plan affiché. OpenAI reçoit le résultat filtré et, pour une relance, le VMID du CT précédent.',
+                        'Power, RAM, cores, swap, start at boot, snapshots, clones, network moves, CT/VM firewall rules or OPNsense aliases. Only clicking Apply authorizes the displayed plan. OpenAI receives the filtered result and the previous CT ID for follow-ups.',
                       )}
                     </p>
                   )}

@@ -342,7 +342,7 @@ export async function readFirewall(client, reading, current, id, policy, guard, 
   }
 }
 
-function contains(cidr, ip) {
+export function contains(cidr, ip) {
   if (!address(cidr) || !isIP(ip)) return false
   const [addr, bits] = cidr.split('/')
   if (isIP(addr) !== isIP(ip)) return false

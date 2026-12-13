@@ -1,5 +1,5 @@
 import { SshError, requireValue as check } from './ssh-keys.mjs'
-import { step } from './activity.mjs'
+import { step, progress } from './activity.mjs'
 import { execute, quote } from './ssh-session.mjs'
 import { getPve } from './guests.mjs'
 import { opnItem, pveRows, pveRow, search, split, stamp, uuid } from './firewall-read.mjs'
@@ -180,7 +180,7 @@ function appliance(api, scope, guard) {
     else filters = true
     record.state = 'uncertain'
     const id = await submit(alias, op, before?.id, patch)
-    const after = op === 'delete' ? null : await opnItem(call, alias, id)
+    let after = op === 'delete' ? null : await opnItem(call, alias, id)
     if (after) check(matches(after, { ...original, ...patch }), 'unverified')
     else check(!(await exists(alias, id)), 'unverified')
     record.state = 'written'
@@ -189,6 +189,19 @@ function appliance(api, scope, guard) {
       else check(!(await exists(alias, id)), 'stale')
     }
     tracked.push(verify)
+    if (entry.stage) {
+      // The disabled rule already has an inverse bound to its UUID. Change
+      // its expected state only after the enable was re-read successfully.
+      entry.activate = async () => {
+        await verify()
+        record.state = 'uncertain'
+        await submit(false, 'update', id, { enabled: '1' })
+        const live = await opnItem(call, false, id)
+        check(matches(live, { ...after, enabled: '1' }), 'unverified')
+        after = live
+        record.state = 'written'
+      }
+    }
     if (after) record.result = opnRef(alias, scope.origin, id)
     undo.push({
       record,
@@ -239,7 +252,8 @@ function opnRef(alias, origin, id) {
 
 // Report each step, including an indeterminate last request. Do not retry
 // writes on transport errors. Compensation uses freshly checked preconditions.
-export async function executeFirewall(client, { snapshot: s, api }, program, guard) {
+export async function executeFirewall(client, { snapshot: s, api }, program, guard, network) {
+  if (network) program = [{ layer: 'network', op: 'move', ref: network.nic }, ...program]
   const adapters = new Map(),
     undo = []
   const reports = program.map(({ layer, op, ref }, i) => ({
@@ -251,19 +265,40 @@ export async function executeFirewall(client, { snapshot: s, api }, program, gua
   }))
   let remote, active
   try {
-    step('execute')
+    if (network) {
+      progress(reports)
+      for (const [i, entry] of program.entries()) {
+        if (entry.op !== 'create' || entry.layer !== 'opnsense') continue
+        step('move_stage')
+        active = reports[i]
+        active.state = 'checking'
+        progress(reports)
+        remote ??= appliance(api, s.layers.opnsense, guard)
+        entry.stage = true
+        entry.patch = { ...entry.patch, enabled: '0' }
+        await remote.write(entry, active, undo)
+        progress(reports)
+      }
+    } else step('execute')
     for (const [i, entry] of program.entries()) {
       active = reports[i]
       active.state = 'checking'
       guard()
       const layer = entry.layer
-      if (['opnsense', 'alias'].includes(layer)) {
+      if (network) {
+        progress(reports)
+        step(layer === 'network' ? 'move_nic' : 'move_filters')
+      }
+      if (layer === 'network') await network.write(active, undo)
+      else if (entry.activate) await entry.activate()
+      else if (['opnsense', 'alias'].includes(layer)) {
         remote ??= appliance(api, s.layers.opnsense, guard)
         await remote.write(entry, active, undo)
       } else {
         if (!adapters.has(layer)) adapters.set(layer, proxmox(client, layer, s.layers[layer], guard))
         await adapters.get(layer).write({ ...entry, id: s.id }, active, undo)
       }
+      if (network) progress(reports)
     }
     active = undefined
     if (remote) {
@@ -272,6 +307,7 @@ export async function executeFirewall(client, { snapshot: s, api }, program, gua
       await remote.reload()
     }
     step('verify')
+    await network?.verify()
     for (const adapter of adapters.values()) await adapter.verify()
     await remote?.verify()
     for (const [i, report] of reports.entries()) {
@@ -286,7 +322,14 @@ export async function executeFirewall(client, { snapshot: s, api }, program, gua
       }
       report.state = 'verified'
     }
-    return { status: 'verified', reports, connectivity: 'not_tested' }
+    const partial = network?.result.followUp
+    return {
+      status: partial ? 'partial' : 'verified',
+      reports,
+      connectivity: 'not_tested',
+      ...network?.result,
+      ...(partial && { partial, error: partial }),
+    }
   } catch (error) {
     const code = error instanceof SshError ? (error.detail ?? error.message) : 'unverified'
     if (active && (active.state === 'checking' || ['denied', 'rejected', 'unsupported'].includes(code)))
@@ -296,11 +339,13 @@ export async function executeFirewall(client, { snapshot: s, api }, program, gua
       for (const { record, restore } of undo.reverse()) {
         try {
           await restore()
-          if (!['uncertain', 'recreated', 'rollback_failed'].includes(record.state))
+          if (!['uncertain', 'recreated', 'rollback_failed', 'config_restored'].includes(record.state))
             record.state = 'restored'
-        } catch {
+        } catch (reason) {
+          record.reason = reason instanceof SshError ? reason.message : 'unverified'
           record.state = 'rollback_failed'
         }
+        if (network) progress(reports)
       }
       const reverted = reports.filter(
         (r) => ['alias', 'opnsense'].includes(r.layer) && ['restored', 'recreated'].includes(r.state),
@@ -331,6 +376,7 @@ export async function executeFirewall(client, { snapshot: s, api }, program, gua
       partial: partial ? code : undefined,
       cleanup: !partial,
       connectivity: 'not_tested',
+      ...(network && { live: network.result.live }),
     }
   }
 }

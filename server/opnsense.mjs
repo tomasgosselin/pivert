@@ -235,6 +235,7 @@ export function opnsense(send = request) {
     rulesApi(tab, store, router, guard) {
       const { profile, verify, sessionId } = selectProfile(tab, store, router, guard)
       const request = client(profile, 'firewall', true)
+      const dhcp = client(profile, '', true)
       const call = async (path, body) => {
         verify()
         try {
@@ -254,6 +255,23 @@ export function opnsense(send = request) {
         profile: stamp([profile, sessionId]),
         verify,
         call,
+        async dhcp(path) {
+          check(
+            /^(?:kea\/dhcpv[46]\/search(?:Subnet|Reservation)|dnsmasq\/settings\/search(?:Host|Range))$/.test(
+              path,
+            ),
+            'unsupported',
+          )
+          verify()
+          const query = '?current=1&rowCount=-1'
+          try {
+            return await dhcp(path + query)
+          } catch (error) {
+            if (error.message !== 'unsupported') throw error
+            verify()
+            return dhcp(path.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()) + query)
+          }
+        },
         sensitive: (v) => v.includes(profile.key) || v.includes(profile.secret),
       }
     },

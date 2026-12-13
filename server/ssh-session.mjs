@@ -88,6 +88,11 @@ export function execute(
         else if (exit === 127 || /command not found/i.test(diagnostic)) cause('command')
         const error = new SshError(code)
         if (denied) error.detail = 'denied'
+        else if (
+          code === 'edit' &&
+          /digest mismatch|checksum mismatch|configuration file .*modified/i.test(diagnostic)
+        )
+          error.detail = 'stale'
         reject(error)
       } else resolve(Buffer.concat(chunks))
     }

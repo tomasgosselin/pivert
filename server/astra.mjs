@@ -3,6 +3,7 @@ import { PublicError } from './openai.mjs'
 import { readError } from './inspection.mjs'
 import { validRouter } from './networks.mjs'
 import { SshError } from './ssh-keys.mjs'
+import { moveFields, validMove } from './move.mjs'
 import { proposals, validProposal, planError } from './astra-plans.mjs'
 
 const closed = (value, keys) =>
@@ -63,6 +64,11 @@ const namespace = {
       { id: { type: 'integer', description: 'VMID du CT Proxmox' } },
     ),
     tool(
+      'inspect_move',
+      'Après list_networks, simule une mutation de zone CT/VM et ses effets sur les accès. Aucun plan ni écriture. policy preserve, zone, selected (keep contient les références de règles) ou network (sans pare-feu).',
+      moveFields,
+    ),
+    tool(
       'inspect_firewall',
       'Règles et activation du CT ou de la VM, du nœud, du datacenter et d’OPNsense. Groupes, alias, ensembles, correspondances par carte, ordre et limites. page commence à 1.',
       { id: { type: 'integer' }, page: { type: 'integer' } },
@@ -73,7 +79,7 @@ const namespace = {
 const withPlans = {
   ...namespace,
   description:
-    'Lectures et préparation de plans CT et pare-feu CT/VM pour le seul nœud actif. Seule l’interface de PiVErt peut approuver un plan.',
+    'Lectures et préparation de plans CT, déplacements et pare-feu CT/VM pour le seul nœud actif. Seule l’interface de PiVErt peut approuver un plan.',
   tools: [
     ...namespace.tools,
     ...Object.entries(proposals).map(([name, [description, fields]]) => tool(name, description, fields)),
@@ -136,6 +142,24 @@ export function astra(reader, live, event) {
         return value
       }
     }
+    if (name === 'inspect_move') {
+      if (only !== undefined || !validMove(args))
+        throw new PublicError('Paramètres de déplacement refusés.')
+      return async (signal) => {
+        event({ type: 'read', name, id: args.id })
+        let value
+        try {
+          value = await source.preview(args, signal)
+        } catch (error) {
+          if (!(error instanceof SshError)) throw error
+          value = { id: args.id, at: Date.now(), error: planError(error) }
+        }
+        signal.throwIfAborted()
+        source.check()
+        event({ type: 'result', name, id: args.id, value })
+        return value
+      }
+    }
     const list = name === 'list_guests' || name === 'list_networks'
     const zone = name === 'inspect_network' || name === 'list_network_members'
     const filtering = name === 'inspect_firewall'
@@ -182,7 +206,14 @@ export function astra(reader, live, event) {
         : {
             ...allowed,
             tools: allowed.tools.filter(
-              (t) => !['list_networks', 'inspect_network', 'list_network_members'].includes(t.name),
+              (t) =>
+                ![
+                  'list_networks',
+                  'inspect_network',
+                  'list_network_members',
+                  'inspect_move',
+                  'prepare_move',
+                ].includes(t.name),
             ),
           },
     plans,

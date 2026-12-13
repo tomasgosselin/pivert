@@ -19,6 +19,7 @@ import { GuestKey, Unlock } from './GuestKey.tsx'
 import { VmKey, type AgentReading } from './VmKey.tsx'
 import { PowerFeedback } from './CtPower.tsx'
 
+const MoveGuest = lazy(() => import('./MoveGuest.tsx'))
 const GuestFirewall = lazy(() => import('./GuestFirewall.tsx'))
 const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 type Port = {
@@ -713,6 +714,12 @@ export default function GuestActions({
     if (nic) view('network')
     else if (keys && vm) view('keys')
   }, [nic, keys, guest.id])
+  const priorAccess = useRef(binding.access)
+  useEffect(() => {
+    if (priorAccess.current === binding.access) return
+    priorAccess.current = binding.access
+    if (tab === 'network') view('network')
+  }, [binding.access])
   return (
     <div className="guest-actions adm-stack">
       {job && job.key !== dismissed && <PowerFeedback job={job} />}
@@ -820,6 +827,7 @@ export default function GuestActions({
             </Notice>
           ))}
         {tab === 'resources' && cfg && <Resources key={cfg.digest} cfg={cfg} change={change} />}
+        {tab === 'network' && <MoveGuest key={binding.access} id={guest.id} view={host.network} />}
         {tab === 'network' && cfg && (
           <NetworkEditor
             bridges={profile.live?.bridges}

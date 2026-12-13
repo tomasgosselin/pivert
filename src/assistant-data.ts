@@ -143,6 +143,8 @@ export type LiveRequest = {
   names: boolean
   only?: number
   inspect?: true
+  plans?: boolean
+  previous?: number
 }
 export function sharingMode(context: Snapshot | null, activity?: Activity, live?: LiveRequest) {
   const named =
@@ -150,7 +152,9 @@ export function sharingMode(context: Snapshot | null, activity?: Activity, live?
   return (
     (context ? (named ? 'names' : 'map') : 'none') +
     (activity ? '+activity' : '') +
-    (live ? '+live/' + (live.only ?? 'node') + (live.names ? '/names' : '') : '')
+    (live
+      ? '+live/' + (live.only ?? 'node') + (live.names ? '/names' : '') + (live.plans ? '/plans' : '')
+      : '')
   )
 }
 

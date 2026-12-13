@@ -33,6 +33,7 @@ export type Entry = Partial<Plan> & {
 }
 type Page = { items: Entry[]; before?: number }
 
+export { label as operationLabel, warning as operationWarning, reason as operationReason }
 function label(key: string) {
   const values: Record<string, string> = {
     settings: l('Modifier les ressources', 'Change resources'),
@@ -119,9 +120,12 @@ function format(field: string, value: Field['after']) {
       : value === 'stopped'
         ? l('Arrêté', 'Stopped')
         : value
-  return String(value) + (['memory', 'swap'].includes(field) ? ' MiB' : field === 'disk' ? ' GiB' : '')
+  return (
+    String(value) +
+    (['memory', 'swap'].includes(field) ? l(' Mio', ' MiB') : field === 'disk' ? ' GiB' : '')
+  )
 }
-function Changes({ items }: { items: Field[] }) {
+export function Changes({ items }: { items: Field[] }) {
   if (!items.length) return null
   return (
     <div className="op-changes">
@@ -142,7 +146,62 @@ function Changes({ items }: { items: Field[] }) {
     </div>
   )
 }
-function warning(action: string) {
+export function PlanStages({ plan }: { plan: Plan }) {
+  return (
+    <ol className="plan-list">
+      {plan.stages.map((key) => (
+        <li key={key}>{stage(plan.action, key)}</li>
+      ))}
+    </ol>
+  )
+}
+function warning(action: string, changes: Field[] = []) {
+  if (action === 'settings' && changes.length === 1) {
+    const { field, before, after } = changes[0]
+    if (field === 'onboot')
+      return after
+        ? l(
+            'Le CT démarrera avec le nœud. Son état actuel reste inchangé.',
+            'The CT will start with the node. Its current state stays unchanged.',
+          )
+        : l(
+            'Le CT ne démarrera plus avec le nœud. Son état actuel reste inchangé.',
+            'The CT will no longer start with the node. Its current state stays unchanged.',
+          )
+    if (field === 'cores') {
+      if (before == null)
+        return l('Le CT aura une limite de cœurs explicite.', 'The CT will have an explicit core limit.')
+      return typeof after === 'number' && typeof before === 'number' && after < before
+        ? l(
+            'Le CT aura moins de cœurs disponibles. Certains services peuvent ralentir.',
+            'Fewer cores will be available. Some services may slow down.',
+          )
+        : l(
+            'Le CT pourra utiliser plus de cœurs et partagera le CPU du nœud avec les autres invités.',
+            'The CT can use more cores and will share the node CPU with other guests.',
+          )
+    }
+    if (field === 'memory' || field === 'swap')
+      return typeof before === 'number' && typeof after === 'number' && after < before
+        ? l(
+            'Une baisse de la limite peut interrompre des services si la mémoire disponible devient insuffisante.',
+            'Lowering the limit may interrupt services if memory runs low.',
+          )
+        : field === 'memory'
+          ? l(
+              'Le CT pourra utiliser davantage de RAM. Vérifie la mémoire disponible sur le nœud.',
+              'The CT can use more RAM. Check available memory on the node.',
+            )
+          : l(
+              'Le swap utilise le stockage du nœud et peut ralentir les services.',
+              'Swap uses node storage and may slow services.',
+            )
+  }
+  if (action === 'shutdown' && changes.length)
+    return l(
+      'PiVErt demande un arrêt propre. Les services resteront indisponibles jusqu’au prochain démarrage.',
+      'PiVErt requests a graceful shutdown. Services will be unavailable until the next start.',
+    )
   if (action === 'opnAgent')
     return l(
       'PiVErt installe os-qemu-guest-agent si nécessaire, active et démarre son service dans OPNsense. Le pare-feu reste en marche.',
@@ -213,7 +272,7 @@ function warning(action: string) {
     'Changes are not automatically reverted.',
   )
 }
-function reason(e: Entry) {
+function reason(e: Pick<Entry, 'error' | 'detail'>) {
   const messages: Record<string, string> = {
     denied: l(
       'Accès refusé. Vérifie les droits du compte.',
@@ -422,12 +481,8 @@ export function ActivityCenter({ recent }: { recent: (items: Entry[]) => void })
           }
         >
           <Changes items={p.changes} />
-          <ol className="plan-list">
-            {p.stages.map((key) => (
-              <li key={key}>{stage(p.action, key)}</li>
-            ))}
-          </ol>
-          <Notice>{warning(p.action)}</Notice>
+          <PlanStages plan={p} />
+          <Notice>{warning(p.action, p.kind === 'CT' ? p.changes : undefined)}</Notice>
           {p.expires <= now && (
             <Notice error>
               {l('Plan expiré. Recommence la préparation.', 'Plan expired. Prepare another plan.')}

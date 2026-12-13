@@ -24,7 +24,8 @@ import {
 } from 'lucide-react'
 import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
 import { ask, failure, useChatGPT } from './chatgpt.ts'
-import { Trace, type Observation } from './Astra.tsx'
+import { Trace, CtReview, type Observation } from './Astra.tsx'
+import type { Plan } from './ssh-client.ts'
 import { useMemory } from './assistant-memory.ts'
 import { language, l, locale } from './locale.ts'
 import {
@@ -252,6 +253,9 @@ export default function Assistant({
   const request = useRef<AbortController | null>(null)
   const [observations, observe] = useState<Observation[]>([])
   const [enabled, enable] = useState(false)
+  const [plans, allowPlans] = useState(true)
+  const [pending, review] = useState<Plan>()
+  const settled = useRef(false)
   const [reviewed, markReviewed] = useState(false)
   const [only, restrict] = useState<number>()
   const [guestNames, includeGuestNames] = useState(false)
@@ -306,7 +310,7 @@ export default function Assistant({
   const restricted = only !== undefined && only !== selectedGuest?.id
   const live: LiveRequest | undefined =
     canRead && access && enabled && !restricted
-      ? { access, page: activity.page, selected: selectedGuest?.id, names: guestNames, only }
+      ? { access, page: activity.page, selected: selectedGuest?.id, names: guestNames, only, plans }
       : undefined
   const sharing = sharingMode(context, shared, live)
   const compatible = turns.filter((t) => t.sharing === sharing)
@@ -335,6 +339,18 @@ export default function Assistant({
         { role: 'assistant', content: t.answer.slice(0, eco ? 1500 : 6000) },
       ])
     : []
+  const lastCt = follow && live?.plans ? recent.at(-1)?.ct : undefined
+  const previous =
+    lastCt &&
+    board?.report.guests.some(
+      (g) =>
+        g.kind === 'CT' &&
+        g.id === lastCt.id &&
+        g.name === lastCt.name &&
+        (only === undefined || g.id === only),
+    )
+      ? lastCt.id
+      : undefined
   const data = { context, history, question: question.trim(), activity: shared }
   const sourceName = source ? names[board?.origin ?? 'simulation'] : tr('Sans inventaire')
   const suggestions = canRead
@@ -384,6 +400,7 @@ export default function Assistant({
   function reset() {
     request.current?.abort()
     request.current = null
+    review(undefined)
     run(false)
     stream('')
     observe([])
@@ -415,6 +432,7 @@ export default function Assistant({
     reset()
     markReviewed(false)
     enable(false)
+    allowPlans(true)
     restrict(undefined)
     includeGuestNames(false)
     name(false)
@@ -426,9 +444,11 @@ export default function Assistant({
   }, [scope])
   useEffect(
     () => () => {
-      request.current?.abort()
+      // A verified operation refreshes the inventory and rotates access
+      // while the final explanation is still streaming on this same host.
+      if (!settled.current) request.current?.abort()
     },
-    [access],
+    [access, selectedId],
   )
   useEffect(() => {
     if (restricted) {
@@ -493,7 +513,16 @@ export default function Assistant({
   useEffect(() => {
     const el = scroll.current
     if (el && (turns.length || working || error)) el.scrollTop = el.scrollHeight
-  }, [partial, thread.turns, working, error, open, observations])
+  }, [partial, thread.turns, working, error, open, observations, pending])
+  useEffect(() => {
+    const el = scroll.current
+    if (!pending || !el) return
+    const resize = new ResizeObserver(() => {
+      el.scrollTop = el.scrollHeight
+    })
+    resize.observe(el)
+    return () => resize.disconnect()
+  }, [pending])
   const pick = (prompt: string) => {
     write(prompt)
     selectInspection(undefined)
@@ -510,11 +539,41 @@ export default function Assistant({
       return
     }
     const controller = new AbortController()
+    settled.current = false
     request.current = controller
     run(true)
     warn('')
     stream('')
     const trace: Observation[] = []
+    let view: Omit<Plan, 'token'> | undefined
+    function append(answer: string, plan?: Proposal | null, legend?: string[]) {
+      const inspected = trace.filter((o) => o.type === 'result' && o.id !== undefined && !o.value.error)
+      const target =
+        view?.guest ??
+        (inspected.length === 1 && inspected[0].type === 'result' ? inspected[0].id : undefined)
+      const ct = board?.report.guests.find((g) => g.kind === 'CT' && g.id === target)
+      thread.append(
+        {
+          question: prompt,
+          answer,
+          plan,
+          legend,
+          at: Date.now(),
+          sharing,
+          activity: shared,
+          ct: ct && { id: ct.id, name: ct.name },
+          observations: trace.filter(
+            (o) => o.type === 'input' || o.type === 'result' || o.type === 'outcome',
+          ),
+        },
+        !follow,
+      )
+      observe([])
+      selectInspection(undefined)
+      remember(true)
+      write('')
+    }
+
     observe([])
     let text = ''
     try {
@@ -522,7 +581,7 @@ export default function Assistant({
         {
           ...data,
           question: prompt,
-          live: live && { ...live, inspect: inspect ? true : undefined },
+          live: live && { ...live, previous, inspect: inspect ? true : undefined },
           version: session.version,
           model,
           eco,
@@ -542,6 +601,17 @@ export default function Assistant({
             stream('')
             return
           }
+          if (item.type === 'plan') {
+            const { token: _token, ...description } = item.plan
+            view = description
+            review(item.plan)
+            return
+          }
+          if (item.type === 'outcome') {
+            settled.current = true
+            review(undefined)
+            item.view = view
+          }
           if (item.type === 'part' && trace.at(-1)?.type === 'part') trace.pop()
           trace.push(item)
           observe([...trace])
@@ -552,7 +622,7 @@ export default function Assistant({
       const plan = !live && match && board && context ? proposal(board, match[1]) : undefined
       const answer = match
         ? text.slice(0, match.index).trim() +
-          (plan ? '' : tr('\n\nProposition non applicable à cette carte. Aucune modification.'))
+          (plan || live ? '' : tr('\n\nProposition non applicable à cette carte. Aucune modification.'))
         : text
       // Resolve references for display only. Never feed these labels into conversation history.
       const legend: string[] = []
@@ -562,21 +632,7 @@ export default function Assistant({
           if (item) legend.push(ref + ' · ' + item.name)
         }
       }
-      thread.append(
-        {
-          question: prompt,
-          answer,
-          plan,
-          legend,
-          at: Date.now(),
-          sharing,
-          activity: shared,
-          observations: trace.filter((o) => o.type === 'input' || o.type === 'result'),
-        },
-        !follow,
-      )
-      observe([])
-      selectInspection(undefined)
+      append(answer, plan, legend)
       if (!saved)
         warn(
           l(
@@ -584,10 +640,17 @@ export default function Assistant({
             'Reply received, but local memory could not be updated.',
           ),
         )
-      remember(true)
-      write('')
     } catch (e) {
-      if (!controller.signal.aborted) {
+      // The local verdict survives an interrupted final model response.
+      // Do not leave an already submitted operation in the composer.
+      if (request.current === controller && settled.current) {
+        append(
+          l(
+            'Explication d’Astra indisponible. Consulte le résultat de PiVErt ci-dessus.',
+            'Astra’s explanation is unavailable. See the PiVErt result above.',
+          ),
+        )
+      } else if (!controller.signal.aborted) {
         warn(failure(e))
         void auth.sync().catch(() => {})
       } else if (request.current === controller)
@@ -595,6 +658,7 @@ export default function Assistant({
     } finally {
       if (request.current === controller) {
         request.current = null
+        review(undefined)
         run(false)
         stream('')
       }
@@ -679,7 +743,7 @@ export default function Assistant({
               className="link"
               aria-label={tr('Déconnecter ChatGPT')}
               title={tr('Déconnecter ChatGPT')}
-              disabled={busy}
+              disabled={busy || !!pending}
               onClick={() => {
                 reset()
                 void act('logout')
@@ -711,8 +775,8 @@ export default function Assistant({
                   {canRead
                     ? live
                       ? l(
-                          'Je peux relire les invités et leurs services sur le nœud connecté.',
-                          'I can read guests and their services on this node.',
+                          'Je peux relire les invités, leurs ressources et leurs services sur le nœud connecté.',
+                          'I can read guests, resources and services on this node.',
                         )
                       : l(
                           'Pour examiner tes CT, autorise la lecture du nœud. Tu peux choisir les données partagées.',
@@ -792,9 +856,19 @@ export default function Assistant({
             <div className="ai-turn">
               <div className="ai-question">{data.question}</div>
               <div className="ai-reply" role="status">
-                <LoaderCircle size={15} className="spin" /> {tr('Analyse en cours…')}
+                {pending ? (
+                  <>
+                    <ShieldCheck size={15} />
+                    {l('Plan à vérifier', 'Review plan')}
+                  </>
+                ) : (
+                  <>
+                    <LoaderCircle size={15} className="spin" /> {tr('Analyse en cours…')}
+                  </>
+                )}
               </div>
-              <Trace events={observations} busy />
+              <Trace events={observations} busy pending={!!pending} />
+              {pending && <CtReview key={pending.token} plan={pending} />}
               <Answer text={partial.split('```pveplan')[0]} />
             </div>
           )}
@@ -810,7 +884,7 @@ export default function Assistant({
             </Notice>
           )}
         </div>
-        <div className="ai-compose">
+        <div className="ai-compose" hidden={!!pending}>
           {auth.chatGPT && (
             <div className="ai-settings">
               <label>
@@ -949,7 +1023,9 @@ export default function Assistant({
                 {active ? (
                   <small>
                     <ShieldCheck size={14} />
-                    {l('Lecture seule', 'Read only')}
+                    {live?.plans
+                      ? l('Plans CT à approuver', 'CT plans require approval')
+                      : l('Lecture seule', 'Read only')}
                   </small>
                 ) : (
                   <small>
@@ -1125,6 +1201,23 @@ export default function Assistant({
               </p>
               {live && (
                 <>
+                  <label className="ai-check">
+                    <input
+                      type="checkbox"
+                      checked={plans}
+                      disabled={working}
+                      onChange={(e) => change(e.target.checked, allowPlans)}
+                    />
+                    {l('Préparer des plans CT à ma demande', 'Prepare CT plans on request')}
+                  </label>
+                  {plans && (
+                    <p>
+                      {l(
+                        'Alimentation, RAM, cœurs, swap, démarrage automatique, snapshot ou clone. Seul ton clic sur « Appliquer » autorise le plan affiché. OpenAI reçoit le résultat filtré et, pour une relance, le VMID du CT précédent.',
+                        'Power, RAM, cores, swap, start at boot, snapshots or clones. Only clicking Apply authorizes the displayed plan. OpenAI receives the filtered result and the previous CT ID for follow-ups.',
+                      )}
+                    </p>
+                  )}
                   {selectedGuest?.kind === 'CT' && (
                     <label className="ai-check">
                       <input
@@ -1285,6 +1378,8 @@ export default function Assistant({
                 lecture: live && {
                   page: live.page,
                   selected: live.selected,
+                  previous,
+                  plans: live.plans,
                   scope: only ?? 'node',
                   names: guestNames,
                 },

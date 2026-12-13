@@ -6,6 +6,7 @@ import { l } from './locale.ts'
 export type DisplayTurn = MemoryTurn & {
   plan?: Proposal | null
   legend?: string[]
+  ct?: { id: number; name: string }
   observations?: import('./Astra.tsx').Observation[]
 }
 type LocalThread = { start: number; turns: DisplayTurn[] }

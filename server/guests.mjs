@@ -211,17 +211,22 @@ export function validateEdit(body, guest, cfg) {
   )
 }
 
-export async function guestAction(client, node, guest, body, key, opnGuest) {
+export async function guestAction(client, node, guest, body, key, opnGuest, authorize) {
   const { action } = body
   const prefix = binary(guest) + ' '
   const state = await powerState(client, guest)
   if (action === 'status') return { state }
   if (power.includes(action)) {
     check(state === (action === 'start' ? 'stopped' : 'running'), 'state')
+    authorize?.()
     await execute(client, prefix + action + ' ' + guest.id, 'power', { timeout: 180000 })
     step('verify')
     const after = await powerState(client, guest).catch(() => null)
-    check(after === (action === 'shutdown' ? 'stopped' : 'running'), 'unverified')
+    if (after !== (action === 'shutdown' ? 'stopped' : 'running')) {
+      const error = new SshError('unverified')
+      if (after) error.observed = { state: after }
+      throw error
+    }
     return { state: after }
   }
   if (action === 'authorize') {
@@ -230,6 +235,7 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
   }
   const path = pathFor(node, guest)
   if (action === 'clone') {
+    authorize?.()
     const nameOpt = guest.kind === 'VM' ? '--name' : '--hostname'
     await execute(
       client,
@@ -254,11 +260,13 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
     return { id: body.newId }
   }
   if (action === 'snapshot' || action === 'snapshots') {
-    if (action === 'snapshot')
+    if (action === 'snapshot') {
+      authorize?.()
       await execute(client, prefix + 'snapshot ' + guest.id + ' ' + quote(body.name), 'snapshot', {
         timeout: 600000,
       })
-    if (action === 'snapshot') step('verify')
+      step('verify')
+    }
     const list = await getPve(client, path + '/snapshot')
     check(Array.isArray(list), 'snapshot')
     const snapshots = list
@@ -288,6 +296,7 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
   }
   const cfg = await load()
   const save = async (args) => {
+    authorize?.()
     await execute(
       client,
       prefix + 'set ' + guest.id + ' --digest ' + cfg.digest + ' ' + args.join(' '),
@@ -330,12 +339,14 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
   const args = action === 'settings' ? settings(body, guest, cfg) : changePort(body, guest, cfg)
   const saved = await save(args)
   const after = summary(saved, guest, state)
-  if (action === 'settings')
-    check(
-      Object.keys(body.changes).every((k) => after[k] === body.changes[k]),
-      'unverified',
-    )
-  else {
+  if (action === 'settings') {
+    const keys = Object.keys(body.changes)
+    if (keys.some((k) => after[k] !== body.changes[k])) {
+      const error = new SshError('unverified')
+      error.observed = Object.fromEntries(keys.map((k) => [k, after[k]]))
+      throw error
+    }
+  } else {
     const port = after.ports.find((p) => p.nic === body.nic)
     check(
       port &&

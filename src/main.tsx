@@ -485,7 +485,7 @@ function App() {
   const user = useContext(UserContext)
   const { ssh } = useContext(RuntimeContext)
   const [adminGuest, selectGuest] = useState<number>()
-  const [asked, setAsked] = useState<{ id: number; access: string }>()
+  const [asked, setAsked] = useState<{ id: number; hostKey: string; node: string; name: string }>()
   const [seed, preFill] = useState<RuleSeed>()
   const [lang, changeLang] = useState(language)
   useLayoutEffect(() => {
@@ -588,7 +588,10 @@ function App() {
     open,
     askAstra(id, access) {
       open(null)
-      setAsked({ id, access })
+      const guest = board.report.guests.find((g) => g.id === id && g.kind === 'CT')
+      const profile = activeHost.profile
+      if (profile?.access === access && guest)
+        setAsked({ id, hostKey: profile.hostKey, node: board.report.name, name: guest.name })
       showAssistant(true)
     },
     save,
@@ -619,7 +622,11 @@ function App() {
   const chatGuest =
     popup?.type === 'guest'
       ? popup.id
-      : asked && asked.access === activeHost.profile?.access
+      : asked &&
+          activeHost.profile?.access &&
+          asked.hostKey === activeHost.profile.hostKey &&
+          asked.node === board.report.name &&
+          board.report.guests.some((g) => g.kind === 'CT' && g.id === asked.id && g.name === asked.name)
         ? asked.id
         : page === 'containers'
           ? (adminGuest ?? board.report.guests.find((g) => g.kind === 'CT')?.id)

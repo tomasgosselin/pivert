@@ -108,7 +108,7 @@ function askPayload({ question, model, history, context, language, eco, activity
 const prefix = '/api/assistant/'
 const lifetime = 8 * 3600 * 1000
 // Local, single-user service. Each login is attached to one HttpOnly browser session.
-// Only the private investigation route receives a scoped, read-only connector.
+// Only the private investigation route receives scoped reads and plan preparation.
 export function makeAssistant({ provider = openAI(), registration = registrations(), storage } = {}) {
   const sessions = new Map()
   function drop(key) {

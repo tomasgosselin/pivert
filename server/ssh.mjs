@@ -4,6 +4,7 @@ import { operations, step } from './activity.mjs'
 import { inspect, isMutation, resources, validateInput } from './plans.mjs'
 import { collect, connect } from './ssh-session.mjs'
 import { identifier, listGuests, inspectCt } from './inspection.mjs'
+import { awaitDecision, guestRequest, resolveCt, validProposal } from './astra-plans.mjs'
 import { checkAction, manage, verifyTarget } from './containers.mjs'
 import { checkGuestAction, guestAction } from './guests.mjs'
 import { keyRequest } from './guest-keys.mjs'
@@ -111,7 +112,7 @@ export function sshConnector({
     return reading
   }
   // A chat session, a VMID or a saved map alone can never authorize a read.
-  function reader(tab, access, { names, only }, selected) {
+  function reader(tab, access, { names, only, previous, plans }, selected) {
     const policy = { names, only, bridges: new Map() }
     const reading = binding(tab, { access })
     const { profile } = reading
@@ -126,8 +127,36 @@ export function sshConnector({
       if (profile.method === 'vault') store.check(tab)
     }
     check()
+    if (previous !== undefined)
+      requireValue(reading.cts.has(previous) && (only === undefined || previous === only), 'changed')
+    async function propose(tool, args, signal, present) {
+      requireValue(plans && validProposal(tool, args))
+      check()
+      const resolve = (guests) => resolveCt(guests, { selected, previous, only }, args.target)
+      const id = resolve(reading.guests)
+      const identity = { kind: 'CT', id, access }
+      const body = await guestRequest(tool, args, identity, () =>
+        guest(tab, { ...identity, action: 'config' }),
+      )
+      return awaitDecision({
+        body,
+        names,
+        checkAccess: check,
+        signal,
+        present,
+        review: (monitor) =>
+          planned(tab, 'guest', body, undefined, {
+            ...monitor,
+            verifyTarget(current) {
+              requireValue(resolve(new Map(current.guests.map((g) => [g.id, g]))) === id, 'changed')
+            },
+          }),
+        discard: (token) => actions.discard(tab, token),
+      })
+    }
     return {
       check,
+      propose: plans ? propose : undefined,
       node: policy.names ? (identifier(reading.node, 63) ?? 'active') : 'active',
       selected: target && { id: target.id, kind: target.kind },
       async run(name, id, signal, progress = () => {}) {
@@ -287,7 +316,7 @@ export function sshConnector({
   }
   // Inspection and execution each use one authenticated connection. The second
   // inspection rechecks the approved state on the connection that will write it.
-  async function planned(tab, family, input, plan) {
+  async function planned(tab, family, input, plan, monitor) {
     const reading = binding(tab, input)
     const { profile, node } = reading
     const body = validateInput(family, input, reading)
@@ -295,12 +324,15 @@ export function sshConnector({
     if (!plan) actions.checkFree(keys)
     const client = await connect(profile, await select(tab, profile))
     function authorize() {
+      if (monitor && plan) requireValue(plan.expires > Date.now(), 'plan')
+      monitor?.check()
       requireValue(store.matches(profile), 'changed')
       if (profile.method === 'vault') store.check(tab)
     }
     try {
       authorize()
       const current = await collect(client, profile)
+      monitor?.verifyTarget(current)
       const { view, guard } = await inspect(client, reading, current, family, body)
       if (body.action === 'opnAgent' || body.action === 'opnKey') {
         const { origin } = store.firewall(tab, body.router)
@@ -308,7 +340,7 @@ export function sshConnector({
       }
       authorize()
       view.scope = reading.scope
-      if (!plan) return actions.review(tab, { family, body }, view, keys, guard)
+      if (!plan) return actions.review(tab, { family, body, monitor }, view, keys, guard)
       requireValue(isDeepStrictEqual(guard, plan.guard) && isDeepStrictEqual(view, plan.view), 'stale')
       requireValue(plan.expires > Date.now(), 'plan')
       if (family === 'provision') return await provision(client, reading, body, authorize)
@@ -326,6 +358,7 @@ export function sshConnector({
             await verify()
             authorize()
           }),
+        authorize,
       )
       step('verify')
       if (reply.qga) reply.vault = await firewall.handle('profiles', tab, {}, store)
@@ -360,11 +393,27 @@ export function sshConnector({
         return planned(tab, body.family, body.input)
       case 'apply': {
         const plan = actions.consume(tab, body.token)
-        const { family, body: request } = plan.request
-        return actions.perform(plan.keys, plan.view, () => planned(tab, family, request, plan))
+        const { family, body: request, monitor } = plan.request
+        let entry
+        try {
+          monitor?.begin()
+          const reply = await actions.perform(
+            plan.keys,
+            plan.view,
+            () => planned(tab, family, request, plan, monitor),
+            (completed) => {
+              entry = completed
+            },
+          )
+          monitor?.success(reply)
+          return monitor ? {} : reply
+        } catch (error) {
+          monitor?.failure(error, entry)
+          throw error
+        }
       }
       case 'cancel':
-        actions.consume(tab, body.token)
+        actions.consume(tab, body.token).request.monitor?.cancel()
         return {}
       case 'activity':
         return actions.history(body.before)

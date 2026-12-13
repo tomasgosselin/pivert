@@ -1,0 +1,211 @@
+import { SshError, requireValue as check } from './ssh-keys.mjs'
+import { identifier, readError } from './inspection.mjs'
+
+// The same closed definitions describe the tools and check their JSON arguments.
+// There is no family, command, digest, credential, decision or plan token here.
+const target = {
+  type: 'string',
+  description:
+    'VMID en chiffres, nom fourni, @selected (fiche) ou @previous (relance sur le CT précédent).',
+}
+const choice = (...values) => ({ type: 'string', enum: values })
+export const proposals = {
+  prepare_ct_power: [
+    'Prépare un démarrage, un arrêt propre ou un redémarrage du CT.',
+    { target, action: choice('start', 'shutdown', 'reboot') },
+  ],
+  prepare_ct_resource: [
+    'Prépare une seule ressource. set = valeur finale, add = variation signée calculée sur la configuration relue. RAM et swap en Mio (1 Go = 1024 Mio), CPU en cœurs.',
+    {
+      target,
+      field: choice('memory', 'swap', 'cores'),
+      mode: choice('set', 'add'),
+      value: { type: 'integer' },
+    },
+  ],
+  prepare_ct_onboot: [
+    'Prépare le démarrage automatique du CT avec le nœud.',
+    { target, enabled: { type: 'boolean' } },
+  ],
+  prepare_ct_snapshot: [
+    'Prépare un snapshot. Nom explicite ou null pour proposer un nom horodaté.',
+    { target, name: { type: ['string', 'null'] } },
+  ],
+  prepare_ct_clone: [
+    'Prépare un clone complet du CT. Demande le nouveau nom et le nouveau VMID si absents.',
+    { target, name: { type: 'string' }, newId: { type: 'integer' } },
+  ],
+}
+
+export function validProposal(name, args) {
+  if (!Object.hasOwn(proposals, name) || !args || typeof args !== 'object' || Array.isArray(args))
+    return false
+  const fields = proposals[name][1]
+  return (
+    Object.keys(args).length === Object.keys(fields).length &&
+    Object.entries(fields).every(([key, spec]) => {
+      const v = args[key]
+      const type = v === null ? 'null' : Number.isSafeInteger(v) ? 'integer' : typeof v
+      return (
+        Object.hasOwn(args, key) &&
+        [spec.type].flat().includes(type) &&
+        (!spec.enum || spec.enum.includes(v)) &&
+        (type !== 'string' || (v.trim() && v.length <= 128))
+      )
+    })
+  )
+}
+
+// A name supplied in the question can be resolved locally even with names masked.
+// Never select the first substring match, a VM, a template or an out-of-scope CT.
+export function resolveCt(guests, { selected, previous, only }, target) {
+  const ref = target.trim().toLowerCase()
+  let id
+  if (ref === '@selected') id = selected
+  else if (ref === '@previous') id = previous
+  else if (/^\d+$/.test(ref)) id = Number(ref)
+  else {
+    const matches = [...guests.values()].filter(
+      (g) => (only === undefined || g.id === only) && g.name.toLowerCase().includes(ref),
+    )
+    const exact = matches.filter((g) => g.name.toLowerCase() === ref)
+    const candidates = exact.length ? exact : matches
+    check(candidates.length === 1, candidates.length ? 'ambiguous' : 'unknown_target')
+    id = candidates[0].id
+  }
+  check(
+    id !== undefined && (only === undefined || id === only) && guests.get(id)?.kind === 'CT',
+    'unknown_target',
+  )
+  return id
+}
+
+export async function guestRequest(tool, args, identity, config) {
+  switch (tool) {
+    case 'prepare_ct_power':
+      return { ...identity, action: args.action }
+    case 'prepare_ct_snapshot': {
+      const name = args.name ?? 'avant-' + new Date().toISOString().replace(/\D/g, '').slice(0, 14)
+      return { ...identity, action: 'snapshot', name }
+    }
+    case 'prepare_ct_clone':
+      return { ...identity, action: 'clone', name: args.name, newId: args.newId }
+    case 'prepare_ct_resource':
+    case 'prepare_ct_onboot': {
+      const cfg = await config()
+      const field = tool === 'prepare_ct_onboot' ? 'onboot' : args.field
+      let value = field === 'onboot' ? args.enabled : args.value
+      if (args.mode === 'add') {
+        check(Number.isSafeInteger(cfg[field]), 'unknown_base')
+        value += cfg[field]
+      }
+      check(value !== cfg[field], 'unchanged')
+      return { ...identity, action: 'settings', digest: cfg.digest, changes: { [field]: value } }
+    }
+    default:
+      throw new SshError('invalid')
+  }
+}
+
+export function planError(error) {
+  if (!(error instanceof SshError)) return 'unavailable'
+  const code = error.message
+  return [
+    'ambiguous',
+    'unknown_target',
+    'unknown_base',
+    'unchanged',
+    'plan',
+    'stale',
+    'invalid',
+    'busy',
+    'taken',
+    'snapName',
+    'config',
+    'management',
+    'edit',
+    'power',
+    'snapshot',
+    'clone',
+  ].includes(code) && !error.detail
+    ? code
+    : readError(error)
+}
+
+// The guest operation has already verified its result. Only return the affected
+// fields, never a full config, snapshot list, journal entry or local plan.
+function outcome(body, reply, names, changes) {
+  const { id, action } = body
+  const result = { id, action, status: 'verified', at: Date.now() }
+  if (action === 'settings') {
+    result.before = Object.fromEntries(changes.map(({ field, before }) => [field, before]))
+    result.observed = Object.fromEntries(Object.keys(body.changes).map((key) => [key, reply[key]]))
+  } else if (action === 'clone') {
+    result.newId = reply.id
+    if (names) result.name = identifier(body.name)
+  } else if (action === 'snapshot') {
+    result.snapshot = identifier(body.name)
+  } else result.state = reply.state
+  return result
+}
+
+// The pending promise belongs to this investigation. Only ssh/apply and
+// ssh/cancel can consume the token held by the local UI. No SSH connection
+// or resource lock is held while a user reviews the plan.
+export async function awaitDecision({ body, names, checkAccess, signal, review, discard, present }) {
+  const { promise, resolve } = Promise.withResolvers()
+  let plan,
+    decided = false
+  function finish(status, error, reason, observed) {
+    resolve({ id: body.id, action: body.action, at: Date.now(), status, error, reason, observed })
+  }
+  function stopWaiting() {
+    decided = true
+    signal.removeEventListener('abort', abort)
+  }
+  function cancel(status = 'cancelled') {
+    stopWaiting()
+    finish(status)
+  }
+  function abort() {
+    if (!decided) {
+      discard(plan.token)
+      cancel()
+    }
+  }
+  const monitor = {
+    check() {
+      if (!decided) signal.throwIfAborted()
+      checkAccess()
+    },
+    cancel,
+    begin() {
+      stopWaiting()
+      signal.throwIfAborted()
+      checkAccess()
+    },
+    success(reply) {
+      resolve(outcome(body, reply, names, plan.changes))
+    },
+    failure(error, entry) {
+      const observed =
+        error instanceof SshError && error.message === 'unverified' ? error.observed : undefined
+      finish(
+        entry?.state === 'unverified' ? 'unverified' : 'failed',
+        planError(error),
+        entry?.detail,
+        observed,
+      )
+    },
+  }
+  monitor.check()
+  plan = await review(monitor)
+  try {
+    monitor.check()
+    signal.addEventListener('abort', abort, { once: true })
+    present(plan)
+    return await promise
+  } finally {
+    if (!decided) abort()
+  }
+}

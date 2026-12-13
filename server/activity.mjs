@@ -46,25 +46,34 @@ export function operations(directory) {
   function checkFree(keys) {
     requireValue(!keys.some((key) => locks.has(key)), 'busy')
   }
+  function expire(token) {
+    const plan = plans.get(token)
+    plans.delete(token)
+    plan?.request.monitor?.cancel('expired')
+  }
   return {
     checkFree,
     review(tab, request, view, keys, guard) {
       const token = randomUUID()
       const expires = Date.now() + 120000
-      for (const [id, p] of plans) if (p.expires <= Date.now()) plans.delete(id)
+      for (const [id, p] of plans) if (p.expires <= Date.now()) expire(id)
       requireValue(plans.size < 64, 'busy')
       plans.set(token, { tab, expires, request, view, keys, guard })
-      const timer = setTimeout(() => plans.delete(token), 120000)
+      const timer = setTimeout(() => expire(token), 120000)
       timer.unref()
       return { token, expires, ...view }
     },
+    discard(tab, token) {
+      if (plans.get(token)?.tab === tab) plans.delete(token)
+    },
     consume(tab, token) {
       const plan = plans.get(token)
+      if (plan?.expires <= Date.now()) expire(token)
       requireValue(plan?.tab === tab && plan.expires > Date.now(), 'plan')
       plans.delete(token)
       return plan
     },
-    async perform(keys, view, execute) {
+    async perform(keys, view, execute, settled) {
       checkFree(keys)
       const entry = { ...view, id: randomUUID(), started: Date.now(), state: 'running', steps: [] }
       // The confirmation may include an account, path, key fingerprint, or
@@ -141,6 +150,7 @@ export function operations(directory) {
               : entry.state
         if (entry.error && ctx.detail) entry.detail = ctx.detail
         save()
+        settled?.({ state: entry.state, detail: entry.detail })
       }
     },
     history(before = Number.MAX_SAFE_INTEGER) {

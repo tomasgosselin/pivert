@@ -112,7 +112,8 @@ export async function fakeOpenAI() {
     assert.equal(body.store, false)
     assert.equal(body.stream, true)
     assert.equal(body.model, 'test-model')
-    if (body.tools && config.respond) return config.respond(body, opts.signal)
+    if ((body.tools || body.input.some((i) => i.type === 'function_call_output')) && config.respond)
+      return config.respond(body, opts.signal)
     assert.equal(body.tools, undefined)
     assert.ok(body.input.every((i) => i.role === 'user' || i.role === 'assistant'))
     const chunks = [

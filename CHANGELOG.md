@@ -1,5 +1,15 @@
 # Journal des versions de PiVErt
 
+## 2.5.7
+
+- **Astra** présente dans la conversation les plans CT de PiVErt pour l’alimentation, la RAM, les cœurs, le swap, le démarrage automatique, les snapshots et les clones complets.
+- **Appliquer** valide une seule fois le plan affiché. PiVErt revérifie la configuration, inscrit l’opération dans **Activité** et actualise l’inventaire. Astra reçoit un résultat filtré, y compris si l’opération échoue ou reste non confirmée.
+- Une relance peut reprendre le CT du dernier échange et demander un changement relatif, par exemple deux cœurs de plus. La base du calcul vient d’une nouvelle lecture.
+
+## 2.5.6
+
+- **Astra** peut lire les invités du nœud SSH actif et examiner la configuration, les services et les conteneurs Docker d’un CT avec les options de partage choisies.
+
 ## 2.5.5
 
 - Le profil SSH ouvre par défaut les configurations, les bridges du nœud et les IPv4 disponibles. Le même onglet peut reprendre la connexion après un rechargement.

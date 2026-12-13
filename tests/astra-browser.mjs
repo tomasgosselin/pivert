@@ -101,6 +101,138 @@ try {
   }
   assert.deepEqual(errors, [])
   assert.equal(f.mock.requests.length, 7)
+  f.state.beforeCommand = undefined
+  await page.setViewportSize({ width: 1440, height: 940 })
+  await page.getByRole('button', { name: /Voir les données/ }).click()
+  await page.getByLabel(/Limiter à ce CT/).check()
+  assert.equal(await page.getByLabel(/Préparer des plans CT/).isChecked(), true)
+  await click('Terminé')
+  const plan = page.getByRole('region', { name: 'Plan CT' })
+  const operations = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/ssh/apply')) operations.push(request.postDataJSON())
+  })
+  let tool = 'prepare_ct_resource'
+  let args = { target: 'services-web', field: 'memory', mode: 'set', value: 4096 }
+  const delay = Promise.withResolvers()
+  f.mock.config.respond = async (body) => {
+    if (body.tools) return sse([completed([call(tool, args)])])
+    const result = JSON.parse(body.input.at(-1).output)
+    if (result.status === 'cancelled') return finalText('Plan annulé. Aucune modification.')
+    if (result.status === 'failed' && result.error === 'stale')
+      return finalText('La configuration a changé. Le redémarrage du CT ' + result.id + ' a été refusé.')
+    if (result.observed?.memory) {
+      await delay.promise
+      return finalText(
+        'PiVErt a vérifié la RAM du CT ' + result.id + ' · ' + result.observed.memory + ' Mio.',
+      )
+    }
+    return finalText('Le CT ' + result.id + ' a maintenant ' + result.observed?.cores + ' cœurs.')
+  }
+  await ask('Passe services-web à 4 Go de RAM.')
+  await plan.getByText('CT 121 — services-web').waitFor()
+  assert.match(await plan.innerText(), /2048 Mio/)
+  assert.match(await plan.innerText(), /4096 Mio/)
+  assert.equal(f.state.cfg.memory, 2048)
+  await plan.getByText('Étapes du plan').click()
+  assert.match(
+    await plan.locator('.plan-list').innerText(),
+    /Contrôler la configuration[\s\S]*Vérifier le résultat/,
+  )
+  await plan.getByText('Étapes du plan').click()
+  await page.screenshot({ path: '.reports/astra-plan.png' })
+  await button('Appliquer').evaluate((el) => el.click())
+  assert.equal(operations.length, 0)
+  const refreshed = page.waitForResponse((r) => r.url().endsWith('/api/ssh/activate') && r.ok())
+  try {
+    await click('Appliquer')
+    await page.getByText('Résultat vérifié', { exact: true }).waitFor()
+    await refreshed
+    await page.locator('main').getByText(/4 Gio/).first().waitFor()
+    await page.screenshot({ path: '.reports/astra-verified.png' })
+  } finally {
+    delay.resolve()
+  }
+  await done(4)
+  assert.equal(f.state.cfg.memory, 4096)
+  assert.equal(operations.length, 1)
+  assert.deepEqual(Object.keys(operations[0]), ['token'])
+  assert.ok(!JSON.stringify(f.mock.requests).includes(operations[0].token))
+  assert.match(await page.locator('.ai-text').last().innerText(), /vérifié.*4096 Mio/)
+  assert.ok(!JSON.stringify(f.mock.requests.at(-1)).includes('pve-lab'))
+  await button('Examiner le CT 121 · services-web').waitFor()
+  args = { target: '@previous', field: 'cores', mode: 'add', value: 2 }
+  await ask('Et donne-lui aussi deux cœurs supplémentaires.')
+  await plan.waitFor()
+  assert.match(f.mock.requests.at(-1).input.at(-2).content, /"previous":\{"kind":"CT","id":121/)
+  assert.match(f.mock.requests.at(-1).input.at(-2).content, /"scope":\{"ct":121/)
+  assert.match(await plan.innerText(), /Cœurs\s+2\s+4/)
+  await page.setViewportSize({ width: 360, height: 720 })
+  await page.waitForFunction(
+    () => document.querySelector('.astra-decide')?.getBoundingClientRect().bottom <= innerHeight,
+  )
+  await page.screenshot({ path: '.reports/astra-plan-mobile.png' })
+  assert.ok(await plan.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  assert.ok(await page.locator('#assistant').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await click('Annuler')
+  await done(5)
+  assert.equal(f.state.cfg.cores, 2)
+  assert.equal(operations.length, 1)
+  await page.getByText('Plan annulé', { exact: true }).waitFor()
+  await page.setViewportSize({ width: 1440, height: 940 })
+  await ask('Ajoute deux cœurs à ce CT.')
+  await plan.waitFor()
+  const changed = page.waitForResponse((r) => r.url().endsWith('/api/ssh/activate') && r.ok())
+  await click('Appliquer')
+  await done(6)
+  await changed
+  assert.equal(f.state.cfg.cores, 4)
+  assert.equal(operations.length, 2)
+  await click('Activité')
+  await page.locator('.op-entry').filter({ hasText: 'services-web' }).first().waitFor()
+  assert.equal(await page.locator('.op-entry').count(), 2)
+  await page.locator('.op-entry summary').last().click()
+  assert.match(await page.locator('.op-entry').last().innerText(), /4096 Mio/)
+  await page.screenshot({ path: '.reports/astra-activity.png' })
+  await click('Fermer')
+  tool = 'prepare_ct_power'
+  args = { target: '@selected', action: 'reboot' }
+  await ask('Redémarre ce CT.')
+  await plan.waitFor()
+  const staleRefresh = page.waitForResponse((r) => r.url().endsWith('/api/ssh/activate') && r.ok())
+  f.state.cfg.digest = '9'.repeat(40)
+  await click('Appliquer')
+  await done(7)
+  assert.match(await page.locator('.ai-text').last().innerText(), /configuration a changé.*refusé/)
+  assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct reboot')))
+  await page.screenshot({ path: '.reports/astra-stale.png' })
+  await staleRefresh
+  // A second call by the model after execution must never produce a second
+  // plan. The UI still shows the verified local result if that turn fails.
+  f.mock.config.respond = (body) =>
+    sse([
+      completed([
+        call(
+          body.tools ? 'prepare_ct_onboot' : 'prepare_ct_power',
+          body.tools ? { target: '@selected', enabled: true } : { target: '121', action: 'shutdown' },
+        ),
+      ]),
+    ])
+  await ask('Active son démarrage automatique.')
+  await plan.waitFor()
+  await click('Appliquer')
+  await page.getByText(/Explication d’Astra indisponible/).waitFor()
+  assert.equal(await plan.count(), 0)
+  assert.equal(await input.inputValue(), '')
+  assert.equal(f.state.cfg.onboot, 1)
+  assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct shutdown')))
+  assert.match(await page.locator('.astra-outcome').last().innerText(), /Résultat vérifié/)
+  assert.equal(operations.length, 4)
+  assert.deepEqual(errors, [])
+  console.log(
+    'Astra · plan intégré, accord explicite, résultat, actualisation, ajout relatif, annulation et refus vérifiés.',
+  )
+
   console.log(
     'Astra · fiche locale, consentement, flux, relance, sélection, inspection et annulation vérifiés.',
   )

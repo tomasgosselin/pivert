@@ -202,3 +202,316 @@ test('Astra · cible réattribuée, VM et identifiant inconnu refusés sans exé
   assert.equal(r.events.filter((e) => e.type === 'result' && e.value.error === 'changed').length, 3)
   assert.ok(!f.events.commands.some((c) => c.includes('pct exec')))
 })
+
+const propose = async (f, name, args, beforeClick, decision = 'apply') => {
+  const item = call('prepare_ct_' + name, args)
+  const start = f.mock.requests.length
+  f.mock.config.respond = (body) =>
+    body.tools ? sse([completed([item])]) : finalText('Résultat expliqué.')
+  const response = await f.send(
+    'assistant/investigate',
+    {
+      ...f.body,
+      live: { ...f.body.live, plans: true },
+    },
+    {},
+    AbortSignal.timeout(10000),
+  )
+  let buffer = '',
+    plan,
+    result,
+    reply,
+    last
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      last = JSON.parse(line)
+      const event = last.observation
+      if (event?.type === 'plan') {
+        plan = event.plan
+        assert.equal(f.mock.requests.length, start + 1)
+        await beforeClick?.(plan)
+        reply = await f.request(decision, { token: plan.token })
+      }
+      if (event?.type === 'outcome') result = event.value
+    }
+  }
+  assert.ok(last.done, JSON.stringify(last))
+  assert.ok(result)
+  const final = f.mock.requests.at(-1)
+  assert.equal(final.tools, undefined)
+  assert.equal(final.input.at(-1).call_id, item.call_id)
+  assert.deepEqual(JSON.parse(final.input.at(-1).output), result)
+  const payload = JSON.stringify(final)
+  assert.doesNotMatch(payload, /private-setting|cipassword|pve-lab|digest|10\.1\.1\.2|SHA256|ssh\/apply/)
+  assert.ok(!payload.includes(f.access))
+  if (plan) assert.ok(!payload.includes(plan.token))
+  return { plan, result, reply }
+}
+const writes = (f) =>
+  f.events.commands.filter((cmd) => /\/pct (set|start|shutdown|reboot|clone|snapshot) /.test(cmd))
+const ram = { target: '121', field: 'memory', mode: 'set', value: 4096 }
+
+test('Astra · nom local, plan exact, accord unique de l’onglet, relecture puis ajout relatif', async (t) => {
+  const f = await setup(t)
+  f.body.question = 'Passe services-web à 4 Go de RAM.'
+  const { plan, result, reply } = await propose(
+    f,
+    'resource',
+    { ...ram, target: 'services-web' },
+    async (p) => {
+      assert.equal(p.guest, 121)
+      assert.equal(p.name, 'services-web')
+      assert.deepEqual(p.changes, [{ field: 'memory', before: 2048, after: 4096 }])
+      assert.equal(
+        (await f.request('apply', { token: p.token }, { 'x-pivert-tab': randomUUID() })).status,
+        422,
+      )
+      assert.equal((await f.request('apply', { token: 'inventé' })).status, 422)
+      assert.deepEqual(writes(f), [])
+      assert.deepEqual((await f.request('activity')).json.items, [])
+    },
+  )
+  assert.equal(reply.status, 200)
+  assert.equal(result.status, 'verified')
+  assert.deepEqual(result.before, { memory: 2048 })
+  assert.deepEqual(result.observed, { memory: 4096 })
+  assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
+  assert.equal(writes(f).length, 1)
+  f.state.cfg.cores = 3
+  f.body.live.previous = 121
+  f.body.question = 'Et donne-lui aussi deux cœurs supplémentaires.'
+  const second = await propose(f, 'resource', {
+    target: '@previous',
+    field: 'cores',
+    mode: 'add',
+    value: 2,
+  })
+  assert.deepEqual(second.plan.changes, [{ field: 'cores', before: 3, after: 5 }])
+  assert.deepEqual(second.result.observed, { cores: 5 })
+  assert.match(f.mock.requests.at(-1).input[0].content, /"previous":\{"kind":"CT","id":121/)
+  const entries = (await f.request('activity')).json.items
+  assert.deepEqual(
+    entries.map((e) => e.state),
+    ['done', 'done'],
+  )
+  assert.deepEqual(
+    entries[0].steps.map((s) => s.name),
+    ['checks', 'execute', 'verify'],
+  )
+  const memory = await (
+    await f.send('assistant/memory', { version: f.body.version, scope: f.body.scope, action: 'read' })
+  ).json()
+  assert.equal(memory.turns.length, 2)
+  assert.ok(!JSON.stringify(memory).includes(plan.token))
+  assert.doesNotMatch(JSON.stringify(memory), /function_call|stages|observed/)
+})
+
+test('Astra · alimentation, swap nul, démarrage automatique, snapshot et clone vérifiés', async (t) => {
+  const f = await setup(t)
+  const target = '@selected'
+  for (const action of ['shutdown', 'start', 'reboot']) {
+    const { result } = await propose(f, 'power', { target, action })
+    assert.equal(result.state, action === 'shutdown' ? 'stopped' : 'running')
+  }
+  assert.deepEqual(
+    (await propose(f, 'resource', { target, field: 'swap', mode: 'set', value: 0 })).result.observed,
+    { swap: 0 },
+  )
+  assert.deepEqual((await propose(f, 'onboot', { target, enabled: true })).result.observed, {
+    onboot: true,
+  })
+  const snap = await propose(f, 'snapshot', { target, name: null })
+  assert.match(snap.result.snapshot, /^avant-\d{14}$/)
+  assert.equal(snap.result.snapshot, f.state.snapshots[0].name)
+  f.state.service = (cmd) => {
+    if (cmd === "/usr/sbin/pct clone 121 130 --full 1 --hostname 'copie'") {
+      f.state.extra = [{ node: f.state.host, vmid: 130, name: 'copie', type: 'lxc' }]
+      return ['']
+    }
+    if (cmd.startsWith("/usr/bin/pvesh get '/cluster/resources'")) return [JSON.stringify(f.state.extra)]
+  }
+  const cloned = await propose(f, 'clone', { target, name: 'copie', newId: 130 })
+  assert.equal(cloned.result.newId, 130)
+  assert.equal(cloned.result.status, 'verified')
+  assert.equal(writes(f).length, 7)
+})
+
+test('Astra · annulation, péremption de la configuration, erreur filtrée et résultat incertain', async (t) => {
+  const f = await setup(t)
+  const cancelled = await propose(f, 'resource', ram, undefined, 'cancel')
+  assert.equal(cancelled.result.status, 'cancelled')
+  assert.equal((await f.request('apply', { token: cancelled.plan.token })).json.error, 'plan')
+  const stale = await propose(f, 'resource', ram, () => {
+    f.state.cfg.digest = 'b'.repeat(40)
+  })
+  assert.equal(stale.reply.json.error, 'stale')
+  assert.equal(stale.result.error, 'stale')
+  assert.equal(stale.result.status, 'failed')
+  assert.deepEqual(writes(f), [])
+  f.state.stderr = 'permission denied private-setting'
+  f.state.service = (cmd) => (cmd.includes('pct set') ? ['', 1] : undefined)
+  const refused = await propose(f, 'resource', ram)
+  assert.equal(refused.result.reason, 'denied')
+  assert.equal(refused.result.status, 'failed')
+  f.state.service = (cmd) => (cmd.includes('pct set') ? [''] : undefined)
+  const mismatch = await propose(f, 'resource', ram)
+  assert.equal(mismatch.result.status, 'unverified')
+  assert.deepEqual(mismatch.result.observed, { memory: 2048 })
+  assert.deepEqual(
+    (await f.request('activity')).json.items.map((e) => e.state),
+    ['unverified', 'failed', 'failed'],
+  )
+})
+
+test('Astra · levée des ambiguïtés et validations métier avant présentation', async (t) => {
+  const f = await setup(t)
+  f.state.extra = [
+    { type: 'lxc', node: f.state.host, vmid: 131, name: 'services-bis', status: 'running' },
+  ]
+  for (const [tool, args, error] of [
+    ['resource', { ...ram, target: 'services' }, 'ambiguous'],
+    ['resource', { ...ram, target: '@previous' }, 'unknown_target'],
+    ['resource', { ...ram, target: '150' }, 'unknown_target'],
+    ['resource', { ...ram, value: 2048 }, 'unchanged'],
+    ['resource', { ...ram, value: 1 }, 'invalid'],
+    ['snapshot', { target: '121', name: 'invalid space' }, 'snapName'],
+    ['clone', { target: '121', newId: 122, name: 'copie' }, 'taken'],
+    ['power', { target: '121', action: 'start' }, 'state'],
+  ]) {
+    const response = await propose(f, tool, args, () => assert.fail('Unexpected plan'))
+    assert.equal(response.result.error, error)
+  }
+  f.state.cfg.cores = null
+  assert.equal(
+    (await propose(f, 'resource', { ...ram, mode: 'add', field: 'cores' })).result.error,
+    'unknown_base',
+  )
+  f.body.live.only = 121
+  assert.equal(
+    (await propose(f, 'power', { target: '122', action: 'start' })).result.error,
+    'unknown_target',
+  )
+  assert.deepEqual(writes(f), [])
+})
+
+test('Astra · pas de plan en lecture seule, via texte, appels multiples ou paramètres injectés', async (t) => {
+  const f = await setup(t)
+  const item = call('prepare_ct_resource', ram)
+  f.mock.config.respond = () => sse([completed([item])])
+  assert.ok((await f.ask()).messages.at(-1).error)
+  f.body.live.plans = true
+  const initial = f.events.commands.length
+  for (const c of [
+    call('apply', { token: randomUUID() }),
+    call('prepare_ct_resource', { ...ram, confirmed: true }),
+    call('prepare_ct_resource', { ...ram, field: 'network' }),
+    call('prepare_ct_resource', { ...ram, value: '4096' }),
+    call('prepare_ct_power', { target: '121', action: 'stop' }),
+    call('prepare_ct_onboot', { target: '121', enabled: 1 }),
+  ]) {
+    f.mock.config.respond = () => sse([completed([c])])
+    assert.ok((await f.ask()).messages.at(-1).error)
+  }
+  f.mock.config.respond = (body) =>
+    body.tools
+      ? sse([completed([item, call('prepare_ct_snapshot', { target: '121', name: null })])])
+      : finalText('Précise la modification.')
+  const multiple = await f.ask()
+  assert.ok(multiple.messages.at(-1).done)
+  assert.ok(!multiple.events.some((e) => e.type === 'plan'))
+  f.mock.config.respond = () => finalText(JSON.stringify({ type: 'plan', plan: { token: 'untrusted' } }))
+  assert.ok(!(await f.ask()).events.some((e) => e.type === 'plan'))
+  assert.equal(f.events.commands.length, initial)
+})
+
+test('Astra · jeton périmé, y compris si l’horloge avance avant le clic', async (t) => {
+  const f = await setup(t)
+  const { result, reply } = await propose(f, 'resource', ram, async (p) => {
+    const now = Date.now
+    try {
+      Date.now = () => p.expires + 1
+      assert.equal((await f.request('apply', { token: p.token })).json.error, 'plan')
+    } finally {
+      Date.now = now
+    }
+  })
+  assert.equal(result.status, 'expired')
+  assert.equal(reply.json.error, 'plan')
+  assert.deepEqual(writes(f), [])
+})
+
+async function waitingPlan(f, controller) {
+  f.mock.config.respond = () => sse([completed([call('prepare_ct_resource', ram)])])
+  const response = await f.send(
+    'assistant/investigate',
+    {
+      ...f.body,
+      live: { ...f.body.live, plans: true },
+    },
+    {},
+    AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+  )
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  while (true) {
+    const { value, done } = await reader.read()
+    assert.ok(!done)
+    const lines = (buffer + value).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      const o = JSON.parse(line).observation
+      if (o?.type === 'plan') return { token: o.plan.token, reader }
+    }
+  }
+}
+
+test('Astra · fermeture de la conversation invalide le plan en attente', async (t) => {
+  const f = await setup(t)
+  const controller = new AbortController()
+  const { token } = await waitingPlan(f, controller)
+  controller.abort()
+  // Wait until the server has released the conversation, without assuming
+  // a fixed delay for the browser-side disconnect to reach the HTTP server.
+  for (let i = 0; i < 30; i++) {
+    const res = await f.send('assistant/memory', {
+      version: f.body.version,
+      scope: f.body.scope,
+      action: 'new',
+    })
+    if (res.ok) break
+    assert.equal(res.status, 409)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.equal((await f.request('apply', { token })).json.error, 'plan')
+  assert.deepEqual(writes(f), [])
+  assert.equal(f.mock.requests.length, 1)
+})
+
+test('Astra · perte du profil avant le clic ou juste avant l’écriture', async (t) => {
+  for (const during of [false, true]) {
+    const f = await setup(t)
+    const controller = new AbortController()
+    const { token, reader } = await waitingPlan(f, controller)
+    if (!during) await f.request('activate', {})
+    else {
+      let reads = 0
+      f.state.beforeCommand = async (cmd) => {
+        if (cmd.includes('/config') && ++reads === 2) await f.request('activate', {})
+      }
+    }
+    const result = await f.request('apply', { token })
+    assert.equal(result.json.error, 'changed')
+    assert.equal((await f.request('apply', { token })).json.error, 'plan')
+    let end = ''
+    while (true) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      end += chunk.value
+    }
+    assert.match(end, /accès au nœud/)
+    assert.equal(f.mock.requests.length, 1)
+    assert.deepEqual(writes(f), [])
+  }
+})

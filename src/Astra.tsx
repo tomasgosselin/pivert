@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { ScanEye, LoaderCircle, CheckCircle2, AlertCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { l } from './locale.ts'
-import { privateResponse, sshMessage } from './ssh-client.ts'
+import { privateRequest, privateResponse, sshMessage, type Plan } from './ssh-client.ts'
+import { Changes, PlanStages, operationLabel, operationWarning, operationReason } from './Activity.tsx'
 import './astra.css'
 
 type GuestRow = {
@@ -49,7 +50,155 @@ type Reading = {
     omitted?: number
   }
 }
+type PlanView = Omit<Plan, 'token'>
+type Outcome = {
+  status: 'verified' | 'failed' | 'unverified' | 'cancelled' | 'expired' | 'refused'
+  at: number
+  id?: number
+  action?: string
+  state?: string
+  observed?: Record<string, string | number | boolean | null>
+  error?: string
+  reason?: string
+}
+
+export function CtReview({ plan }: { plan: Plan }) {
+  const [expired, expire] = useState(false)
+  const [decision, decide] = useState<'apply' | 'cancel'>()
+  const [error, fail] = useState('')
+  const sent = useRef(false)
+  useEffect(() => {
+    const timer = setTimeout(() => expire(true), Math.max(0, plan.expires - Date.now()))
+    return () => clearTimeout(timer)
+  }, [plan])
+  async function submit(action: 'apply' | 'cancel') {
+    if (sent.current || (action === 'apply' && plan.expires <= Date.now())) return
+    sent.current = true
+    decide(action)
+    try {
+      // Only a local button can submit this token, never the chat or the model.
+      await privateRequest('ssh/' + action, { token: plan.token })
+    } catch (e) {
+      // Operation failures are also reported on the original assistant stream.
+      fail(sshMessage((e as Error).message))
+    }
+  }
+  return (
+    <section className="astra-plan" aria-label={l('Plan CT', 'CT plan')}>
+      <small>
+        <ShieldCheck size={14} />
+        PiVErt · {plan.node}
+      </small>
+      <h3>
+        CT {plan.guest} — {plan.name}
+      </h3>
+      <strong>{operationLabel(plan.action)}</strong>
+      <Changes items={plan.changes} />
+      <p>{operationWarning(plan.action, plan.changes)}</p>
+      <details>
+        <summary>{l('Étapes du plan', 'Plan steps')}</summary>
+        <PlanStages plan={plan} />
+      </details>
+      {error ? (
+        <p role="alert" className="danger">
+          {error}
+        </p>
+      ) : decision ? (
+        <div className="astra-stage" role="status">
+          <LoaderCircle size={15} className="spin" />
+          {decision === 'apply'
+            ? l('Application et vérification…', 'Applying and verifying…')
+            : l('Annulation…', 'Cancelling…')}
+        </div>
+      ) : (
+        <>
+          <small>
+            {expired
+              ? l('Plan expiré', 'Plan expired')
+              : l('Valable jusqu’à ', 'Valid until ') + new Date(plan.expires).toLocaleTimeString()}
+          </small>
+          <div className="astra-decide">
+            <button type="button" className="secondary" onClick={() => void submit('cancel')}>
+              {l('Annuler', 'Cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={expired}
+              onClick={(event) => {
+                if (event.isTrusted) void submit('apply')
+              }}
+            >
+              {l('Appliquer', 'Apply')}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function OperationResult({ result, view }: { result: Outcome; view?: PlanView }) {
+  const statuses = {
+    verified: l('Résultat vérifié', 'Verified result'),
+    cancelled: l('Plan annulé', 'Plan cancelled'),
+    expired: l('Plan expiré', 'Plan expired'),
+    unverified: l('Résultat non confirmé', 'Result unconfirmed'),
+    refused: l('Aucun plan préparé', 'No plan prepared'),
+    failed: l('Opération en échec', 'Operation failed'),
+  }
+  const refusal: Record<string, string> = {
+    ambiguous: l('Précise un seul CT et une seule modification.', 'Specify one CT and one change.'),
+    unknown_target: l(
+      'Précise le VMID du CT dans le périmètre autorisé.',
+      'Specify a CT ID in the allowed scope.',
+    ),
+    invalid: l(
+      'Vérifie le paramètre et sa valeur avant de refaire la demande.',
+      'Check the parameter and its value before asking again.',
+    ),
+    unknown_base: l(
+      'Valeur actuelle inconnue. Précise la valeur finale.',
+      'Current value unknown. Specify the final value.',
+    ),
+    unchanged: l('La valeur demandée est déjà configurée.', 'The requested value is already set.'),
+  }
+  const verified = result.status === 'verified'
+  const changes = view?.changes.map((change) => {
+    const field = change.field
+    if (result.observed && Object.hasOwn(result.observed, field))
+      return { ...change, after: result.observed[field] }
+    if (field === 'state' && result.state) return { ...change, after: result.state }
+    return change
+  })
+  return (
+    <div className="astra-outcome" role="status" data-status={result.status}>
+      <b>
+        {verified ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />} {statuses[result.status]}
+      </b>
+      {view && (
+        <div>
+          CT {view.guest} · {operationLabel(view.action)}
+        </div>
+      )}
+      {changes && (verified || result.observed) && <Changes items={changes} />}
+      {result.error && (
+        <div>
+          {refusal[result.error] ?? operationReason({ error: result.error, detail: result.reason })}
+        </div>
+      )}
+      <details>
+        <summary>{l('Résultat filtré pour le modèle', 'Filtered result for model')}</summary>
+        <pre>{JSON.stringify(result, null, 2)}</pre>
+      </details>
+    </div>
+  )
+}
+
 export type Observation =
+  | { type: 'plan'; plan: Plan }
+  | { type: 'preparing' }
+  | { type: 'outcome'; value: Outcome; view?: PlanView }
   | { type: 'input'; input: unknown }
   | { type: 'reset' | 'analyze' }
   | { type: 'read'; id?: number; name: string }
@@ -242,6 +391,8 @@ export function LocalInspection({
 }
 
 function stage(e: Observation | undefined) {
+  if (e?.type === 'preparing')
+    return l('Lecture et préparation du plan…', 'Reading configuration and preparing the plan…')
   if (e?.type === 'read')
     return e.name === 'list_guests'
       ? l('Lecture de l’inventaire Proxmox…', 'Reading Proxmox inventory…')
@@ -257,10 +408,19 @@ function stage(e: Observation | undefined) {
   }
   return l('Analyse des résultats…', 'Analyzing results…')
 }
-export function Trace({ events, busy = false }: { events: Observation[]; busy?: boolean }) {
+export function Trace({
+  events,
+  busy = false,
+  pending = false,
+}: {
+  events: Observation[]
+  busy?: boolean
+  pending?: boolean
+}) {
   if (!events.length) return null
   const first = events.find((e) => e.type === 'input')
   const results = events.filter((e) => e.type === 'result')
+  const outcome = events.find((e) => e.type === 'outcome')
   const guests = results.find((e) => e.value.guests)?.value.guests
   const covered = new Set(results.filter((e) => e.id !== undefined).map((e) => e.id))
   const remaining = guests?.filter((g) => g.kind === 'CT' && g.state === 'running' && !covered.has(g.id))
@@ -296,18 +456,19 @@ export function Trace({ events, busy = false }: { events: Observation[]; busy?: 
           </details>
         )
       })}
-      {busy && (
+      {outcome && <OperationResult result={outcome.value} view={outcome.view} />}
+      {busy && !pending && !outcome && (
         <div className="astra-stage" role="status">
           <LoaderCircle size={14} className="spin" />
           {stage(events.at(-1))}
         </div>
       )}
-      {first && !busy && !results.length && (
+      {first && !busy && !results.length && !outcome && (
         <small>
           {l('Aucune lecture terminée pour cette réponse.', 'No reads completed for this reply.')}
         </small>
       )}
-      {!busy && !!remaining?.length && (
+      {!busy && !outcome && !!remaining?.length && (
         <small>
           {l('CT en marche non examinés', 'Running CTs not inspected')} ·{' '}
           {remaining.map((g) => g.id).join(', ')}

@@ -2,13 +2,13 @@
 
 ## Installation rapide
 
-Télécharge le fichier de ta plateforme depuis [la dernière version stable](https://github.com/tomasgosselin/pivert/releases/latest). Vérifie les empreintes avec `sha256sum -c SHA256SUMS` ou `Get-FileHash` sous Windows. Pour vérifier l’attestation GitHub, utilise `gh attestation verify FICHIER --repo tomasgosselin/pivert`.
+La [dernière version stable](https://github.com/tomasgosselin/pivert/releases/latest) cible Windows x64. Depuis la version 2.5.0, seuls le MSI, l’EXE et le ZIP Windows sont publiés automatiquement. Les autres paquets restent accessibles dans [la version 2.4.0](https://github.com/tomasgosselin/pivert/releases/tag/v2.4.0). Compare le résultat de `Get-FileHash` à `SHA256SUMS`. Pour vérifier l’attestation GitHub, utilise `gh attestation verify FICHIER --repo tomasgosselin/pivert`.
 
 Les compilations de test se trouvent dans **Actions → PiVErt** sur GitHub. Elles nécessitent une session GitHub et expirent. Le menu **Mises à jour** ignore ces compilations et les préversions.
 
 | Cible | Démarrage |
 | --- | --- |
-| Démo autonome | Ouvre `PiVErt.html`. La démo fonctionne avec les données fictives ou tes imports, sans serveur. |
+| Démo autonome | Ouvre `PiVErt/dist/PiVErt.html` dans le ZIP extrait. La démo fonctionne avec les données fictives ou tes imports, sans serveur. |
 | Windows x64 | Extrais l’artefact **PiVErt-Windows-x64** si tu viens d’Actions. Lance `PiVErt-Windows-x64.msi` puis ouvre **Démarrer → PiVErt**. |
 | Windows x64 portable | Ouvre `PiVErt-Windows-x64.exe`. Dans l’archive ZIP, utilise `PiVErt.exe` pour Desktop ou `Start.cmd` pour le navigateur. |
 | Linux x64 | Extrais le fichier tar.gz, puis exécute `./PiVErt/Start.command`. |
@@ -133,6 +133,6 @@ Si tu utilises le fichier HTML autonome, exporte tes projets depuis ton ancien f
 
 La variable `PIVERT_CHECK_UPDATES=yes` active la vérification au démarrage puis toutes les 24 heures. Seule la dernière version publique de GitHub est consultée. La console signale une version stable plus récente. Aucun paquet n’est installé automatiquement.
 
-La CI compile et teste les sources sur les branches. Un tag distant `vX.Y.Z` correspondant à la version du manifeste déclenche la publication sur GitHub Releases et GHCR après validation des contrôles. Les tags suffixés sont marqués comme préversions. La CI génère les empreintes et signe la provenance des distributions via [GitHub Artifact Attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Les tags locaux restent sans effet sur la publication.
+Sur les branches, les contrôles Windows vérifient les types et exécutent les tests sans fabriquer d’installateur. Les demandes de fusion et les tags de version lancent aussi les parcours navigateur. Un tag distant `vX.Y.Z` correspondant au manifeste déclenche la construction des paquets Windows, l’essai d’installation et de désinstallation du MSI puis la publication sur GitHub Releases. Les tags suffixés sont marqués comme préversions. La CI génère les empreintes et signe la provenance des distributions via [GitHub Artifact Attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Les tags locaux restent sans effet sur la publication.
 
 Pour publier une démo fictive, active GitHub Pages avec GitHub Actions comme source puis lance manuellement **Démo autonome** sur la branche voulue. Le seul fichier publié est la compilation autonome, sans données locales ni API. Avant de lancer le workflow, vérifie que le site Pages du dépôt est réservé à cette démo.

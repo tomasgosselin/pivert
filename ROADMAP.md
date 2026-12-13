@@ -27,7 +27,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 
 ## Comment lire cette liste
 
-Les cases cochées indiquent une fonction présente dans la branche. La CI construit et teste les paquets sur les branches. Un tag de version déclenche aussi la publication des paquets sur GitHub et de l’image sur GHCR. Les [instructions de distribution](docs/distribution.md) décrivent les déclencheurs.
+Les cases cochées indiquent une fonction présente dans la branche. Depuis la version 2.5.0, les [publications automatiques](docs/distribution.md#mises-à-jour-et-publication) ciblent uniquement Windows x64. Le déploiement d’applications Docker sur Proxmox reste inclus dans PiVErt Desktop.
 
 Les connecteurs sont validés avec des réponses de test. L’IPAM est déclaratif. Les liens entre hôtes sont déduits des relevés. L’import Compose affiche un aperçu, les intégrations sont détaillées dans [le guide de l’API et de la CLI](docs/integrations.md), et les écritures Proxmox restent expérimentales. Les rapports PDF passent par la boîte de dialogue d’impression.
 
@@ -202,7 +202,7 @@ Les connecteurs sont validés avec des réponses de test. L’IPAM est déclarat
 
 ## 🐳 Distribution et installation
 
-- [x] Image Docker officielle du projet sur GHCR pour chaque publication
+- [x] Image Docker officielle du projet sur GHCR jusqu’à la version 2.4.0
 - [x] Installation Docker Compose
 - [x] Installation dans un conteneur LXC
 - [x] Version portable Linux

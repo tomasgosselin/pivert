@@ -46,6 +46,7 @@ export async function fixture({ idleMs, app = makeServer } = {}) {
   agent.listen(socket)
   await once(agent, 'listening')
   const remote = new ssh2.Server({ hostKeys: [host.private] }, (client) => {
+    client.setNoDelay(true)
     client.on('error', () => {})
     client.on('authentication', (ctx) => {
       events.offers.push(ctx.key ? fingerprint(ctx.key.data) : ctx.method)

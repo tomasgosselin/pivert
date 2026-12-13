@@ -36,7 +36,7 @@ Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons
 
 **Pourquoi le conteneur `portail` n’apparaît-il plus sur le VLAN 20 ?** Retrouve la réponse dans le parc fictif de trois hôtes. La démo fonctionne sans compte PiVErt ni connexion à Proxmox.
 
-1. Télécharge l’archive **PiVErt-offline** depuis une [compilation réussie de la branche principale](https://github.com/tomasgosselin/pivert/actions/workflows/checks.yml). GitHub demande une connexion pour télécharger les artefacts. Si tu as déjà compilé les sources, utilise `dist/PiVErt.html`.
+1. Télécharge le [ZIP Windows](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.zip). La démo autonome se trouve dans `PiVErt/dist/PiVErt.html`. Si tu as déjà compilé les sources, utilise `dist/PiVErt.html`.
 2. Décompresse l’archive et ouvre **PiVErt.html** dans ton navigateur. Dans une bibliothèque vide, choisis **Mon parc → Charger le parc fictif**.
 3. Sur la ligne **Démo · Services web**, ouvre **Versions · 14**. Compare les révisions 13 et 14 et repère la ligne `CT 102 · portail · net0`.
 
@@ -53,7 +53,7 @@ L’interface `net0` du conteneur est passée du VLAN 20 au VLAN 10. Dans **Mon 
 
 ### Try it offline
 
-1. Download **PiVErt-offline** from a [successful build on the main branch](https://github.com/tomasgosselin/pivert/actions/workflows/checks.yml). GitHub requires sign-in for artifact downloads. You can also [build from source](#fichier-autonome-et-lancement-depuis-les-sources) with Node.js 24 and pnpm 11.
+1. Download the [Windows ZIP](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.zip) and find `PiVErt/dist/PiVErt.html` inside it. You can also [build from source](#fichier-autonome-et-lancement-depuis-les-sources) with Node.js 24 and pnpm 11.
 2. Extract **PiVErt.html**, open it in your browser and select **EN**. In an empty library, go to **My fleet → Load sample fleet**. The demo runs offline with three sample hosts and fourteen days of history.
 3. Open **Versions · 14** for **Demo · Web services**. Compare revisions 13 and 14 to see how the `net0` interface on container `portail` moved from VLAN 20 to VLAN 10. In **Interconnections**, select VLAN 10 to find it on `pve-brux-01`.
 

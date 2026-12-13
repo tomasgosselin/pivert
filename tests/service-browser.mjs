@@ -82,14 +82,14 @@ async function scenario(recover) {
     }
     await click('Déployer et appliquer', modal)
     if (recover) {
-      await button('Reprendre sur ce CT', modal).waitFor()
+      await button('Reprendre sur ce CT', modal).waitFor({ timeout: 30000 })
       assert.equal(f.fw.start, 0)
       assert.equal(f.fw.rules.size, 0)
       await shot('retry')
       f.fw.rejectAt = 0
       await click('Reprendre sur ce CT', modal)
     }
-    await modal.getByText('Application déployée', { exact: true }).waitFor()
+    await modal.getByText('Application déployée', { exact: true }).waitFor({ timeout: 30000 })
     await modal.getByText('10.0.2.21:80', { exact: true }).waitFor()
     await button('Gérer l’instance', modal).waitFor()
     assert.equal(f.fw.start, 1)

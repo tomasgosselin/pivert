@@ -19,6 +19,9 @@ export function connect(target, signer) {
     client.once('close', fail)
     client.once('ready', () => {
       client.off('close', fail)
+      // Deployment uses many short, sequential exec channels. Send channel
+      // requests immediately instead of waiting for a delayed ACK on Linux.
+      client.setNoDelay(true)
       resolve(client)
     })
     try {

@@ -2,7 +2,9 @@
 
 ## Installation rapide
 
-Sur GitHub, ouvre **Actions → PiVErt**, sélectionne un contrôle réussi de la branche voulue puis télécharge l’artefact de ta plateforme. Les artefacts de CI demandent une session GitHub et expirent. Pour une version publiée, utilise [Releases](https://github.com/tomasgosselin/pivert/releases). Vérifie les empreintes avec `sha256sum -c SHA256SUMS` ou `Get-FileHash` sous Windows. Si le paquet est accompagné d’une attestation GitHub, vérifie-la avec `gh attestation verify FICHIER --repo tomasgosselin/pivert`.
+Télécharge le fichier de ta plateforme depuis [la dernière version stable](https://github.com/tomasgosselin/pivert/releases/latest). Vérifie les empreintes avec `sha256sum -c SHA256SUMS` ou `Get-FileHash` sous Windows. Pour vérifier l’attestation GitHub, utilise `gh attestation verify FICHIER --repo tomasgosselin/pivert`.
+
+Les compilations de test se trouvent dans **Actions → PiVErt** sur GitHub. Elles nécessitent une session GitHub et expirent. Le menu **Mises à jour** ignore ces compilations et les préversions.
 
 | Cible | Démarrage |
 | --- | --- |
@@ -29,11 +31,26 @@ Pour désinstaller la version MSI, ouvre **Paramètres Windows → Applications 
 
 L’application décompresse chaque version une seule fois sous `%LOCALAPPDATA%\PiVErt\versions`. Le profil d’interface WebView2 est conservé séparément sous `%LOCALAPPDATA%\PiVErt\WebView2`. Le serveur local ne reçoit aucune instruction de mise à jour automatique. Le MSI et les exécutables compilés localement ne sont pas signés par un éditeur.
 
+## CT et Docker
+
+1. En mode personnel, ouvre **Connexion SSH** avec ton accès d’administration habituel au nœud. Utilise l’agent ou le coffre, coche **Mémoriser ce profil** et ouvre le relevé lu dans cette fenêtre. Une carte restaurée, une clé à usage unique et `host.local.json` restent réservés à l’inventaire. Conserve les restrictions des clés dédiées à la collecte.
+2. Ouvre **Administration → CT et Docker** ou **Instances → nom du CT → Gérer le CT et Docker**. Vérifie le nœud, le nom et le VMID. L’icône d’actualisation relit l’état du CT. Les boutons de démarrage, de redémarrage et d’arrêt propre utilisent [pct](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm). L’état affiché sur la carte reste celui du dernier inventaire.
+3. Sur un CT en marche, choisis **Détecter Docker**. PiVErt utilise `pct exec` avec le client Docker du CT. Vérifie que le client cible bien son moteur local. Les conteneurs arrêtés et les images sans tag apparaissent aussi. **Logs** lit les 100 dernières lignes sur demande. Elles peuvent contenir des informations confidentielles.
+4. **Images → Pull** télécharge une image. Pour un projet Compose, utilise **Compose → Pull** puis **Up** pour [appliquer les nouvelles images](https://docs.docker.com/reference/cli/docker/compose/up/). Chaque étape demande confirmation. **Redémarrer** relance les conteneurs existants. **Arrêter** conserve le projet et les volumes.
+
+### Éditer un fichier Compose
+
+PiVErt repère les projets à partir des [étiquettes Compose](https://github.com/docker/compose/blob/main/pkg/api/labels.go) des conteneurs existants, même arrêtés. Les projets sans conteneur ne figurent pas dans la liste. Il faut le module `docker compose` dans le CT et des chemins YAML absolus concordants dans le dossier du projet. Les liens symboliques sont refusés. L’ordre des fichiers est conservé. Si la commande d’origine dépend d’options particulières comme `--env-file` ou `--profile`, vérifie ces options dans le terminal avant toute application.
+
+Clique sur **Modifier** à côté du fichier voulu. **Vérifier** envoie le YAML à [`docker compose config -q`](https://docs.docker.com/reference/cli/docker/compose/config/). **Enregistrer** répète la validation, contrôle l’empreinte de la version ouverte et crée une copie `.bak-…` dans le CT avant de remplacer le fichier. Le chemin de la sauvegarde s’affiche dans l’éditeur. Les sauvegardes peuvent contenir des secrets, comme l’original. Seul **Up** applique ensuite le projet enregistré. Les fichiers sont limités à 256 Kio en UTF-8. L’édition nécessite un shell POSIX et les outils usuels du CT, dont `mktemp`, `readlink` et `sha256sum`.
+
+Les connexions utilisent l’empreinte du nœud et l’identité SSH du profil actif. PiVErt vérifie à nouveau la cible avant chaque opération. Les journaux, les fichiers et les sorties de terminal restent hors des projets, de leurs exports et du contexte de l’assistant. Si une commande expire, vérifie l’état distant avant de la relancer.
+
 ## Shell et consoles
 
-Dans **Administration → Shell et consoles**, vérifie l’adresse HTTPS de Proxmox VE et le nom du nœud. Utilise **Ouvrir Proxmox** pour te connecter dans ton navigateur, puis ouvre le shell du nœud ou la console d’une instance. Depuis **Instances**, clique sur le nom puis sur **Console Proxmox** pour présélectionner un invité. La page propose xterm.js pour les nœuds et CT, et noVNC pour les VM, comme dans [Proxmox VE](https://github.com/proxmox/pve-manager/blob/master/www/manager6/Utils.js).
+Dans **Administration → Shell et consoles**, sélectionne le nœud ou un CT, puis **Ouvrir la console intégrée**. Le [terminal interactif](https://xtermjs.org/docs/guides/using-addons/) utilise le profil SSH du relevé actif. Il faut un terminal autorisé sur le nœud et, pour un CT, les droits sur `pct enter`. Les commandes s’exécutent directement avec les droits de la session. Ferme la console pour te déconnecter. Le serveur ferme aussi la session après dix minutes sans saisie ou au verrouillage du coffre pour une clé du coffre.
 
-La console fonctionne avec les droits du compte connecté à Proxmox. Les actions peuvent modifier le système. PiVErt ouvre la page officielle dans ton navigateur sans transmettre la clé SSH du collecteur ni exécuter de commande. L’invité peut demander sa propre connexion. Les réglages du shell sont indépendants du port SSH.
+Pour les [consoles officielles Proxmox](https://github.com/proxmox/pve-manager/blob/master/www/manager6/Utils.js), dont noVNC pour les VM, vérifie l’adresse HTTPS et le nom du nœud. **Ouvrir dans PiVErt** utilise une fenêtre Desktop avec un profil WebView2 privé distinct. Utilise **Proxmox VE** dans cette fenêtre pour te connecter puis **Console** pour revenir à l’instance. Les redirections vers une autre origine sont bloquées. Si ton fournisseur de connexion en a besoin, utilise **Dans le navigateur**. La console officielle utilise uniquement tes droits Proxmox. Depuis **Instances**, clique sur le nom puis **Console Proxmox** pour présélectionner un invité.
 
 ## Règles OPNsense
 

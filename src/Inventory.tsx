@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Box,
   Boxes,
+  Container,
   ChevronRight,
   Cpu,
   Folders,
@@ -98,6 +99,12 @@ export function GuestDetails({ board, id }: { board: Board; id: number }) {
       wide
       footer={
         <>
+          {ssh && guest.kind === 'CT' && board.origin === 'ssh' && !board.report.sample && (
+            <button className="primary" onClick={() => go('containers', id)}>
+              <Container size={15} />
+              {l('Gérer le CT et Docker', 'Manage CT and Docker')}
+            </button>
+          )}
           {ssh && !board.report.sample && board.origin !== 'drawing' && board.origin !== 'example' && (
             <button className="secondary" onClick={() => go('terminal', id)}>
               <SquareTerminal size={15} />

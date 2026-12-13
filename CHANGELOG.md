@@ -1,11 +1,14 @@
 # Journal des versions de PiVErt
 
-## En préparation
+## 2.3.0
 
-- Le programme d’installation MSI ajoute PiVErt au menu Démarrer du compte Windows courant. Les mises à jour et la désinstallation conservent le dossier de données. Le téléchargement proposé dans **Administration → Mises à jour** donne la priorité au MSI s’il est disponible.
+- **Administration → Mises à jour** recherche la dernière version stable publiée sur GitHub. Une version candidate comme la 2.3.0-rc.4 peut passer à la 2.3.0 depuis ce menu. Le téléchargement donne la priorité au MSI s’il est disponible.
+- Le programme d’installation MSI ajoute PiVErt au menu Démarrer du compte Windows courant. Les mises à jour et la désinstallation conservent le dossier de données.
 - La génération de clés Ed25519 conserve désormais les 32 octets de la clé publique, y compris les zéros en tête. Le correctif est appliqué à ssh2 par pnpm pour les builds, le coffre et les tests. Les clés et les profils existants restent inchangés.
 - PiVErt Desktop pour Windows x64 réutilise la bibliothèque, les profils et le coffre de la version portable. Une fenêtre WebView2 démarre et arrête le serveur personnel.
-- En mode personnel, **Shell et consoles** ouvre les consoles officielles du nœud, des CT et des VM dans le navigateur. Les profils SSH enregistrés conservent le choix du relevé détaillé. L’aperçu indique quand actualiser la carte active.
+- En mode personnel, **CT et Docker** permet de démarrer, redémarrer et éteindre un CT. Dans un CT actif, on peut gérer les conteneurs, consulter les journaux, télécharger des images et piloter les projets Compose détectés. L’éditeur YAML valide le projet, vérifie la version et sauvegarde l’original dans le CT avant remplacement. L’application des changements est séparée.
+- **Shell et consoles** propose un terminal SSH intégré pour le nœud et les CT. Desktop ouvre aussi les consoles officielles Proxmox, y compris noVNC, dans une fenêtre privée distincte. Le navigateur reste disponible. Les profils SSH enregistrés conservent le choix du relevé détaillé. L’aperçu indique quand actualiser la carte active.
+- Les commandes de gestion et le terminal ont été testés sur un serveur SSH local simulant Proxmox et Docker. Le remplacement de fichier a été testé dans un répertoire temporaire. Aucune opération sur un hyperviseur réel.
 - **Règles OPNsense** utilise une clé API distincte, temporaire ou enregistrée dans le coffre chiffré. Après vérification et confirmation, le connecteur crée et relit une règle entrante IPv4 TCP ou UDP désactivée. Son activation reste manuelle dans OPNsense. Le parcours et les refus ont été testés sur une API simulée.
 - Le lancement de l’exécutable et la reprise de projets, de révisions et du coffre ont été contrôlés sous Windows avec des données de test. L’ouverture des consoles a été vérifiée au niveau des liens. Aucun changement de pare-feu réel pendant ces essais.
 - La vue d’ensemble, les instances, la recherche et la topologie utilisent le relevé de l’hôte sélectionné. Le sélecteur ouvre aussi les inventaires enregistrés. La simulation se lance depuis une entrée dédiée. En mode personnel et hors ligne, le navigateur rouvre le dernier projet enregistré sans lancer de connexion SSH.

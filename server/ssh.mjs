@@ -1,12 +1,12 @@
-import ssh2 from 'ssh2'
-import { readFile } from 'node:fs/promises'
-import { reportCommand } from '../src/host.ts'
-import { command, normalize, parseEndpoint } from './inventory.mjs'
+import { randomUUID } from 'node:crypto'
+import { collect, connect } from './ssh-session.mjs'
+import { checkAction, manage, verifyTarget } from './containers.mjs'
+import { terminals } from './terminal.mjs'
+import { parseEndpoint } from './inventory.mjs'
 import { dataDir, readBody } from './projects.mjs'
 import {
   SelectedIdentity,
   SshError,
-  fingerprint,
   generateKey,
   importKey,
   listAgent,
@@ -33,89 +33,6 @@ function destination(body) {
   return { ...target, hostKey: body.hostKey }
 }
 
-async function collect(target, signer, detailed) {
-  // Only the bundled, read-only collector can be sent. Never use client-supplied code.
-  const script = detailed ? await readFile(new URL('../scripts/releve.py', import.meta.url)) : undefined
-  return new Promise((resolve, reject) => {
-    const client = new ssh2.Client()
-    let finished = false
-    let failure = 'connect'
-    const timer = setTimeout(() => finish('timeout'), detailed ? 180000 : 15000)
-    function finish(code, inventory) {
-      if (finished) return
-      finished = true
-      clearTimeout(timer)
-      client.destroy()
-      if (code) reject(new SshError(code))
-      else resolve(inventory)
-    }
-    client.on('error', () => finish(failure))
-    client.once('close', () => finish(failure))
-    client.once('ready', () => {
-      failure = detailed ? 'report' : 'inventory'
-      client.exec(
-        detailed ? reportCommand : command,
-        { pty: false, agentForward: false },
-        (error, stream) => {
-          if (error) return finish(failure)
-          let size = 0,
-            exit
-          const chunks = []
-          function count(chunk) {
-            size += chunk.length
-            if (size > 2 * 1024 * 1024) finish('limit')
-          }
-          stream.stderr.on('data', count)
-          stream.on('data', (chunk) => {
-            count(chunk)
-            if (!finished) chunks.push(chunk)
-          })
-          stream.once('exit', (code) => {
-            exit = code
-          })
-          stream.on('error', () => finish(failure))
-          stream.once('close', () => {
-            if (finished || exit !== 0) return finish(failure)
-            try {
-              const result = normalize(
-                JSON.parse(Buffer.concat(chunks).toString('utf8')),
-                target.opnsenseVmid,
-              )
-              requireValue(result.guests.length <= 3000)
-              finish(null, result)
-            } catch {
-              finish(failure)
-            }
-          })
-          stream.end(script)
-        },
-      )
-    })
-    try {
-      client.connect({
-        host: target.host,
-        port: target.port,
-        username: target.user,
-        algorithms: { serverHostKey: ['ssh-ed25519'] },
-        hostVerifier(key) {
-          if (fingerprint(key) !== target.hostKey) {
-            failure = 'pin'
-            return false
-          }
-          failure = 'auth'
-          return true
-        },
-        authHandler: ['agent'],
-        agent: signer,
-        agentForward: false,
-        readyTimeout: 12000,
-      })
-    } catch {
-      finish(failure)
-    }
-  })
-}
-
 export function sshConnector({
   directory = dataDir(),
   agent = localAgent(),
@@ -125,37 +42,81 @@ export function sshConnector({
   const firewall = opnsense(firewallRequest)
   let store,
     busy = false
+  const consoleSessions = terminals()
+  const readings = new Map()
+  function revoke(match) {
+    for (const [key, reading] of readings) if (match(reading.profile)) readings.delete(key)
+    consoleSessions.close(match)
+  }
+  async function select(tab, body) {
+    const { method, identity } = body
+    if (method === 'once') return new SelectedIdentity(await importKey(body))
+    requireValue(validFingerprint(identity), 'missing')
+    if (method === 'vault') return new SelectedIdentity(store.get(tab, identity))
+    requireValue(method === 'agent')
+    const entry = (await listAgent(agent)).find((k) => k.fingerprint === identity)
+    requireValue(entry, 'missing')
+    return new SelectedIdentity(entry, agent)
+  }
   async function inventory(tab, body) {
     const target = destination(body)
     const pinned = store.pin(target)
     requireValue(!pinned || pinned === target.hostKey, 'pin')
-    const { method, identity } = body
-    requireValue(['vault', 'agent', 'once'].includes(method))
-    let signer
-    if (method === 'once') {
-      signer = new SelectedIdentity(await importKey(body))
-    } else {
-      requireValue(validFingerprint(identity), 'missing')
-      if (method === 'vault') signer = new SelectedIdentity(store.get(tab, identity))
-      else {
-        const entry = (await listAgent(agent)).find((k) => k.fingerprint === identity)
-        requireValue(entry, 'missing')
-        signer = new SelectedIdentity(entry, agent)
+    const client = await connect(target, await select(tab, body))
+    try {
+      const detailed = body.detailed === true
+      const data = await collect(client, target, detailed)
+      const { method, identity } = body
+      const profile = { ...target, method, identity, detailed }
+      if (method === 'once') return { data }
+      if (body.remember === true) {
+        store.remember(profile)
+        revoke((p) => !store.matches(p))
       }
+      if (!store.matches(profile)) return { data }
+      // Only a live reading in its originating tab can address these CTs.
+      // Keep neither a signer nor a raw report in the binding.
+      const access = randomUUID()
+      const cts = new Map(data.guests.filter((g) => g.kind === 'CT').map((g) => [g.id, g.name]))
+      if (readings.size >= 32) readings.delete(readings.keys().next().value)
+      readings.set(access, { tab, profile, node: data.name, cts })
+      return { data, access }
+    } finally {
+      client.destroy()
     }
-    const result = await collect(target, signer, body.detailed === true)
-    if (body.remember === true && method !== 'once')
-      store.remember({ ...target, method, identity, detailed: body.detailed === true })
-    return result
   }
-  async function handle(action, tab, body) {
+  async function admin(tab, body, res) {
+    const reading = readings.get(body.access)
+    requireValue(reading && reading.tab === tab && store.matches(reading.profile), 'changed')
+    const { profile, cts } = reading
+    requireValue((res && body.id === null) || cts.has(body.id), 'changed')
+    if (res) requireValue(body.confirmed === true)
+    else checkAction(body)
+    const client = await connect(profile, await select(tab, profile))
+    let streaming = false
+    try {
+      const state = await verifyTarget(client, reading, body.id)
+      if (profile.method === 'vault') store.check(tab)
+      if (!res) return await manage(client, state, body)
+      requireValue(body.id === null || state === 'running', 'state')
+      await consoleSessions.open(tab, profile, client, body, res)
+      streaming = true
+    } finally {
+      if (!streaming) client.destroy()
+    }
+  }
+  async function handle(action, tab, body, res) {
     requireValue(body && typeof body === 'object' && !Array.isArray(body))
-    store ??= openSshStore(directory, idleMs)
+    store ??= openSshStore(directory, idleMs, () => consoleSessions.close((p) => p.method === 'vault'))
     if (action.startsWith('/api/opnsense/'))
       return firewall.handle(action.slice('/api/opnsense/'.length), tab, body, store)
     action = action.slice('/api/ssh/'.length)
-    let added, agents, data
+    let added, agents, result
     switch (action) {
+      case 'ct':
+        return admin(tab, body)
+      case 'terminal/open':
+        return admin(tab, body, res)
       case 'status':
         break
       case 'agent':
@@ -178,40 +139,50 @@ export function sshConnector({
       }
       case 'remove':
         store.remove(tab, body.identity)
+        revoke((p) => p.method === 'vault' && p.identity === body.identity)
         break
       case 'inventory':
-        data = await inventory(tab, body)
+        result = await inventory(tab, body)
         break
       case 'forget':
         store.forget(destination(body))
+        revoke((p) => !store.matches(p))
         break
       default:
         throw new SshError('invalid')
     }
-    return { ...store.status(tab), added, agents, data }
+    return { ...store.status(tab), added, agents, ...result }
   }
   return {
     close() {
       firewall.close()
+      consoleSessions.close()
+      readings.clear()
       store?.close()
     },
-    async route(req, json) {
+    async route(req, json, res) {
       const tab = req.headers['x-pivert-tab']
       if (typeof tab !== 'string' || !/^[a-f0-9-]{36}$/.test(tab)) return json(403, {})
       let body
       try {
-        body = await readBody(req, 65536)
+        body = await readBody(req, req.url === '/api/ssh/ct' ? 2 * 1024 * 1024 : 65536)
       } catch {
         return json(400, { error: 'invalid' })
       }
-      if (busy) return json(409, { error: 'busy' })
-      busy = true
+      const input = req.url === '/api/ssh/terminal/input'
+      if (!input && busy) return json(409, { error: 'busy' })
+      if (!input) busy = true
       try {
-        return json(200, await handle(req.url, tab, body))
+        if (input) {
+          consoleSessions.input(tab, body, store)
+          return json(200, {})
+        }
+        const result = await handle(req.url, tab, body, res)
+        if (!res.headersSent) return json(200, result)
       } catch (error) {
         return json(422, { error: error instanceof SshError ? error.message : 'unavailable' })
       } finally {
-        busy = false
+        if (!input) busy = false
       }
     },
   }

@@ -31,13 +31,13 @@ L’interface `net0` du conteneur est passée du VLAN 20 au VLAN 10. Dans **Mon 
 | Documenter une intervention | [Exporte les cartes et les inventaires](docs/parc.md#dossier-technique) en HTML, Excel, CSV ou Draw.io. |
 | Partager les projets | [Héberge PiVErt en équipe](docs/serveur.md) et attribue les accès par client ou par projet. |
 
-Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons physiques et les trunks sur tes équipements. Les collecteurs lisent l’infrastructure et les simulations restent locales. Les [opérations Proxmox](docs/operations.md) sont expérimentales et désactivées par défaut. Elles exigent une activation explicite, un administrateur en mode serveur, un profil autorisé et un jeton distinct. En mode personnel, le [connecteur OPNsense](docs/distribution.md#règles-opnsense) accepte des identifiants API distincts pour créer des règles désactivées après confirmation.
+Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons physiques et les trunks sur tes équipements. Les collecteurs lisent l’infrastructure et les simulations restent locales. Les [opérations Proxmox en équipe](docs/operations.md) sont expérimentales et désactivées par défaut. Elles exigent une activation explicite, un administrateur en mode serveur, un profil autorisé et un jeton distinct. En mode personnel, [CT et Docker](docs/distribution.md#ct-et-docker) agit par SSH avec les droits du compte sélectionné. Le [connecteur OPNsense](docs/distribution.md#règles-opnsense) accepte des identifiants API distincts pour créer des règles désactivées après confirmation.
 
-**Version candidate 2.3.0-rc.4** · [Journal des versions](CHANGELOG.md) · [Feuille de route](ROADMAP.md) · [CLI et API](docs/integrations.md) · [Licence AGPL-3.0-only](#licence)
+[**Version stable 2.3.0**](https://github.com/tomasgosselin/pivert/releases/tag/v2.3.0) · [Journal des versions](CHANGELOG.md) · [Feuille de route](ROADMAP.md) · [CLI et API](docs/integrations.md) · [Licence AGPL-3.0-only](#licence)
 
 ## Démarrage rapide sur Windows x64
 
-Télécharge [PiVErt pour Windows](docs/distribution.md) ou [construis-le depuis les sources](#développement). Si tu utilises déjà PiVErt, enregistre ta carte et ferme l’ancienne version avant l’installation.
+Télécharge [le MSI pour Windows](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi) ou [l’exécutable portable](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.exe). Si tu utilises déjà PiVErt, enregistre ta carte et ferme l’ancienne version avant l’installation. Voir aussi les [autres plateformes](docs/distribution.md) et la [compilation depuis les sources](#développement).
 
 1. Double-clique sur **PiVErt-Windows-x64.msi**, lis la licence et accepte-la si tu es d’accord. Clique sur **Installer**, puis ouvre **Démarrer → PiVErt**. L’installation concerne ton compte Windows. Le serveur local démarre avec la fenêtre et s’arrête à sa fermeture. Pour un usage portable, ouvre **PiVErt-Windows-x64.exe**. L’archive ZIP contient aussi **Start.cmd** pour le navigateur. Node.js est inclus.
 2. Dans **Vue d’ensemble**, choisis **Connexion SSH**, **Importer un relevé** ou **Mon parc**. Si tu as déjà configuré un profil SSH, sélectionne-le et déverrouille le coffre si nécessaire. Pour lire les interfaces et les VLAN avec un accès administrateur existant, coche **Relevé détaillé par SSH** et examine le script avant de cliquer sur **Lire l’inventaire**.
@@ -50,7 +50,9 @@ Pour travailler sans donner de clé au gestionnaire, choisis **Importer un relev
 
 Pour lire régulièrement les instances d’un nœud, ouvre **Administration → [Connexion SSH](#inventaire-ssh-facultatif)** dans l’onglet du lanceur. Tu peux choisir une clé de l’agent Windows, en générer une dans un coffre chiffré ou en utiliser une seule fois.
 
-**Shell et consoles** ouvre le terminal Proxmox du nœud ou une console CT/VM dans le navigateur. Dans **Règles OPNsense**, importe la clé API du pare-feu, vérifie la règle et confirme sa création désactivée. Dans **Mises à jour**, vérifie les versions stables. La bibliothèque et le coffre restent dans `%USERPROFILE%\.pivert` par défaut. Consulte le [guide de migration](docs/distribution.md#pivert-desktop).
+Après une lecture avec un profil SSH d’administration mémorisé, ouvre **Administration → CT et Docker**. Sélectionne le CT, puis **Détecter Docker**. Tu peux aussi partir de sa fiche dans **Instances**. La page affiche les conteneurs, les images et les projets Compose. Les actions et l’enregistrement du YAML demandent confirmation. **Shell et consoles** ouvre un terminal SSH dans PiVErt pour le nœud ou un CT. Sous Windows, **Ouvrir dans PiVErt** affiche aussi les consoles officielles Proxmox, dont noVNC pour les VM. Voir le [guide de gestion](docs/distribution.md#ct-et-docker).
+
+Dans **Règles OPNsense**, importe la clé API du pare-feu, vérifie la règle et confirme sa création désactivée. Dans **Mises à jour**, vérifie les versions stables. La bibliothèque et le coffre restent dans `%USERPROFILE%\.pivert` par défaut. Consulte le [guide de migration](docs/distribution.md#pivert-desktop).
 
 Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310` pour Start.cmd et `127.0.0.1:4312` pour Desktop. Le lanceur choisit un port local libre si ce port est occupé. Rien à installer sur Proxmox. Le site ne s’ouvre pas aux autres appareils du LAN.
 
@@ -68,7 +70,9 @@ Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310`
 
 The standalone file accepts JSON imports and stores projects in your browser. The self-hosted server keeps projects in SQLite and supports scheduled collection, notifications and [team access](docs/serveur.md).
 
-On Windows x64, run **PiVErt-Windows-x64.msi** and open **PiVErt** from the Start menu, or launch **PiVErt-Windows-x64.exe** directly for portable use. Select **EN**. Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. **Shell and consoles** opens Proxmox in your browser. **OPNsense rules** uses separate API credentials and creates disabled rules after review. Enable and apply them in OPNsense. **Updates** checks for stable releases. Save your changes and close Desktop before running a newer MSI or replacing the portable executable.
+On Windows x64, run **PiVErt-Windows-x64.msi** and open **PiVErt** from the Start menu, or launch **PiVErt-Windows-x64.exe** directly for portable use. Select **EN**. Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. **OPNsense rules** uses separate API credentials and creates disabled rules after review. Enable and apply them in OPNsense. **Updates** checks for stable releases. Save your changes and close Desktop before running a newer MSI or replacing the portable executable.
+
+Read and open an inventory with a saved SSH admin profile, then select **CTs and Docker → Detect Docker**. Start, reboot or shut down an LXC container, manage Docker containers and images, or validate and edit a detected Compose file. Saving creates a backup inside the CT. Select **Up** separately to apply changes. **Shell and consoles** opens an interactive SSH terminal inside PiVErt for nodes and CTs. On Windows, **Open in PiVErt** also supports Proxmox web consoles, including noVNC for VMs. These actions run with your actual account permissions.
 
 If using **Start.cmd** from the ZIP, use the private link printed by the launcher. In **Overview**, select **SSH connection**, **Import report** or **My fleet**. **Detailed inventory over SSH** sends the bundled read-only script to Python 3 in an existing admin session. A key restricted to the resource list still returns a limited inventory. Save the map to reopen the latest revision in the same browser. Use the host selector to switch projects. **Open simulation** takes you to the separate deployment demo. The [installation guide](docs/distribution.md) also covers Linux, macOS and Docker.
 
@@ -174,7 +178,7 @@ Les règles brutes, adresses et commentaires du pare-feu restent sur le nœud. L
 | Métriques | Données d’exemple. Les mini-courbes et la valeur CPU sont illustratives. Les comptes, la RAM des invités actifs et les disques alloués suivent la simulation. |
 | Données | État local et 100 derniers événements dans `localStorage` par origine. Le comportement sous `file://` dépend du navigateur. Ne saisis aucun secret dans une image ou un champ de la démo. |
 
-Les exports JSON sont descriptifs. PiVErt ne télécharge aucune image, ne vérifie pas les registres et ne lance pas Compose. Les volumes, secrets, dépendances et prérequis réels restent à valider. Un CT OCI ne convient pas à toutes les images. Voir le [guide des conteneurs Proxmox](https://github.com/proxmox/pve-docs/blob/master/pct.adoc).
+Les exports JSON sont descriptifs. La simulation ne télécharge aucune image, ne vérifie pas les registres et ne lance pas Compose. Les volumes, secrets, dépendances et prérequis réels restent à valider. Un CT OCI ne convient pas à toutes les images. Voir le [guide des conteneurs Proxmox](https://github.com/proxmox/pve-docs/blob/master/pct.adoc).
 
 La simulation ne vérifie ni les équipements physiques ni l’ordre réel des règles, les routes, les états, le NAT, les autres ports, les sorties et IPv6. Elle ne configure ni DNS, ni certificats, ni reverse proxy. Une autorisation dans le plan décrit l’intention. Elle ne prouve pas qu’un flux réel passe ou qu’il est bloqué. Voir les [règles OPNsense](https://docs.opnsense.org/manual/firewall.html) et le [pare-feu Proxmox](https://github.com/proxmox/pve-docs/blob/master/pve-firewall.adoc).
 
@@ -218,7 +222,7 @@ Proxmox fournit cette liste de ressources y compris pour un hôte indépendant. 
 
 Une clé restreinte à la liste des ressources peut uniquement donner cet inventaire limité, même si tu coches l’option détaillée. Garde cette restriction. Pour la cartographie, importe un relevé ponctuel ou utilise un profil HTTPS en lecture seule dans [Mon parc](docs/parc.md). Le connecteur accepte aussi un rapport PiVErt filtré si la commande fixe du nœud en fournit déjà un. Ne délègue jamais un interpréteur Python privilégié à une clé dédiée.
 
-### Préparer l’accès
+### Préparer un accès réservé à l’inventaire
 
 - Utilise un compte de service et une clé OpenSSH dédiés. Dans **Autoriser une clé dédiée sur Proxmox**, PiVErt propose une ligne restreinte pour le fichier `authorized_keys` du compte saisi. Vérifie la commande et les permissions avant de l’ajouter. Une clé déjà autorisée sans restriction conserve ses autres droits.
 - [pvesh](https://github.com/proxmox/pve-docs/blob/master/pvesh.adoc) nécessite des droits root. Restreins la clé côté serveur à la seule commande d’inventaire, sans terminal ni redirection. Si tu délègues avec sudo, l’autorisation doit être limitée au chemin exact et aux arguments ci-dessus. Évite de déléguer tout `pvesh` ou un shell.
@@ -235,7 +239,7 @@ Le connecteur historique reste indépendant. Ouvre **Lire via le fichier** si tu
 - Copie [host.example.json](host.example.json) vers `host.local.json` à la racine et remplace les exemples. `host` est un nom DNS ou une IPv4. `port` et `opnsenseVmid` sont numériques. `identityFile` et `knownHostsFile` sont des chemins absolus sur le poste qui exécute Node.js. Le fichier est exclu de Git.
 - Conserve les clés et les empreintes hors du dépôt. Vérifie l’empreinte de l’hôte par un canal de confiance avant de l’ajouter à `known_hosts`. Pour un port particulier, utilise l’entrée `[hôte]:port`.
 - Le serveur utilise le client OpenSSH local, avec contrôle strict des empreintes et authentification par clé uniquement. Il ignore les alias du fichier SSH et refuse les invites interactives. Pour une clé protégée par phrase secrète, charge-la préalablement dans l’agent local accessible au processus. L’agent n’est pas transféré.
-- Le navigateur ne fournit ni hôte, ni chemin, ni commande. Le connecteur SSH se limite à la lecture. Les requêtes d’inventaire sont limitées à une à la fois, à 15 secondes et à 2 Mio de sortie.
+- Le navigateur ne fournit ni hôte, ni chemin, ni commande. Ce connecteur par fichier se limite à la lecture. Les requêtes d’inventaire sont limitées à une à la fois, à 15 secondes et à 2 Mio de sortie.
 
 ## Développement
 

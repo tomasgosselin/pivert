@@ -44,7 +44,7 @@ function unseal(key, row, aad = context) {
 
 // Separate from projects, their backups, activity journal and API exports.
 // Only ciphertext and public connection settings ever reach SQLite.
-export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
+export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const file = join(directory, 'ssh.sqlite')
   closeSync(openSync(file, 'a', 0o600))
@@ -81,6 +81,7 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
     clearTimeout(timer)
     key?.fill(0)
     key = owner = expires = undefined
+    onLock()
   }
   function touch() {
     clearTimeout(timer)
@@ -166,6 +167,10 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
     check(tab) {
       requireValue(active(tab), 'locked')
     },
+    terminalActivity(tab) {
+      requireValue(active(tab), 'locked')
+      touch()
+    },
     firewalls(tab) {
       return active(tab)
         ? appliances(tab).map(({ id, profile }) => ({ id, origin: profile.origin }))
@@ -220,6 +225,13 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000) {
       return entry
     },
     pin,
+    matches({ host, port, user, method, identity, hostKey }) {
+      return !!db
+        .prepare(
+          'SELECT 1 FROM profiles WHERE host=? AND port=? AND user=? AND method=? AND identity=? AND hostKey=?',
+        )
+        .get(host, port, user, method, identity, hostKey)
+    },
     remember({ host, port, user, opnsenseVmid, hostKey, method, identity, detailed }) {
       db.exec('BEGIN IMMEDIATE')
       try {

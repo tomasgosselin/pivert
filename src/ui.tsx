@@ -64,6 +64,9 @@ export const pages = {
   get terminal() {
     return l('Shell et consoles', 'Shell and consoles')
   },
+  get containers() {
+    return l('CT et Docker', 'CTs and Docker')
+  },
   get updates() {
     return l('Mises à jour', 'Updates')
   },

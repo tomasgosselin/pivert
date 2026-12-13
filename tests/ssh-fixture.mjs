@@ -66,6 +66,7 @@ export async function fixture({ idleMs, app = makeServer } = {}) {
           events.forwarded++
           reject()
         })
+        if (auth.session) return auth.session(session)
         session.on('exec', (allow, _, info) => {
           events.commands.push(info.command)
           const stream = allow()

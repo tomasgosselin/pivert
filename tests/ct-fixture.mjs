@@ -1,0 +1,163 @@
+import { createHash } from 'node:crypto'
+import { fixture } from './ssh-fixture.mjs'
+import { command } from '../server/inventory.mjs'
+import { fingerprint } from '../server/ssh-keys.mjs'
+
+const sha = (value) => createHash('sha256').update(value).digest('hex')
+export const container = 'c'.repeat(64)
+
+export async function ctFixture() {
+  const f = await fixture()
+  f.auth.users = [f.keys[0]]
+  const profile = {
+    ...f.target,
+    method: 'agent',
+    identity: fingerprint(f.keys[0].getPublicSSH()),
+    remember: true,
+  }
+  const state = {
+    host: 'pve-lab',
+    name: 'services-web',
+    power: 'running',
+    pty: [],
+    input: '',
+    closed: 0,
+    file: 'services:\n  web:\n    image: nginx:alpine\n# private-setting\n',
+    path: '/opt/web/compose.yaml',
+    plugin: true,
+    restricted: false,
+    invalid: false,
+    logs: 'Listening on port 80',
+    error: 0,
+  }
+  const reply = (cmd, input) => {
+    if (cmd === command || state.restricted)
+      return [
+        JSON.stringify([
+          { type: 'node', node: state.host },
+          {
+            type: 'lxc',
+            node: state.host,
+            vmid: 121,
+            name: state.name,
+            status: state.power,
+            maxcpu: 2,
+            maxmem: 2 ** 31,
+            maxdisk: 32 * 2 ** 30,
+          },
+          { type: 'lxc', node: state.host, vmid: 122, name: 'archive', status: 'stopped' },
+          { type: 'qemu', node: state.host, vmid: 150, name: 'vm-lab', status: 'running' },
+          { type: 'lxc', node: state.host, vmid: 170, name: 'template', template: 1 },
+        ]),
+      ]
+    if (cmd === '/usr/sbin/pct status 121') return ['status: ' + state.power + '\n']
+    if (cmd === '/usr/sbin/pct status 122') return ['status: stopped\n']
+    if (/^\/usr\/sbin\/pct (start|shutdown|reboot) 121$/.test(cmd)) {
+      state.power = cmd.includes('shutdown') ? 'stopped' : 'running'
+      return ['']
+    }
+    if (!cmd.startsWith('/usr/sbin/pct exec 121 -- ')) return ['', 1]
+    if (cmd.includes("'docker' 'ps'"))
+      return [
+        [
+          [
+            container,
+            'web-proxy-1',
+            'nginx:alpine',
+            'running',
+            'Up 12 hours',
+            '0.0.0.0:8080->80/tcp',
+            'web',
+            'proxy',
+            '/opt/web',
+            state.path,
+          ],
+          [
+            'd'.repeat(64),
+            'web-cache-1',
+            'redis:7',
+            'running',
+            'Up 12 hours',
+            '6379/tcp',
+            'web',
+            'cache',
+            '/opt/web',
+            state.path,
+          ],
+          [
+            'e'.repeat(64),
+            'db-backup',
+            'alpine:3',
+            'exited',
+            'Exited (0) 3 hours ago',
+            '',
+            '',
+            '',
+            '',
+            '',
+          ],
+        ]
+          .map((row) => JSON.stringify(row))
+          .join('\n'),
+        state.error,
+      ]
+    if (cmd.includes("'docker' 'image' 'ls'"))
+      return [
+        [
+          ['nginx', 'alpine', '51 MB'],
+          ['redis', '7', '119 MB'],
+          ['alpine', '3', '8 MB'],
+          ['<none>', '<none>', '75 MB'],
+        ]
+          .map(([repo, tag, size]) =>
+            JSON.stringify(['sha256:' + sha(repo), repo, tag, size, '2 weeks ago']),
+          )
+          .join('\n'),
+      ]
+    if (cmd.includes('compose version')) return [state.plugin ? '2.39.1\n' : '']
+    if (cmd.includes("'docker' 'logs'")) return [state.logs]
+    if (cmd.includes("'head' '-c'")) return [state.file]
+    if (cmd.includes('mktemp')) {
+      if (!cmd.includes("'" + sha(state.file) + "' '" + sha(input) + "'")) return ['', 42]
+      if (state.invalid) return ['', 44]
+      state.file = input
+      return [state.path + '.bak-ABCD12']
+    }
+    if (cmd.includes("'config' '-q'") && state.invalid) return ['', 1]
+    if (cmd.includes('readlink -f') || cmd.includes("'docker'")) return ['']
+    return ['', 1]
+  }
+  f.auth.session = (session) => {
+    session.on('pty', (accept, reject, info) => {
+      if (state.restricted) return reject()
+      state.pty.push(info)
+      accept()
+    })
+    session.on('window-change', (_, __, info) => state.pty.push(info))
+    const shell = (stream) => {
+      stream.on('error', () => {})
+      stream.write('PiVErt lab\r\n$ ')
+      stream.on('data', (chunk) => {
+        state.input += chunk.toString()
+        stream.write(chunk)
+      })
+      stream.once('close', () => state.closed++)
+    }
+    session.on('shell', (allow) => shell(allow()))
+    session.on('exec', (allow, _, { command: cmd }) => {
+      f.events.commands.push(cmd)
+      const stream = allow()
+      if (cmd === '/usr/sbin/pct enter 121') return shell(stream)
+      const chunks = []
+      stream.on('data', (chunk) => chunks.push(chunk))
+      stream.once('end', () => {
+        const [output, code = 0] = reply(cmd, Buffer.concat(chunks).toString())
+        if (code) stream.stderr.write('private-setting')
+        stream.write(output)
+        stream.exit(code)
+        stream.end()
+      })
+    })
+  }
+  return { ...f, state, profile }
+}

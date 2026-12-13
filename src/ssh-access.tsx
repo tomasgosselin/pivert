@@ -308,7 +308,10 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
           ? profiles.find((p) => p.host === host.toLowerCase().replace(/\.$/, '') && p.port === port)
           : undefined
         if (saved) setProfile(saved)
-        onRead({ ...data, requestedVmid: opnsenseVmid }, saved && { ...saved, detailed })
+        onRead(
+          { ...data, requestedVmid: opnsenseVmid },
+          saved && { ...saved, detailed, access: result.access },
+        )
       }
     } catch (reason) {
       const code = (reason as Error).message

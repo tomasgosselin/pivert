@@ -1,8 +1,8 @@
 # Retrouver les versions de PiVErt
 
-Chaque jalon renvoie au commit qui contient son code et son numéro dans `package.json`. Le [journal](../CHANGELOG.md) décrit les changements. Les tags annotés restent locaux tant qu’une publication n’a pas été décidée. Les liens fonctionnent avec les commits de [la branche de développement](https://github.com/tomasgosselin/pivert/commits/codex/roadmap) sans nécessiter de tag distant.
+Chaque jalon renvoie à son code. Le [journal](../CHANGELOG.md) décrit les changements. Les [versions stables publiées sur GitHub](https://github.com/tomasgosselin/pivert/releases/latest) sont détectées dans **Administration → Mises à jour**.
 
-| Version | Commit | Ce qui change |
+| Version | Référence | Ce qui change |
 | --- | --- | --- |
 | v1.0.0 | [aaca575db0](https://github.com/tomasgosselin/pivert/commit/aaca575db09f15c7939f569a6a80f92a22459086265d0aab646c2fefbe33abee) | Compilation, tests et contributions |
 | v1.1.0 | [4ed5976c99](https://github.com/tomasgosselin/pivert/commit/4ed5976c9923f7f9a8ee9f018ba45ec79b75c1b1f3a4bd7caf076955c4941d09) | Sauvegarde des cartes et restauration des révisions |
@@ -19,6 +19,7 @@ Chaque jalon renvoie au commit qui contient son code et son numéro dans `packag
 | v2.2.0-rc.1 | [9c45216f9a](https://github.com/tomasgosselin/pivert/commit/9c45216f9a6ba6c28d2503e576fda932252753558665fe67e257bb2f2aae1cfc) | API, CLI, sauvegarde de PiVErt et intégrations |
 | v2.3.0-rc.1 | [72549c4546](https://github.com/tomasgosselin/pivert/commit/72549c4546858906c4c6ff3d58599424a7ae63ba8964531a26b89c423d271ccf) | Paquets multiplateformes et automatisation de la publication |
 | v2.3.0-rc.2 | [d837d3c7f6](https://github.com/tomasgosselin/pivert/commit/d837d3c7f6f184cd530e2dab102426385dc388122fd450b44ffe2ea21cbafa88) | Cartes inter-hôtes, démo, audit, compatibilité, LDAPS et OpenID Connect |
+| v2.3.0 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.3.0) | PiVErt Desktop, installation MSI, gestion des CT et de Docker, éditeur Compose et consoles intégrées |
 
 ## Comparer ou consulter une version
 

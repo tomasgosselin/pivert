@@ -222,7 +222,7 @@ export function makeServer({
       }
       if (req.url.startsWith('/api/ssh/') || req.url.startsWith('/api/opnsense/')) {
         if (!ssh || req.method !== 'POST' || req.headers.origin !== origin) return json(403, {})
-        return ssh.route(req, json)
+        return ssh.route(req, json, res)
       }
       const status = req.url === '/api/status' && req.method === 'GET'
       const sync = req.url === '/api/inventory' && req.method === 'POST' && req.headers.origin === origin

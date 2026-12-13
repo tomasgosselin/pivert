@@ -11,6 +11,7 @@ import {
   Folders,
   AppWindow,
   Boxes,
+  Container,
   PanelLeft,
   BookOpen,
   Check,
@@ -76,12 +77,13 @@ const Projects = lazy(() => import('./Projects.tsx'))
 const SSH = lazy(() => import('./ssh.tsx'))
 const Opnsense = lazy(() => import('./Opnsense.tsx'))
 const Administration = lazy(() => import('./Administration.tsx'))
-const personal = (page: Page) => ['terminal', 'opnsense', 'updates'].includes(page)
+const Containers = lazy(() => import('./Containers.tsx'))
+const personal = (page: Page) => ['containers', 'terminal', 'opnsense', 'updates'].includes(page)
 const storageKey = 'pve-manager.demo.v1'
 const groups: [string, Page[]][] = [
   ['Infrastructure', ['home', 'projects', 'explore', 'instances', 'storage']],
   ['Réseau', ['map', 'zones', 'firewall', 'opnsense']],
-  ['Administration', ['ssh', 'terminal', 'updates']],
+  ['Administration', ['ssh', 'containers', 'terminal', 'updates']],
 ]
 const demoGroups: [string, Page[]][] = [
   ['Simulation', ['home', 'instances', 'catalog']],
@@ -101,6 +103,7 @@ const icons = {
   ssh: KeyRound,
   opnsense: BrickWall,
   terminal: SquareTerminal,
+  containers: Container,
   updates: DownloadCloud,
   storage: HardDrive,
   firewall: Shield,
@@ -464,7 +467,7 @@ function Dialogs({
 function App() {
   const user = useContext(UserContext)
   const { ssh } = useContext(RuntimeContext)
-  const [terminalGuest, selectGuest] = useState<number>()
+  const [adminGuest, selectGuest] = useState<number>()
   const [lang, changeLang] = useState(language)
   useLayoutEffect(() => {
     setLanguage(lang)
@@ -516,7 +519,7 @@ function App() {
     window.scrollTo(0, 0)
   }
   const go = (next: Page, guestId?: number) => {
-    selectGuest(next === 'terminal' ? guestId : undefined)
+    selectGuest(next === 'terminal' || next === 'containers' ? guestId : undefined)
     navigate(next, demo)
   }
   const switchMode = (simulation: boolean, next: Page = 'home') => {
@@ -641,7 +644,13 @@ function App() {
             <span className="divider" />
             {personal(page) ? (
               <span className="tag neutral">
-                {page === 'opnsense' ? 'API HTTPS' : page === 'terminal' ? 'Proxmox VE' : 'PiVErt'}
+                {page === 'opnsense'
+                  ? 'API HTTPS'
+                  : page === 'containers'
+                    ? 'SSH · LXC'
+                    : page === 'terminal'
+                      ? 'Proxmox VE'
+                      : 'PiVErt'}
               </span>
             ) : demo || (board.report.sample && !fleet && page !== 'ssh') ? (
               <button className="mode" onClick={() => open({ type: 'host' })}>
@@ -729,19 +738,26 @@ function App() {
                 </Notice>
               ) : page === 'opnsense' ? (
                 <Opnsense />
+              ) : page === 'containers' ? (
+                <Containers
+                  key={(activeHost.profile?.access ?? '') + '-' + adminGuest}
+                  guestId={adminGuest}
+                  board={board}
+                  host={activeHost}
+                />
               ) : page === 'terminal' || page === 'updates' ? (
                 <Administration
                   key={
                     page +
                     '-' +
-                    (terminalGuest ?? '') +
+                    (adminGuest ?? '') +
                     '-' +
                     (library.active?.id ?? '') +
                     '-' +
                     board.report.name
                   }
                   page={page}
-                  guestId={terminalGuest}
+                  guestId={adminGuest}
                   board={board}
                   host={activeHost}
                   project={library.active?.id}

@@ -42,6 +42,8 @@ const notices = await Promise.all(
     'lucide-react/LICENSE',
     '@fontsource-variable/inter/LICENSE',
     'simple-icons/LICENSE.md',
+    '@xterm/xterm/LICENSE',
+    '@xterm/addon-fit/LICENSE',
   ].map(async (name) => name + '\n' + (await readFile(resolve('node_modules', name), 'utf8'))),
 )
 notices.unshift(

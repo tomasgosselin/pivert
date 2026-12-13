@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { lazy, useState, useEffect } from 'react'
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -12,9 +12,11 @@ import {
 } from 'lucide-react'
 import type { Board } from './exploration.ts'
 import type { Host } from './useHost.tsx'
-import { Heading, Notice, pages } from './ui.tsx'
+import { Heading, Notice, pages, useUI } from './ui.tsx'
 import { l } from './locale.ts'
 import { launched, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
+
+const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 
 type Release = {
   latest: string | null
@@ -74,10 +76,16 @@ function Updates() {
           <div role="status" className="adm-result">
             <b>
               {!release.latest
-                ? l('Aucune version stable accessible.', 'No stable release available.')
+                ? l(
+                    'Aucune version stable publiée sur GitHub. Les préversions et les compilations de test sont exclues.',
+                    'No stable release published on GitHub. Previews and test builds are excluded.',
+                  )
                 : release.available
                   ? l('Nouvelle version disponible', 'New release available')
-                  : l('Aucune version stable plus récente.', 'No newer stable release.')}{' '}
+                  : l(
+                      'PiVErt est à jour. Dernière version stable',
+                      'PiVErt is up to date. Latest stable release',
+                    )}{' '}
               {release.latest}
             </b>
             {release.desktop && (
@@ -170,6 +178,8 @@ export default function Administration(props: Props) {
   return props.page === 'updates' ? <Updates /> : <Terminal {...props} />
 }
 function Terminal({ board, host, guestId, project }: Props) {
+  const { go } = useUI()
+  const [connected, show] = useState(false)
   const valid = !board.report.sample && ['ssh', 'report'].includes(board.origin)
   const guests = valid ? board.report.guests : []
   const pref = project
@@ -213,15 +223,81 @@ function Terminal({ board, host, guestId, project }: Props) {
       ? server + '/?' + params
       : undefined
   const external = { target: '_blank', rel: 'noopener noreferrer' }
+  const desktop = !!(window as Window & { chrome?: { webview?: unknown } }).chrome?.webview
+  function rememberAddress() {
+    if (remember && pref && server && url)
+      try {
+        localStorage.setItem(pref, server)
+      } catch {
+        warn(true)
+      }
+  }
   return (
     <>
       <Heading
         title={pages.terminal}
         subtitle={l(
-          'Ouvre le terminal du nœud ou la console d’une instance dans ton navigateur.',
-          'Open the node shell or a guest console in your browser.',
+          'Choisis le nœud ou une instance. Les commandes agissent sur la machine sélectionnée.',
+          'Choose the node or a guest. Commands affect the selected machine.',
         )}
       />
+      <section className="panel adm-panel">
+        <div className="adm-grid">
+          <label>
+            {l('Console à ouvrir', 'Console to open')}
+            <select value={selection} onChange={(e) => choose(e.target.value)}>
+              <option value="">{l('Shell du nœud', 'Node shell')}</option>
+              {guests.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.kind} {g.id} · {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="adm-stack">
+            {type === 'kvm' ? (
+              <p>
+                {l(
+                  'Utilise la console graphique noVNC de Proxmox ci-dessous.',
+                  'Use the Proxmox noVNC graphical console below.',
+                )}
+              </p>
+            ) : host.profile?.access && (!selection || selected) ? (
+              <>
+                <small>
+                  SSH · {host.profile.user}@{host.profile.host}:{host.profile.port} · {board.report.name}
+                </small>
+                <div className="actions">
+                  <button className="primary" onClick={() => show(true)}>
+                    <SquareTerminal size={16} />{' '}
+                    {l('Ouvrir la console intégrée', 'Open built-in console')}
+                  </button>
+                  {selected && (
+                    <button className="secondary" onClick={() => go('containers', selected.id)}>
+                      {pages.containers}
+                    </button>
+                  )}
+                </div>
+                {connected && (
+                  <TerminalWindow profile={host.profile} guest={selected} close={() => show(false)} />
+                )}
+              </>
+            ) : (
+              <>
+                <small>
+                  {l(
+                    'Pour le terminal intégré du nœud et des CT, ouvre un relevé avec un profil SSH mémorisé.',
+                    'For the built-in node and CT terminal, open a live inventory with a saved SSH profile.',
+                  )}
+                </small>
+                <button className="link" onClick={() => go('ssh')}>
+                  {pages.ssh}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
       <section className="panel adm-split">
         <div className="adm-panel">
           <h2>
@@ -257,17 +333,6 @@ function Terminal({ board, host, guestId, project }: Props) {
               maxLength={100}
             />
           </label>
-          <label>
-            {l('Console à ouvrir', 'Console to open')}
-            <select value={selection} onChange={(e) => choose(e.target.value)}>
-              <option value="">{l('Shell du nœud', 'Node shell')}</option>
-              {guests.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.kind} {g.id} · {g.name}
-                </option>
-              ))}
-            </select>
-          </label>
           {!valid && (
             <small>
               {l(
@@ -302,10 +367,15 @@ function Terminal({ board, host, guestId, project }: Props) {
             </small>
           </div>
           <p>
-            {l(
-              'Connecte-toi d’abord dans Proxmox avec ton compte habituel. La console utilise tes droits Proxmox et peut modifier le système. PiVErt ne transmet aucune clé SSH.',
-              'Sign in to Proxmox first with your own account. The console uses your Proxmox permissions and can change the system. PiVErt sends no SSH key.',
-            )}
+            {desktop
+              ? l(
+                  'Dans la fenêtre PiVErt, utilise « Proxmox VE » pour te connecter, puis « Console ». Si ton fournisseur de connexion nécessite une autre adresse, utilise le navigateur.',
+                  'In the PiVErt window, select “Proxmox VE” to sign in, then “Console”. If your sign-in provider needs a separate address, use the browser.',
+                )
+              : l(
+                  'Connecte-toi d’abord dans Proxmox avec ton compte habituel. La console utilise tes droits Proxmox et peut modifier le système. PiVErt ne transmet aucune clé SSH.',
+                  'Sign in to Proxmox first with your own account. The console uses your Proxmox permissions and can change the system. PiVErt sends no SSH key.',
+                )}
           </p>
           {selected?.metrics?.status === 'stopped' && (
             <Notice>
@@ -313,6 +383,17 @@ function Terminal({ board, host, guestId, project }: Props) {
             </Notice>
           )}
           <div className="actions">
+            {desktop && (
+              <a
+                {...external}
+                className="primary"
+                aria-disabled={!url}
+                href={url ? url + '#pivert-console' : undefined}
+                onClick={rememberAddress}
+              >
+                <SquareTerminal size={16} /> {l('Ouvrir dans PiVErt', 'Open in PiVErt')}
+              </a>
+            )}
             {server && (
               <a {...external} className="secondary" href={server + '/'}>
                 {l('Ouvrir Proxmox', 'Open Proxmox')} <ExternalLink size={15} />
@@ -320,19 +401,16 @@ function Terminal({ board, host, guestId, project }: Props) {
             )}
             <a
               {...external}
-              className="primary"
+              className={desktop ? 'secondary' : 'primary'}
               aria-disabled={!url}
               href={url}
-              onClick={() => {
-                if (remember && pref && server && url)
-                  try {
-                    localStorage.setItem(pref, server)
-                  } catch {
-                    warn(true)
-                  }
-              }}
+              onClick={rememberAddress}
             >
-              {selected ? l('Ouvrir la console', 'Open console') : l('Ouvrir le shell', 'Open shell')}
+              {desktop
+                ? l('Dans le navigateur', 'Open in browser')
+                : selected
+                  ? l('Ouvrir la console', 'Open console')
+                  : l('Ouvrir le shell', 'Open shell')}
               <ArrowUpRight size={16} />
             </a>
           </div>

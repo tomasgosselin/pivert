@@ -1,0 +1,232 @@
+.ct-select,
+.ct-metrics,
+.ct-head,
+.ct-row,
+.ct-progress,
+.ct-result,
+.ct-filters .adm-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ct-select {
+  flex-direction: row;
+  color: var(--accent-text);
+  max-width: 100%;
+  min-width: 0;
+}
+.ct-select select {
+  color: var(--fg);
+  font-size: 14px;
+  min-width: 0;
+  width: clamp(235px, 24vw, 350px);
+}
+.ct-head,
+.ct-row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 20px 22px;
+  overflow-wrap: anywhere;
+}
+.ct-head h2 {
+  font-size: 20px;
+  flex-wrap: wrap;
+}
+.ct-head .adm-stack {
+  gap: 4px;
+}
+.ct-head .icon-btn {
+  width: 27px;
+  height: 27px;
+}
+.ct-metrics {
+  gap: clamp(20px, 4vw, 60px);
+  flex-wrap: wrap;
+}
+.ct-metrics > div,
+.ct-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ct-metrics b {
+  font-weight: 560;
+  font-size: 15px;
+}
+.ct-tools,
+.ct-pull,
+.ct-row {
+  border-top: 1px solid var(--line);
+  padding: 14px 22px;
+}
+.ct-tools {
+  background: var(--canvas);
+}
+.ct-description {
+  padding: 0 22px 20px;
+}
+.ct-filters {
+  padding: 4px 22px 18px;
+}
+.ct-filters .adm-tabs button {
+  padding: 6px 12px;
+  gap: 7px;
+  justify-content: center;
+  flex: auto;
+  white-space: nowrap;
+}
+.ct-filters .adm-tabs span {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.ct-filters .search-field {
+  max-width: 100%;
+  min-width: 0;
+}
+.ct-filters input {
+  width: 165px;
+}
+.ct-pull {
+  background: var(--canvas);
+}
+.ct-pull input {
+  max-width: 430px;
+  min-width: 140px;
+  flex: 1;
+}
+.ct-info {
+  min-width: 0;
+  flex: 1 1 270px;
+  align-items: flex-start;
+}
+.ct-info h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.ct-info .link {
+  text-align: left;
+  color: var(--accent-text);
+  white-space: normal;
+}
+.ct-info code {
+  font-size: 13px;
+  color: var(--secondary-text);
+}
+.ct-row .actions .link {
+  margin-right: 8px;
+}
+.ct-row .secondary {
+  padding: 0 11px;
+  min-height: 33px;
+}
+.ct-empty {
+  padding: 28px;
+  text-align: center;
+  border-top: 1px solid var(--line);
+}
+.ct-progress,
+.ct-result {
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.ct-result {
+  color: var(--accent-text);
+}
+.ct-progress svg {
+  animation: ct-spin 1.4s linear infinite;
+}
+@keyframes ct-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+dialog.wide:has(.ct-editor) {
+  width: min(980px, calc(100% - 24px));
+}
+.ct-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.ct-editor textarea,
+.ct-logs {
+  width: 100%;
+  font:
+    14px/1.6 Consolas,
+    monospace;
+  color: var(--fg);
+  background: var(--canvas);
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  padding: 14px;
+  tab-size: 2;
+  min-height: 160px;
+  height: clamp(175px, 45dvh, 580px);
+  resize: vertical;
+}
+.ct-logs {
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+@media (max-width: 740px) {
+  .ct-select {
+    width: 100%;
+  }
+  .ct-select select,
+  .ct-filters .search-field {
+    width: 100%;
+  }
+  .ct-filters .adm-tabs {
+    width: 100%;
+    min-width: 0;
+  }
+  .ct-filters .adm-tabs button {
+    padding: 7px 3px;
+    gap: 4px;
+    flex: auto;
+  }
+  .ct-tools,
+  .ct-head,
+  .ct-pull,
+  .ct-row {
+    padding: 14px;
+  }
+  .ct-filters {
+    padding: 0 14px 14px;
+  }
+  .ct-row .actions {
+    width: 100%;
+  }
+  .ct-tools .secondary {
+    padding: 0 10px;
+  }
+  .ct-metrics {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 520px) {
+  .ct-filters .adm-tabs svg {
+    display: none;
+  }
+  .ct-filters .adm-tabs button {
+    font-size: 12px;
+  }
+  .ct-tools .actions,
+  .ct-tools .secondary {
+    flex: 1 1 auto;
+  }
+  .ct-manager .panel-head {
+    padding: 14px;
+  }
+  .ct-manager .primary,
+  .ct-manager .secondary {
+    white-space: normal;
+  }
+}

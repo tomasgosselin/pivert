@@ -17,7 +17,7 @@ internal sealed class Desktop : Form
     readonly string profile;
     Process server;
     Uri origin;
-    bool dirty, closing;
+    bool dirty, editing, closing;
     int result;
 
     [STAThread]
@@ -60,8 +60,8 @@ internal sealed class Desktop : Form
         Controls.Add(pane);
         Shown += Start;
         FormClosing += (s, e) => {
-            if (dirty && !test && e.CloseReason == CloseReason.UserClosing &&
-                MessageBox.Show(this, "La carte contient des changements non enregistrés. Fermer sans enregistrer ?\nClose without saving the map?",
+            if ((dirty || editing) && !test && e.CloseReason == CloseReason.UserClosing &&
+                MessageBox.Show(this, "Des modifications ne sont pas enregistrées. Fermer sans enregistrer ?\nClose without saving changes?",
                     "PiVErt", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 e.Cancel = true;
             else closing = true;
@@ -82,6 +82,68 @@ internal sealed class Desktop : Form
         return Uri.TryCreate(address, UriKind.Absolute, out value)
             && value.GetLeftPart(UriPartial.Authority) == origin.GetLeftPart(UriPartial.Authority)
             && value.AbsolutePath == "/";
+    }
+
+    static bool ConsoleLink(Uri dest)
+    {
+        return dest.Scheme == "https" && dest.UserInfo.Length == 0 && dest.AbsolutePath == "/"
+            && dest.Fragment == "#pivert-console"
+            && Regex.IsMatch(dest.Query, @"^\?console=(shell&xtermjs=1&node=[A-Za-z0-9._-]{1,100}|(lxc&xtermjs|kvm&novnc)=1&node=[A-Za-z0-9._-]{1,100}&vmid=[1-9]\d{2,8})$");
+    }
+
+    // The remote UI gets an InPrivate profile, separate from PiVErt's local
+    // page. No host bridge, injected login, or certificate exceptions.
+    async Task OpenConsole(Uri dest, CoreWebView2Environment env)
+    {
+        var authority = dest.GetLeftPart(UriPartial.Authority);
+        var url = dest.GetLeftPart(UriPartial.Query);
+        var window = new Form {
+            Text = "PiVErt · Proxmox VE · " + authority, Icon = Icon,
+            StartPosition = FormStartPosition.CenterParent, Size = Size, MinimumSize = new Size(640, 440)
+        };
+        var view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+        var bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top };
+        bar.Items.Add(new ToolStripLabel(authority));
+        window.Controls.Add(view);
+        window.Controls.Add(bar);
+        if (test) { window.Opacity = 0; window.ShowInTaskbar = false; }
+        window.Show(this);
+        try {
+            var options = env.CreateCoreWebView2ControllerOptions();
+            options.ProfileName = "Proxmox";
+            options.IsInPrivateModeEnabled = true;
+            await view.EnsureCoreWebView2Async(env, options);
+            if (window.IsDisposed || closing) return;
+            var web = view.CoreWebView2;
+            web.Settings.IsWebMessageEnabled = false;
+            web.Settings.AreHostObjectsAllowed = false;
+            web.Settings.IsPasswordAutosaveEnabled = false;
+            web.Settings.IsGeneralAutofillEnabled = false;
+            web.Settings.AreDevToolsEnabled = false;
+            web.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            web.NewWindowRequested += (s, e) => e.Handled = true;
+            web.DownloadStarting += (s, e) => e.Cancel = true;
+            EventHandler<CoreWebView2NavigationStartingEventArgs> restrict = (s, e) => {
+                Uri target;
+                if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out target) || target.UserInfo.Length != 0 ||
+                    target.GetLeftPart(UriPartial.Authority) != authority) e.Cancel = true;
+            };
+            web.NavigationStarting += restrict;
+            web.FrameNavigationStarting += restrict;
+            bar.Items.Add(new ToolStripSeparator());
+            bar.Items.Add("Proxmox VE", null, (s, e) => web.Navigate(authority + "/"));
+            bar.Items.Add("Console", null, (s, e) => web.Navigate(url));
+            if (test) {
+                if (!web.Profile.IsInPrivateModeEnabled) throw new InvalidOperationException();
+                window.Close();
+                return;
+            }
+            web.Navigate(url);
+        } catch {
+            if (!window.IsDisposed) window.Close();
+            if (test) throw;
+            if (!closing) MessageBox.Show(this, "Console indisponible. Utilise le navigateur.\nConsole unavailable. Use the browser.", "PiVErt");
+        }
     }
 
     async void Start(object sender, EventArgs args)
@@ -126,12 +188,16 @@ internal sealed class Desktop : Form
             web.Settings.AreBrowserAcceleratorKeysEnabled = false;
             web.NavigationStarting += (s, e) => { if (!Local(e.Uri)) e.Cancel = true; };
             web.FrameNavigationStarting += (s, e) => e.Cancel = true;
-            web.NewWindowRequested += (s, e) => {
+            web.NewWindowRequested += async (s, e) => {
                 e.Handled = true;
                 Uri dest;
                 if (!test && e.IsUserInitiated && Local(web.Source) &&
                     Uri.TryCreate(e.Uri, UriKind.Absolute, out dest) && dest.Scheme == "https" && dest.UserInfo.Length == 0)
                 {
+                    if (ConsoleLink(dest)) {
+                        await OpenConsole(dest, env);
+                        return;
+                    }
                     try { Process.Start(new ProcessStartInfo(dest.AbsoluteUri) { UseShellExecute = true }); }
                     catch { MessageBox.Show(this, "Impossible d’ouvrir le navigateur.", "PiVErt"); }
                 }
@@ -140,11 +206,16 @@ internal sealed class Desktop : Form
                 if (!Local(e.Source)) return;
                 if (e.WebMessageAsJson == "\"dirty\"") dirty = true;
                 if (e.WebMessageAsJson == "\"saved\"") dirty = false;
+                if (e.WebMessageAsJson == "\"compose-dirty\"") editing = true;
+                if (e.WebMessageAsJson == "\"compose-clean\"") editing = false;
             };
             web.Navigate(url);
             if (test)
             {
                 result = 22;
+                var mock = new Uri("https://pve.example.invalid:8006/?console=kvm&novnc=1&node=lab&vmid=150#pivert-console");
+                if (!ConsoleLink(mock)) throw new InvalidDataException();
+                await OpenConsole(mock, env);
                 for (int i = 0; i < 120; i++)
                 {
                     await Task.Delay(200);

@@ -7,7 +7,7 @@ export type Inventory = Omit<Report, 'guests'> &
     requestedVmid?: number | null
     guests: (Guest & Usage & { firewall: boolean; active: boolean; status: string })[]
   }
-export type ReadProfile = Profile & { detailed: boolean }
+export type ReadProfile = Profile & { detailed: boolean; access?: string }
 export type ReceiveInventory = (data?: Inventory, profile?: ReadProfile) => void
 export function sshReport(data: Inventory): Report {
   const { metrics, storage, firewall, collectedAt } = data
@@ -32,7 +32,12 @@ export type VaultStatus = {
   keys: Identity[]
   profiles: Profile[]
 }
-export type Reply = VaultStatus & { agents?: Identity[]; added?: Identity; data?: Inventory }
+export type Reply = VaultStatus & {
+  agents?: Identity[]
+  added?: Identity
+  data?: Inventory
+  access?: string
+}
 
 // Remove the private launcher fragment before the router and any share/export UI
 // read location. No key, passphrase or launch capability in browser storage.
@@ -53,9 +58,10 @@ const tab = launch ? crypto.randomUUID() : ''
 export async function sshRequest(action: string, body: object): Promise<Reply> {
   return privateRequest('ssh/' + action, body)
 }
-export async function privateRequest<T>(path: string, body: object): Promise<T> {
+export async function privateResponse(path: string, body: object, signal?: AbortSignal) {
   if (!launch) throw new Error('launch')
   const response = await fetch('/api/' + path, {
+    signal,
     method: 'POST',
     cache: 'no-store',
     redirect: 'error',
@@ -68,9 +74,11 @@ export async function privateRequest<T>(path: string, body: object): Promise<T> 
     body: JSON.stringify(body),
   })
   if (response.status === 403) throw new Error('launch')
-  const answer = await response.json()
-  if (!response.ok) throw new Error(answer.error)
-  return answer
+  if (!response.ok) throw new Error((await response.json()).error)
+  return response
+}
+export async function privateRequest<T>(path: string, body: object): Promise<T> {
+  return (await privateResponse(path, body)).json()
 }
 export function sshMessage(code: string) {
   const messages: Record<string, string> = {
@@ -133,6 +141,18 @@ export function sshMessage(code: string) {
       'Authentication failed. Check the account, authorized public key and agent approval.',
     ),
     timeout: l('Délai de connexion SSH dépassé.', 'SSH connection timed out.'),
+    terminal: l(
+      'Session indisponible. Vérifie que le compte et la clé autorisent un terminal interactif.',
+      'Session unavailable. Check that the account and key allow interactive terminals.',
+    ),
+    state: l(
+      'L’état du CT a changé ou ne permet pas cette action. Actualise son état.',
+      'The CT state changed or does not allow this action. Refresh its status.',
+    ),
+    pct: l(
+      'Accès à pct impossible. Vérifie les droits du compte sur ce nœud. Une clé limitée à l’inventaire ne suffit pas.',
+      'Cannot run pct. Check account permissions on this node. An inventory-only key cannot manage CTs.',
+    ),
     report: l(
       'Relevé détaillé impossible. Vérifie Python 3, les droits de lecture et la présence d’un seul nœud. Tu peux décocher le relevé détaillé pour lire les ressources seules.',
       'Detailed inventory unavailable. Check Python 3, read permissions and single-node configuration. Uncheck detailed inventory to read resources only.',

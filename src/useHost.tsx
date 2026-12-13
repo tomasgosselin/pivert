@@ -63,12 +63,12 @@ export function useHost(library: Library) {
         saved.identity !== p.identity
       )
         throw new Error('changed')
-      const { data } = await sshRequest('inventory', p)
+      const { data, access } = await sshRequest('inventory', p)
       if (!data || current.current !== id) return
       const report = sshReport(data)
       if (report.name !== library.board.report.name) throw new Error('changed')
       if (losesNetwork(library.board.report, report)) throw new Error('report')
-      activate({ report, profile: p }, true)
+      activate({ report, profile: { ...p, access } }, true)
       notify(l('Relevé SSH actualisé', 'SSH inventory refreshed'))
     } catch (e) {
       if (current.current === id) fail(sshMessage((e as Error).message))

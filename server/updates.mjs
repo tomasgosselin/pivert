@@ -10,7 +10,7 @@ export function isNewer(latest, local) {
 export async function release(send = fetch) {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const res = await send('https://api.github.com/repos/tomasgosselin/pivert/releases/latest', {
-    headers: { Accept: 'application/vnd.github+json' },
+    headers: { Accept: 'application/vnd.github+json', 'Cache-Control': 'no-cache' },
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   })

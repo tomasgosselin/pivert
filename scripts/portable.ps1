@@ -51,6 +51,7 @@ $files = @(
     'server/pve.mjs','connections.example.json',
     'server/projects.mjs','src/projects.ts',
     'server/ssh.mjs','server/ssh-vault.mjs','server/ssh-keys.mjs',
+    'server/ssh-session.mjs','server/containers.mjs','server/terminal.mjs',
     'server/app.mjs','server/assistant.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
     'src/assistant-data.ts','src/catalog.ts','src/exploration.ts','src/host.ts','src/locale.ts','src/messages.ts','src/model.ts',
     'scripts/releve.mjs','scripts/releve.py',
@@ -81,7 +82,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Identity provider modules unavailable' }
 if ($LASTEXITCODE -ne 0) { throw 'SSH runtime packaging failed.' }
 & (Join-Path $stage 'node.exe') (Join-Path $root 'scripts/portable-assets.mjs') $stage
 if ($LASTEXITCODE -ne 0) { throw 'Browser assets unavailable' }
-$licenses = @('react/LICENSE','react-dom/LICENSE','lucide-react/LICENSE','@fontsource-variable/inter/LICENSE','simple-icons/LICENSE.md')
+$licenses = @('react/LICENSE','react-dom/LICENSE','lucide-react/LICENSE','@fontsource-variable/inter/LICENSE','simple-icons/LICENSE.md','@xterm/xterm/LICENSE','@xterm/addon-fit/LICENSE')
 foreach ($name in $licenses) {
     $license = Get-Content -LiteralPath (Join-Path $root "node_modules/$name") -Raw
     Add-Content -LiteralPath (Join-Path $stage 'THIRD-PARTY.txt') -Value @($name, $license, '') -Encoding utf8

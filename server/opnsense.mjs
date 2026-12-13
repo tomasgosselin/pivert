@@ -153,15 +153,24 @@ export function opnsense(send = request) {
       }
     }
   }
-  function selectProfile(tab, store, router, guard) {
+  // Use exactly the same tab, precedence and vault checks for Astra and actual reads.
+  // Choosing a source makes no REST call and grants no access to the profile.
+  function source(tab, store, router) {
     const current = !router && session?.tab === tab ? session : undefined
-    let saved = router ?? current?.saved
-    if (!current && !saved) {
-      const choices = store.firewalls(tab)
-      if (!choices.length) throw new SshError(store.firewallCount() ? 'locked' : 'missing')
-      check(choices.length === 1, 'multiple_profiles')
-      saved = choices[0].id
+    const saved = router ?? current?.saved
+    if (current && !saved) return { current, state: 'session' }
+    const ids = store.firewallIds(tab)
+    if (!ids.length) throw new SshError(store.firewallCount() ? 'locked' : 'missing')
+    if (saved) check(ids.includes(saved), 'missing')
+    else check(ids.length === 1, 'multiple_profiles')
+    return {
+      current,
+      saved: saved ?? ids[0],
+      state: current ? 'session' : router ? 'selected_profile' : 'single_profile',
     }
+  }
+  function selectProfile(tab, store, router, guard) {
+    const { current, saved } = source(tab, store, router)
     const profile = credentials(saved ? store.firewall(tab, saved) : current.profile)
     const verify = () => {
       guard()
@@ -192,6 +201,17 @@ export function opnsense(send = request) {
   }
   return {
     close,
+    sourceState(tab, store, router) {
+      if (router === 'off') return 'off'
+      try {
+        return source(tab, store, router).state
+      } catch (error) {
+        return error instanceof SshError &&
+          ['locked', 'missing', 'multiple_profiles'].includes(error.message)
+          ? error.message
+          : 'unavailable'
+      }
+    },
     // No filter administration permission is needed for an overview. Do not
     // alter or renew a rule-management session while consulting its profile.
     async network(tab, store, router, guard) {

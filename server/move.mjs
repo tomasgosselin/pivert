@@ -29,8 +29,9 @@ export const moveFields = {
   },
 }
 export const moveProposal = [
-  'Prépare le déplacement CT/VM après inspect_move avec les mêmes arguments. preserve adapte les accès dédiés, zone désactive les exceptions dédiées, selected conserve les règles citées, network ne touche pas aux pare-feu.',
+  'Déplacer une carte de CT ou de VM entre zones existantes avec sa politique d’accès',
   moveFields,
+  'Uniquement après un inspect_move réussi avec exactement les mêmes arguments dans cette demande. Le plan réunit réseau et filtrage. Ne les sépare pas. Sur relance, reprends les consignes cumulées et renouvelle les lectures et la simulation.',
 ]
 export function validMove(a) {
   const keys = Object.keys(moveFields)

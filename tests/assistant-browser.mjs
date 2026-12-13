@@ -66,7 +66,7 @@ try {
   await click('Compris')
   await page.getByLabel('Modèle ChatGPT').selectOption('test-model')
   await see()
-  assert.deepEqual(await payload(), { context: null, history: [], question: '' })
+  assert.deepEqual(await payload(), { context: null, history: [], question: '', proxmox: true })
   await click('Terminé')
   await click('Examiner le CT 121 · services-web')
   await page.getByLabel('Joindre l’activité récente de PiVErt').check()
@@ -111,6 +111,11 @@ try {
   await page.locator('.ai-turn .ai-text').first().waitFor()
   await button('Arrêter la réponse').waitFor({ state: 'hidden' })
   assert.equal(mock.requests.at(-1).tools, undefined)
+  assert.match(mock.requests.at(-1).instructions, /inventaire SSH actif/)
+  assert.doesNotMatch(
+    JSON.stringify(mock.requests.at(-1).input),
+    /"page"|"selected"|services-web|pve-lab/,
+  )
   assert.doesNotMatch(
     await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie])),
     /proxy Docker|démarre-t-il|secret-|pve_manager_/,

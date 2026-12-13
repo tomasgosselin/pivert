@@ -42,8 +42,8 @@ export function activityFor(
             ? 'pending'
             : item.state === 'done'
               ? 'succeeded'
-              : item.state === 'unverified'
-                ? 'unverified'
+              : item.state === 'unverified' || item.state === 'partial'
+                ? item.state
                 : 'failed',
         reason: activityReason(item.error),
       })

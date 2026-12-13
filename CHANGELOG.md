@@ -1,5 +1,11 @@
 # Journal des versions de PiVErt
 
+## 2.5.12
+
+- **Astra dans PiVErt.** Astra garde la même identité dans toutes les conversations. Elle connaît le rôle de SSH pour Proxmox et celui de l’API REST pour OPNsense. Elle distingue les fonctions intégrées, les outils autorisés et les observations obtenues.
+- **Contexte de la demande.** Sans lecture, Astra sait si la vue propose un accès Proxmox. Avec lecture, elle connaît le périmètre, la sélection et l’état de la source OPNsense autorisée. Les profils et identifiants de connexion restent sur le poste. Le résumé d’activité facultatif couvre aussi les déplacements, les pare-feu et les résultats partiels.
+- **De la question au résultat.** Les outils décrivent les lectures à croiser et les limites des résultats. L’inspection ciblée reste en lecture seule. Après une décision, Astra explique le résultat renvoyé par PiVErt sans disposer d’un nouvel outil d’action. L’approbation humaine reste obligatoire.
+
 ## 2.5.11
 
 - **Déplacement entre zones existantes.** Dans Astra, la fiche d’un CT ou d’une VM et Zones réseau, examine le plan avant et après. Une seule approbation autorise le changement de carte, les adaptations de filtrage et les contrôles annoncés. Tu peux modifier la demande avant de l’appliquer.

@@ -74,7 +74,10 @@ async function read(req) {
 }
 
 const validScope = (scope) => typeof scope === 'string' && /^[a-f0-9]{64}$/.test(scope)
-function askPayload({ question, model, history, context, language, eco, activity, scope }, session) {
+function askPayload(
+  { question, model, history, context, language, eco, activity, scope, proxmox },
+  session,
+) {
   if (
     typeof question !== 'string' ||
     !question.trim() ||
@@ -91,6 +94,7 @@ function askPayload({ question, model, history, context, language, eco, activity
     ) ||
     (context !== null && (!validSnapshot(context) || JSON.stringify(context).length > maxContext)) ||
     (activity !== undefined && !validActivity(activity)) ||
+    (proxmox !== undefined && typeof proxmox !== 'boolean') ||
     (scope !== undefined && !validScope(scope))
   )
     throw new PublicError('Vérifie la question, le modèle et la carte à partager.')
@@ -100,6 +104,7 @@ function askPayload({ question, model, history, context, language, eco, activity
     history: history.map(({ role, content }) => ({ role, content })),
     context,
     activity,
+    proxmox,
     language: language === 'en' ? 'en' : 'fr',
     eco: eco === true,
   }

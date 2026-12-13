@@ -364,7 +364,15 @@ export default function Assistant({
     )
       ? lastCt.id
       : undefined
-  const data = { context, history, question: question.trim(), activity: shared }
+  // Without a read grant, disclose only whether this view offers SSH access.
+  // The page and pseudonymous selection stay behind the activity opt-in.
+  const data = {
+    context,
+    history,
+    question: question.trim(),
+    activity: shared,
+    proxmox: live ? undefined : canRead,
+  }
   const sourceName = source ? names[board?.origin ?? 'simulation'] : tr('Sans inventaire')
   const suggestions = canRead
     ? [
@@ -623,7 +631,11 @@ export default function Assistant({
         {
           ...data,
           question: prompt,
-          live: live && { ...live, previous, inspect: inspect ? true : undefined },
+          live: live && {
+            ...live,
+            previous: inspect ? undefined : previous,
+            inspect: inspect ? true : undefined,
+          },
           version: session.version,
           model,
           eco,
@@ -1236,8 +1248,9 @@ export default function Assistant({
           }
         >
           <p>
-            {tr(
-              'OpenAI reçoit ta question et les éléments sélectionnés à chaque envoi. Les noms saisis dans tes messages restent visibles. Ne colle aucun secret.',
+            {l(
+              'OpenAI reçoit ta question, la version de PiVErt, la disponibilité de la lecture Proxmox dans cette vue et les éléments sélectionnés. Les noms saisis dans tes messages restent visibles. Ne colle aucun secret.',
+              'OpenAI receives your question, the PiVErt version, whether this view offers Proxmox reads and the items you select. Names you type remain visible. Never paste secrets.',
             )}
           </p>
           {canRead && (
@@ -1263,8 +1276,8 @@ export default function Assistant({
               </label>
               <p>
                 {l(
-                  'Sur demande uniquement. OpenAI recevra la page, la sélection, les VMID, états, ressources, réseaux et VLAN, règles de pare-feu, groupes et alias sans adresses par défaut, systèmes, services, images, ports et noms Docker/Compose. Aucun terminal, journal brut ni fichier Compose.',
-                  'Only on request. OpenAI receives the page, selection, VMIDs, states, resources, networks and VLANs, firewall rules, groups and aliases without addresses by default, OS, services, images, ports and Docker/Compose names. No shell, raw logs or Compose files.',
+                  'Sur demande uniquement. OpenAI recevra la page, la sélection, l’état de la source OPNsense autorisée, les VMID, états, ressources, réseaux et VLAN, règles de pare-feu, groupes et alias sans adresses par défaut, systèmes, services, images, ports et noms Docker/Compose. Aucun terminal, journal brut ni fichier Compose.',
+                  'Only on request. OpenAI receives the page, selection, status of the permitted OPNsense source, VMIDs, states, resources, networks and VLANs, firewall rules, groups and aliases without addresses by default, OS, services, images, ports and Docker/Compose names. No shell, raw logs or Compose files.',
                 )}
               </p>
               {live && (
@@ -1484,8 +1497,8 @@ export default function Assistant({
                 lecture: live && {
                   page: live.page,
                   selected: live.selected,
-                  previous,
-                  plans: live.plans,
+                  previous: inspection === undefined ? previous : undefined,
+                  plans: inspection === undefined && live.plans,
                   scope: only ?? 'node',
                   names: guestNames,
                   addresses,

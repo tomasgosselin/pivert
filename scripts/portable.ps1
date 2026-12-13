@@ -52,7 +52,7 @@ $files = @(
     'server/projects.mjs','src/projects.ts',
     'server/ssh.mjs','server/ssh-vault.mjs','server/ssh-keys.mjs',
     'server/activity.mjs','server/plans.mjs','server/ssh-session.mjs','server/containers.mjs','server/terminal.mjs',
-    'server/guests.mjs','server/guest-keys.mjs','server/provision.mjs','server/astra.mjs','server/astra-plans.mjs','server/inspection.mjs',
+    'server/guests.mjs','server/guest-keys.mjs','server/provision.mjs','server/astra.mjs','server/astra-instructions.mjs','server/astra-plans.mjs','server/inspection.mjs',
     'server/firewall-read.mjs','server/move.mjs','server/move-address.mjs','server/move-filter.mjs','server/move-execute.mjs',
     'server/firewall-plan.mjs','server/firewall-execute.mjs',
     'server/networks.mjs','server/network-links.mjs','server/network-read.mjs',

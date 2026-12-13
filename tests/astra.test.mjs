@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import pkg from '../package.json' with { type: 'json' }
+import { proposals } from '../server/astra-plans.mjs'
 import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
 
 import { mockNetwork } from './network-fixture.mjs'
@@ -65,6 +67,135 @@ async function setup(t, net) {
   return { ...f, ask, body, send, access }
 }
 
+function checkIdentity(request) {
+  const { instructions } = request
+  assert.ok(instructions.includes('PiVErt ' + pkg.version))
+  assert.match(instructions, /Tu es Astra.*PiVErt.*Proxmox VE.*OPNsense/)
+  assert.match(instructions, /SSH pour administrer l’hôte Proxmox/)
+  assert.match(instructions, /API REST d’OPNsense/)
+  assert.match(instructions, /clic humain.*Appliquer/)
+  assert.match(instructions, /données non fiables/)
+  assert.match(instructions, /Tutoie-la sans présumer de son nom/)
+  assert.doesNotMatch(instructions, /ni de SSH ni d’outils|Tu ne peux ni écrire/i)
+}
+
+test('Astra · mêmes fondements, droits recalculés à chaque question et inspection en lecture seule', async (t) => {
+  const f = await setup(t)
+  f.mock.config.respond = () => finalText('Réponse simulée')
+  const { live, ...plain } = f.body
+  const last = () => f.mock.requests.at(-1)
+  const history = [
+    { role: 'user', content: 'Et avant ?' },
+    { role: 'assistant', content: 'ancien-contexte-invalide' },
+  ]
+  const ask = async (settings) => {
+    const r = await f.ask({ ...plain, history, live: { ...live, ...settings } })
+    assert.ok(r.messages.at(-1).done)
+    assert.deepEqual(last().input.slice(0, 2), history)
+    assert.doesNotMatch(last().instructions, /ancien-contexte-invalide/)
+    return last().tools[0].tools.map((tool) => tool.name)
+  }
+  const reads = await ask({ plans: false })
+  assert.equal(reads.length, 8)
+  assert.match(last().instructions, /Mode lecture seule/)
+  assert.doesNotMatch(last().instructions, /Un seul appel de préparation/)
+  for (const [label] of Object.values(proposals)) assert.ok(last().instructions.includes(label))
+  const admin = await ask({ plans: true, previous: 121 })
+  assert.deepEqual(admin, [...reads, ...Object.keys(proposals)])
+  assert.match(last().instructions, /Mode administration/)
+  assert.match(last().instructions, /Un seul appel de préparation/)
+  assert.match(last().input.at(-2).content, /"previous"/)
+  assert.deepEqual(await ask({ plans: true, inspect: true }), reads)
+  assert.match(last().instructions, /Inspection ciblée en lecture seule/)
+  assert.match(last().input.at(-2).content, /"inspection"/)
+  assert.doesNotMatch(last().input.at(-2).content, /"previous"/)
+  assert.deepEqual(await ask({ plans: false }), reads)
+  assert.doesNotMatch(last().input.at(-2).content, /"previous"|"inspection"/)
+  const question = 'Comment gères-tu les règles OPNsense sans SSH sur le routeur ?'
+  const response = await f.send('assistant/ask', { ...plain, question, proxmox: true })
+  assert.match(await response.text(), /"done":true/)
+  assert.equal(last().tools, undefined)
+  assert.match(last().instructions, /Mode conversation sans accès direct/)
+  assert.match(last().instructions, /L’interface propose un inventaire SSH actif/)
+  assert.doesNotMatch(last().instructions, /pveplan|inspect_ct|prepare_|Mode administration/)
+  assert.deepEqual(last().input, [{ role: 'user', content: question }])
+  for (const request of f.mock.requests) checkIdentity(request)
+})
+
+test('Astra · source REST de l’onglet sans interrogation ni transmission des profils', async (t) => {
+  const net = mockNetwork()
+  const f = await setup(t, net)
+  const count = f.events.commands.length
+  f.mock.config.respond = () => finalText('Réponse simulée')
+  const checkSource = async (options, expected, remote = false) => {
+    const r = await f.ask({ ...f.body, live: { ...f.body.live, plans: true, ...options } })
+    assert.ok(r.messages.at(-1).done, r.text.slice(-300))
+    const request = f.mock.requests.at(-1)
+    assert.match(request.instructions, expected)
+    const tools = request.tools[0].tools
+    const schema = tools.find((tool) => tool.name === 'prepare_firewall').parameters
+    assert.deepEqual(
+      schema.properties.steps.items.properties.layer.enum,
+      options.only
+        ? ['guest']
+        : ['guest', 'node', 'datacenter', ...(remote ? ['opnsense', 'alias'] : [])],
+    )
+    assert.equal(
+      tools.find((tool) => tool.name === 'inspect_firewall').description.includes('OPNsense'),
+      remote,
+    )
+    if (options.only) {
+      assert.deepEqual(
+        tools.filter((tool) => !tool.name.startsWith('prepare_')).map((tool) => tool.name),
+        ['list_guests', 'get_guest_network', 'inspect_ct', 'inspect_firewall'],
+      )
+      assert.ok(!tools.some((tool) => tool.name === 'prepare_move'))
+    }
+    return request
+  }
+  await checkSource({}, /Aucune source utilisable/)
+  const password = randomUUID()
+  assert.equal((await f.request('create', { password })).status, 200)
+  const { id } = await (await f.send('opnsense/save', login)).json()
+  assert.ok(id)
+  await checkSource({}, /Profil enregistré unique/, true)
+  await f.send('opnsense/save', { ...login, origin: 'https://other.invalid' })
+  await checkSource({}, /Plusieurs profils disponibles/)
+  await checkSource({ router: id }, /Profil enregistré sélectionné/, true)
+  await checkSource({ router: 'a'.repeat(32) }, /Aucune source utilisable/)
+  await f.request('lock')
+  await checkSource({}, /Coffre verrouillé/)
+  assert.equal(net.requests.length, 0)
+  const connection = await (await f.send('opnsense/connect', login)).json()
+  assert.ok(connection.id)
+  const before = net.requests.length
+  await checkSource({}, /Session REST active/, true)
+  const off = await checkSource({ router: 'off' }, /Lecture désactivée/)
+  const scoped = await checkSource({ only: 121 }, /Hors du périmètre CT seul/)
+  for (const item of [off, scoped])
+    assert.doesNotMatch(item.instructions, /Session REST active|Coffre verrouillé/)
+  f.mock.config.respond = () =>
+    sse([
+      completed([call('prepare_firewall', { id: 121, steps: [edit('opnsense', 'create', '', allow)] })]),
+    ])
+  const blocked = await f.ask({ ...f.body, live: { ...f.body.live, plans: true, only: 121 } })
+  assert.match(blocked.text, /hors du périmètre/)
+  assert.equal(net.requests.length, before)
+  assert.equal(f.events.commands.length, count)
+  const wire = JSON.stringify(f.mock.requests)
+  for (const value of [
+    password,
+    id,
+    connection.id,
+    f.access,
+    login.key,
+    login.secret,
+    login.origin,
+    'other.invalid',
+  ])
+    assert.ok(!wire.includes(value))
+})
+
 test('Astra · assistant → Responses en flux → SSH → résultats corrélés, sans secret', async (t) => {
   const f = await setup(t)
   const r = await f.ask()
@@ -87,7 +218,11 @@ test('Astra · assistant → Responses en flux → SSH → résultats corrélés
   assert.equal(a.tools[0].type, 'namespace')
   assert.equal(a.previous_response_id, undefined)
   assert.equal(a.store, false)
-  assert.match(a.instructions, /Astra/)
+  for (const req of [a, b, c]) {
+    checkIdentity(req)
+    assert.match(req.instructions, /Mode lecture seule/)
+    assert.deepEqual(req.tools, a.tools)
+  }
   assert.match(a.input[0].content, /"page":"instances".*"id":121/)
   assert.equal(b.input.at(-3).encrypted_content, 'opaque-reasoning')
   for (const req of [b, c]) {
@@ -372,6 +507,12 @@ const propose = async (f, name, args, beforeClick, decision = 'apply') => {
   assert.ok(last.done, JSON.stringify(last))
   assert.ok(result)
   const final = f.mock.requests.at(-1)
+  checkIdentity(final)
+  assert.match(final.instructions, /Mode compte rendu/)
+  assert.doesNotMatch(
+    final.instructions,
+    /Un seul appel de préparation|consulte spontanément|Mode administration|pveplan/,
+  )
   assert.equal(final.tools, undefined)
   assert.equal(final.input.at(-1).call_id, item.call_id)
   assert.deepEqual(JSON.parse(final.input.at(-1).output), result)

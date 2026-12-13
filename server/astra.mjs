@@ -4,6 +4,7 @@ import { readError } from './inspection.mjs'
 import { validRouter } from './networks.mjs'
 import { SshError } from './ssh-keys.mjs'
 import { moveFields, validMove } from './move.mjs'
+import { firewallLayers } from './firewall-plan.mjs'
 import { proposals, validProposal, planError } from './astra-plans.mjs'
 
 const closed = (value, keys) =>
@@ -28,62 +29,102 @@ const network = {
   type: 'string',
   description: 'Référence N… renvoyée par list_networks dans cette question.',
 }
-const namespace = {
-  type: 'namespace',
-  name: 'pivert',
-  description: 'Lectures autorisées du seul nœud Proxmox actif, résultats horodatés. Aucune écriture.',
-  tools: [
+// Build the actual schemas and their guidance together. No second list of
+// enabled functions is sent to the model. The reader still enforces the scope.
+function toolset({ only, plans, allowed }) {
+  const full = only === undefined
+  const routerAvailable = allowed.includes('opnsense')
+  const id = {
+    type: 'integer',
+    description: full ? 'VMID Proxmox du CT ou de la VM.' : 'VMID du seul CT autorisé.',
+    ...(!full && { enum: [only] }),
+  }
+  const tools = [
     tool(
       'list_guests',
-      'Découvre les VM et CT accessibles, leur VMID, leur état et leurs ressources. Ne lit pas les applications.',
+      full
+        ? 'Identifie les CT et VM du nœud, leurs VMID, états et ressources. Contrôle total et truncated (512 maximum). Pour les applications, enchaîne avec inspect_ct sur les CT en marche.'
+        : 'Relis l’état et les ressources du seul CT autorisé. Le total est limité à ce CT.',
       {},
     ),
-    tool(
-      'list_networks',
-      'Réseaux réels et références, VLAN, bridges libres, CT multi-cartes, couverture et lacunes. Inclut les zones vides et les interfaces OPNsense non rapprochées.',
-      {},
-    ),
-    tool(
-      'inspect_network',
-      'Détaille une zone, ses sources, passerelles constatées et associations incertaines.',
-      { network },
-    ),
+    full &&
+      tool(
+        'list_networks',
+        'Découvre zones réelles, références N, VLAN, bridges libres et CT multi-cartes, y compris les zones sans membre connu. Vérifie gaps, errors, unread et omitted. Approfondis avec inspect_network ou list_network_members. Une zone sans membre visible peut être incomplète.',
+        {},
+      ),
+    full &&
+      tool(
+        'inspect_network',
+        'Détaille une zone de list_networks, ses sources, sous-réseaux, passerelles, membres et associations incertaines. Croise avec les cartes des invités concernés.',
+        { network },
+      ),
     tool(
       'get_guest_network',
-      'Cartes d’un CT ou d’une VM par VMID, zones, VLAN, filtrage, configuration et adresses observées. Approfondit les routes par défaut d’un CT en marche.',
-      { id: { type: 'integer' } },
+      'Pour une cible connue, relève cartes, zones associées, VLAN, filtrage, configuration et adresses observées selon le partage. Approfondit les routes par défaut d’un CT en marche. Ne couvre pas tout le réseau.',
+      { id },
     ),
-    tool(
-      'list_network_members',
-      'Liste les invités et leurs cartes par référence réseau. Distingue les cartes du routeur.',
-      { network },
-    ),
+    full &&
+      tool(
+        'list_network_members',
+        'À partir de list_networks, retrouve les invités et leurs cartes par zone, distingue le routeur des autres membres. Vérifie completeMembership, les associations incertaines et routeCoverage avant de conclure.',
+        { network },
+      ),
     tool(
       'inspect_ct',
-      'Relit un CT par VMID. Renvoie configuration, OS, services, conteneurs Docker, ports et projets Compose. Les erreurs sont propres à chaque source.',
-      { id: { type: 'integer', description: 'VMID du CT Proxmox' } },
+      'Relis la configuration d’un CT par VMID. En marche, examine aussi OS, services système, moteur et conteneurs Docker, images, ports et projets Compose. Vérifie errors par source et distingue service inactif, échec et absence de relevé. Un port exposé ne prouve ni publication ni accès. Aucune inspection interne des VM.',
+      { id: { ...id, description: 'VMID du CT Proxmox.' } },
     ),
-    tool(
-      'inspect_move',
-      'Après list_networks, simule une mutation de zone CT/VM et ses effets sur les accès. Aucun plan ni écriture. policy preserve, zone, selected (keep contient les références de règles) ou network (sans pare-feu).',
-      moveFields,
-    ),
+    full &&
+      tool(
+        'inspect_move',
+        [
+          'Simule sans écriture le changement de zone d’une carte CT/VM. Examine ses cartes avec get_guest_network, puis la destination via list_networks dans cette demande et les accès utiles via inspect_firewall. Si plusieurs cartes restent plausibles, fais préciser.',
+          'Champs facultatifs non précisés à null. preserve par défaut adapte les accès dédiés, zone désactive les exceptions dédiées, selected conserve les références d’inspect_firewall citées dans keep, network ne modifie aucun filtre. Les règles collectives peuvent subsister.',
+          'Vérifie gaps, incomplete, dhcpGaps et omitted. Une IP candidate ne garantit pas sa disponibilité. gain/loss potentiels, retain inchangée, adapt dédiée, indirect via alias, copy restreinte, review à examiner.',
+          'move_ipv4/6 demande le CIDR manquant, move_gateway4/6 la passerelle ou son absence explicite, move_dhcp la confirmation du mode, move_conflict une autre IP.',
+        ].join(' '),
+        moveFields,
+      ),
     tool(
       'inspect_firewall',
-      'Règles et activation du CT ou de la VM, du nœud, du datacenter et d’OPNsense. Groupes, alias, ensembles, correspondances par carte, ordre et limites. page commence à 1.',
-      { id: { type: 'integer' }, page: { type: 'integer' } },
+      [
+        full
+          ? 'Examine le filtrage d’un CT ou d’une VM, du nœud et du datacenter.'
+          : 'Examine uniquement le filtrage du CT sélectionné.',
+        routerAvailable &&
+          'Inclut les règles et alias OPNsense accessibles par API REST. Vérifie limits, règles historiques, ordre, quick, horaires, NAT et routes si pertinents. runtime.pfRules compte les règles PF chargées pour ce repère, sans prouver leur correspondance avec la configuration. Les compteurs ne prouvent aucun flux individuel.',
+        'Commence par page 1, puis consulte les autres pages utiles indiquées par pages. Recoupe politiques, activation, cartes, groupes et alias avec les règles et le sens des flux. match indique des candidats par adresse. Aucun test de flux, aucune garantie d’exhaustivité ou d’exclusivité.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      { id, page: { type: 'integer', description: 'Numéro de page de 1 à 1000.' } },
     ),
-  ],
-}
-
-const withPlans = {
-  ...namespace,
-  description:
-    'Lectures et préparation de plans CT, déplacements et pare-feu CT/VM pour le seul nœud actif. Seule l’interface de PiVErt peut approuver un plan.',
-  tools: [
-    ...namespace.tools,
-    ...Object.entries(proposals).map(([name, [description, fields]]) => tool(name, description, fields)),
-  ],
+  ].filter(Boolean)
+  if (plans) {
+    for (const [name, [purpose, fields, usage]] of Object.entries(proposals)) {
+      if (!full && name === 'prepare_move') continue
+      const label =
+        name === 'prepare_firewall' && !routerAvailable
+          ? 'Modifier les règles de pare-feu Proxmox dans le périmètre autorisé'
+          : purpose
+      const parameters = typeof fields === 'function' ? fields({ only, allowed }) : fields
+      tools.push(tool(name, [label + '.', usage].filter(Boolean).join(' '), parameters))
+    }
+  }
+  return {
+    type: 'namespace',
+    name: 'pivert',
+    description: [
+      full
+        ? 'Un seul nœud Proxmox actif.'
+        : 'Seulement le CT sélectionné, sans autre invité ni couche partagée.',
+      plans
+        ? 'Lectures et préparation de plans soumis au clic humain.'
+        : 'Lectures et analyses sans préparation de plan.',
+    ].join(' '),
+    tools,
+  }
 }
 
 export function astra(reader, live, event) {
@@ -115,12 +156,24 @@ export function astra(reader, live, event) {
   )
     throw new PublicError('Sélection ou autorisation de lecture invalide.', 403)
   const { page, selected, names, only, previous, addresses = false, router } = live
-  const plans = live.plans && !live.inspect
+  const plans = live.plans === true && !live.inspect
   const source = reader(live.access, { names, only, previous, plans, addresses, router }, selected)
+  const opnsense = source.opnsense
+  const allowed = firewallLayers(
+    only,
+    ['session', 'single_profile', 'selected_profile'].includes(opnsense),
+  )
+  const namespace = toolset({ only, plans, allowed })
   let finished = false
   function prepare(name, args, count) {
     if (plans && Object.hasOwn(proposals, name)) {
       if (!validProposal(name, args)) throw new PublicError('Paramètres de préparation refusés.')
+      if (
+        name === 'prepare_firewall' &&
+        ((only !== undefined && args.id !== only) ||
+          args.steps.some((step) => !allowed.includes(step.layer)))
+      )
+        throw new PublicError('Modification hors du périmètre autorisé.', 403)
       return async (deadline, signal) => {
         let value
         try {
@@ -198,25 +251,10 @@ export function astra(reader, live, event) {
       return value
     }
   }
-  const allowed = plans ? withPlans : namespace
   return {
-    namespace:
-      only === undefined
-        ? allowed
-        : {
-            ...allowed,
-            tools: allowed.tools.filter(
-              (t) =>
-                ![
-                  'list_networks',
-                  'inspect_network',
-                  'list_network_members',
-                  'inspect_move',
-                  'prepare_move',
-                ].includes(t.name),
-            ),
-          },
-    plans,
+    namespace,
+    opnsense,
+    inspect: !!live.inspect,
     get finished() {
       return finished
     },

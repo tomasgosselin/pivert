@@ -161,7 +161,7 @@ test('Réseaux · la désactivation du partage retire les adresses de tous les r
 test('Réseaux · plusieurs profils exigent une sélection, session et rotation contrôlées, aucun POST', async () => {
   let current = login
   const calls = []
-  const store = { firewalls: () => [{ id: '1' }, { id: '2' }], firewall: () => current }
+  const store = { firewallIds: () => ['1', '2'], firewall: () => current }
   const api = opnsense(async (url, options) => {
     calls.push(url)
     assert.equal(options.method, 'GET')

@@ -205,6 +205,15 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
       requireValue(active(tab), 'locked')
       touch()
     },
+    // Resolve the source without decrypting profiles or extending the unlock period.
+    firewallIds(tab) {
+      return active(tab)
+        ? db
+            .prepare('SELECT id FROM appliances')
+            .all()
+            .map((row) => row.id)
+        : []
+    },
     firewalls(tab) {
       return active(tab)
         ? appliances(tab).map(({ id, profile }) => ({ id, origin: profile.origin }))

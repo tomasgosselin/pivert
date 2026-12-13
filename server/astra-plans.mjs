@@ -8,36 +8,39 @@ import { identifier, readError } from './inspection.mjs'
 const target = {
   type: 'string',
   description:
-    'VMID en chiffres, nom fourni, @selected (fiche) ou @previous (relance sur le CT précédent).',
+    'VMID en chiffres, nom fourni même masqué, @selected pour le CT de la fiche ou @previous uniquement si previous est fourni. Jamais une VM.',
 }
 const choice = (...values) => ({ type: 'string', enum: values })
 export const proposals = {
   prepare_firewall: firewallProposal,
   prepare_move: moveProposal,
   prepare_ct_power: [
-    'Prépare un démarrage, un arrêt propre ou un redémarrage du CT.',
+    'Démarrer, arrêter proprement ou redémarrer un CT',
     { target, action: choice('start', 'shutdown', 'reboot') },
   ],
   prepare_ct_resource: [
-    'Prépare une seule ressource. set = valeur finale, add = variation signée calculée sur la configuration relue. RAM et swap en Mio (1 Go = 1024 Mio), CPU en cœurs.',
+    'Modifier la RAM, le swap ou les cœurs d’un CT',
     {
       target,
       field: choice('memory', 'swap', 'cores'),
       mode: choice('set', 'add'),
       value: { type: 'integer' },
     },
+    'Une ressource par plan. set pour la valeur finale, add pour une variation signée sur la configuration relue. RAM et swap en Mio (1 Go = 1024 Mio), CPU en cœurs. Si le sens, la quantité ou l’unité reste ambigu, demande une précision.',
   ],
   prepare_ct_onboot: [
-    'Prépare le démarrage automatique du CT avec le nœud.',
+    'Activer ou désactiver le démarrage automatique d’un CT avec le nœud',
     { target, enabled: { type: 'boolean' } },
   ],
   prepare_ct_snapshot: [
-    'Prépare un snapshot. Nom explicite ou null pour proposer un nom horodaté.',
+    'Créer un snapshot de CT',
     { target, name: { type: ['string', 'null'] } },
+    'Nom explicite ou null pour proposer un nom horodaté.',
   ],
   prepare_ct_clone: [
-    'Prépare un clone complet du CT. Demande le nouveau nom et le nouveau VMID si absents.',
+    'Cloner intégralement un CT',
     { target, name: { type: 'string' }, newId: { type: 'integer' } },
+    'Le nouveau nom et le nouveau VMID sont des choix à demander si absents.',
   ],
 }
 

@@ -53,6 +53,8 @@ const actions = [
   'shutdown',
   'settings',
   'network',
+  'move',
+  'firewall',
   'snapshot',
   'clone',
   'docker',
@@ -88,7 +90,7 @@ export function activityReason(value: unknown): ActivityEvent['reason'] {
 }
 export type ActivityEvent = {
   action: (typeof actions)[number]
-  outcome: 'pending' | 'succeeded' | 'failed' | 'unverified'
+  outcome: 'pending' | 'succeeded' | 'failed' | 'unverified' | 'partial'
   at: number
   ref?: string
   reason?: (typeof reasons)[number]
@@ -120,7 +122,7 @@ export function validActivity(value: Activity) {
         shape(e, ['action', 'outcome', 'at', 'ref', 'reason']) &&
         actions.includes(e.action) &&
         (e.reason === undefined || reasons.includes(e.reason)) &&
-        ['pending', 'succeeded', 'failed', 'unverified'].includes(e.outcome) &&
+        ['pending', 'succeeded', 'failed', 'unverified', 'partial'].includes(e.outcome) &&
         Number.isSafeInteger(e.at) &&
         e.at > 0 &&
         (e.ref === undefined || machineRef(e.ref)),

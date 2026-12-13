@@ -28,21 +28,48 @@ const object = (properties) => ({
   required: Object.keys(properties),
   additionalProperties: false,
 })
-const change = object({ field: choice(fields), value: { type: 'string' } })
-export const firewallProposal = [
-  'Un plan ordonné pour le CT ou la VM id déjà lu par inspect_firewall. 1 à 12 étapes. ref vide en création, sinon référence exacte relue. changes vide pour enable, disable, delete. Une nouvelle règle exige direction in/out, action ACCEPT/DROP/REJECT ou pass/block/reject, protocol tcp/udp/icmp/any, interface netN ou identifiant OPNsense, source et destination IP/CIDR, any ou alias, port et sport numériques ou any, enabled 0/1. Pour une IP locale unique, @net0 ou @121/net0. family inet (défaut) ou inet6 sur OPNsense. move exige position, index final Proxmox dès 0 ou séquence OPNsense libre dès 1. Alias OPNsense host avec name en création et members (IP séparées par virgules). Réutilise par référence ou nom, place la création avant la règle.',
-  {
-    id: { type: 'integer' },
+// Project the same accepted fields onto the sources available for this question.
+export function firewallLayers(only, routerAvailable) {
+  if (only !== undefined) return ['guest']
+  return routerAvailable ? layers : layers.filter((v) => !['opnsense', 'alias'].includes(v))
+}
+function firewallFields({ only, allowed }) {
+  const routerAvailable = allowed.includes('opnsense')
+  const keys = routerAvailable
+    ? fields
+    : fields.filter((v) => !['family', 'name', 'members'].includes(v))
+  const change = object({ field: choice(keys), value: { type: 'string' } })
+  return {
+    id: {
+      type: 'integer',
+      description: 'VMID déjà examiné par inspect_firewall dans cette demande.',
+      ...(only !== undefined && { enum: [only] }),
+    },
     steps: {
       type: 'array',
+      description: [
+        'Lot ordonné de 1 à 12 étapes. ref vide en création, sinon référence exacte relue, une fois par lot. changes vide pour enable, disable et delete. move exige position.',
+        'Création de règle avec direction in/out, action, protocol tcp/udp/icmp/any, source et destination IP/CIDR, alias compatible ou any, enabled 0/1. Pour TCP/UDP, port requis et sport facultatif, numériques ou any. @net0 désigne une IP locale unique.',
+        only === undefined && 'Pour une carte d’un autre invité autorisé, utilise @VMID/netN.',
+        'Proxmox accepte ACCEPT/DROP/REJECT, position finale dès 0, interface netN obligatoire sur invité.',
+        routerAvailable &&
+          'OPNsense accepte pass/block/reject, interface d’entrée relue obligatoire, position libre dès 1, family inet (défaut) ou inet6 à la création. Réutilise les alias compatibles par référence ou nom. Alias host uniquement, create avec name et members, update remplace members (IP séparées par virgules), delete sans dépendances. Crée avant usage.',
+      ]
+        .filter(Boolean)
+        .join(' '),
       items: object({
-        layer: choice(layers),
+        layer: choice(allowed),
         op: choice(operations),
         ref: { type: 'string' },
         changes: { type: 'array', items: change },
       }),
     },
-  },
+  }
+}
+export const firewallProposal = [
+  'Modifier les règles de pare-feu par invité et les alias hôte OPNsense',
+  firewallFields,
+  'Relis les pages utiles avant de préparer un seul lot. Respecte les couches proposées et les éléments modifiables. Déduis le sens du trajet, vérifie les autres autorisations et limite la portée, les protocoles et les ports. Ne convertis pas de règle historique.',
 ]
 function exact(o, keys) {
   return (

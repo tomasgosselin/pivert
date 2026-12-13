@@ -84,6 +84,8 @@ try {
   await done(3)
   assert.equal(f.mock.requests.length, 6)
   assert.match(f.mock.requests.at(-1).input.at(-2).content, /postgresql/)
+  assert.match(f.mock.requests.at(-1).instructions, /Inspection ciblée en lecture seule/)
+  assert.ok(f.mock.requests.at(-1).tools[0].tools.every((tool) => !tool.name.startsWith('prepare_')))
   await page.setViewportSize({ width: 980, height: 700 })
   await page.screenshot({ path: '.reports/astra-narrow.png' })
   assert.ok(await page.locator('#assistant').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
@@ -154,6 +156,8 @@ try {
     delay.resolve()
   }
   await done(4)
+  assert.match(f.mock.requests.at(-1).instructions, /Mode compte rendu/)
+  assert.equal(f.mock.requests.at(-1).tools, undefined)
   assert.equal(f.state.cfg.memory, 4096)
   assert.equal(operations.length, 1)
   assert.deepEqual(Object.keys(operations[0]), ['token'])
@@ -166,6 +170,8 @@ try {
   await plan.waitFor()
   assert.match(f.mock.requests.at(-1).input.at(-2).content, /"previous":\{"kind":"CT","id":121/)
   assert.match(f.mock.requests.at(-1).input.at(-2).content, /"scope":\{"ct":121/)
+  assert.match(f.mock.requests.at(-1).instructions, /Mode administration/)
+  assert.ok(f.mock.requests.at(-1).tools[0].tools.some((tool) => tool.name === 'prepare_ct_resource'))
   assert.match(await plan.innerText(), /Cœurs\s+2\s+4/)
   await page.setViewportSize({ width: 360, height: 720 })
   await page.waitForFunction(

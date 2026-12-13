@@ -213,6 +213,9 @@ export function sshConnector({
     return {
       check,
       propose: plans ? propose : undefined,
+      get opnsense() {
+        return only === undefined ? firewall.sourceState(tab, store, router) : 'ct_scope'
+      },
       node: policy.names ? (identifier(reading.node, 63) ?? 'active') : 'active',
       selected: target && { id: target.id, kind: target.kind },
       async preview(args, signal) {

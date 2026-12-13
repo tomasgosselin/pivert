@@ -16,6 +16,7 @@ import {
 } from '../src/assistant-data.ts'
 import { initLab } from '../src/model.ts'
 import { example } from '../src/exploration.ts'
+import { activityFor } from '../src/assistant-activity.ts'
 
 test('Le contexte exclut les IP, noms, identifiants locaux, historiques et secrets', () => {
   const board = example()
@@ -107,6 +108,57 @@ const input = {
   history: [],
   model: 'test-model',
 }
+test('Astra · contexte sans outils, activité filtrée et simulation réservée aux cartes déplaçables', async (t) => {
+  const { login, action, mock } = await setup(t)
+  const { version } = await login()
+  await action('models', { version })
+  const board = example()
+  const guest = board.report.guests[0]
+  const entry = {
+    scope: 'local-only',
+    guest: guest.id,
+    name: guest.name,
+    node: board.report.name,
+    kind: guest.kind,
+    started: 100,
+    error: 'private-setting',
+    changes: [{ field: 'ip', after: '10.0.0.9' }],
+  }
+  const activity = activityFor('instances', board, guest.id, entry.scope, [
+    { ...entry, action: 'firewall', state: 'partial', finished: 120 },
+    { ...entry, action: 'move', state: 'running' },
+    { ...entry, action: 'start', state: 'done', scope: 'other' },
+  ])
+  assert.ok(validActivity(activity))
+  assert.deepEqual(
+    activity.events.map(({ ref, action, outcome }) => [ref, action, outcome]),
+    [
+      ['M1', 'firewall', 'partial'],
+      ['M1', 'move', 'pending'],
+    ],
+  )
+  const ask = async (data) => {
+    assert.match((await action('ask', { ...input, version, ...data })).text, /"done":true/)
+    const request = mock.requests.at(-1)
+    assert.equal(request.tools, undefined)
+    assert.doesNotMatch(JSON.stringify(request), /local-only|private-setting|10\.0\.0\.9/)
+    return request
+  }
+  const plain = await ask({ context: null, proxmox: false })
+  assert.match(plain.instructions, /Aucun accès Proxmox actif/)
+  assert.doesNotMatch(plain.instructions, /pveplan|L’activité jointe/)
+  assert.equal(plain.input.length, 1)
+  const shared = await ask({ context: null, activity })
+  assert.match(shared.instructions, /L’activité jointe/)
+  assert.deepEqual(
+    JSON.parse(shared.input[0].content.split('\n')[1]),
+    JSON.parse(JSON.stringify(activity)),
+  )
+  assert.match((await ask({})).instructions, /pveplan/)
+  assert.doesNotMatch((await ask({ context: snapshot(initLab()) })).instructions, /pveplan/)
+  assert.equal((await action('ask', { ...input, version, proxmox: 'private-setting' })).status, 400)
+  assert.equal(mock.requests.length, 4)
+})
 test('Desktop · retour ChatGPT dans le navigateur Windows, session réservée à PiVErt', async (t) => {
   const mock = await fakeOpenAI()
   const sshToken = 'a'.repeat(43)

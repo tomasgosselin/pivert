@@ -106,3 +106,14 @@
   overflow: auto;
   margin: 8px 0;
 }
+
+td .network-port {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 185px;
+  max-width: 365px;
+  line-height: 1.5;
+}
+.network-port + .network-port {
+  margin-top: 6px;
+}

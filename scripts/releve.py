@@ -144,19 +144,76 @@ def ip4(value):
     return None
 
 
+def normalized_mac(value):
+    if not isinstance(value, str) or not re.fullmatch(
+            r'(?:[\da-f]{12}|(?:[\da-f]{2}:){5}[\da-f]{2}|(?:[\da-f]{2}-){5}[\da-f]{2}|(?:[\da-f]{4}\.){2}[\da-f]{4})',
+            value, re.I):
+        return None
+    digits = re.sub(r'[:.-]', '', value.lower())
+    return digits if digits not in ('0' * 12, 'f' * 12) else None
+
+
+def live_addresses(row, ct):
+    # Preserve only validated values, never the source row. An explicit empty
+    # list is different from a missing address field or an unusable entry.
+    values = set()
+    partial = False
+    items = row.get("ip-addresses")
+    if items is not None and not isinstance(items, list):
+        items = None
+        partial = True
+    pairs = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            partial = True
+            continue
+        family = item.get("ip-address-type")
+        pairs.append((item.get("ip-address"), item.get("prefix"), family))
+    if ct:
+        for field in ("inet", "inet6"):
+            value = row.get(field)
+            if value:
+                pairs.extend((v, None, field) for v in (value if isinstance(value, list) else [value]))
+    for value, prefix, family in pairs:
+        try:
+            if not isinstance(value, str) or '%' in value:
+                raise ValueError()
+            ip, _, mask = value.partition("/")
+            addr = ipaddress.ip_address(ip)
+            allowed = (None, "inet", "ipv4") if addr.version == 4 else (None, "inet6", "ipv6")
+            if family not in allowed or (mask and prefix is not None and str(prefix) != mask):
+                raise ValueError()
+            if prefix is not None:
+                mask = str(prefix)
+            if "/" in value or prefix is not None:
+                if not re.fullmatch(r"[0-9]{1,3}", mask) or int(mask) > addr.max_prefixlen:
+                    raise ValueError()
+            if not addr.is_loopback and not addr.is_unspecified:
+                values.add(str(addr) + ("/" + str(int(mask)) if mask else ""))
+        except (ValueError, TypeError):
+            partial = True
+    for value in list(values):
+        if "/" in value:
+            values.discard(value.split("/")[0])
+    if not pairs and items is None:
+        partial = True
+    return (sorted(values) if values or not partial else None), partial
+
+
 def live_ports(cfg, kind, path, running):
     # Match the actual device, never assign an address based on list order.
     result = {}
     devices = {}
+    expected = {}
     for key, spec in cfg.items():
         if not re.fullmatch(r"net\d+", key) or not isinstance(spec, str):
             continue
         parts = dict(p.split("=", 1) for p in spec.split(",") if "=" in p)
         if kind == "lxc":
             device = parts.get("name")
+            expected[key] = normalized_mac(parts.get("hwaddr"))
         else:
-            device = next((v.lower() for v in parts.values()
-                           if re.fullmatch(r"(?:[\da-fA-F]{2}:){5}[\da-fA-F]{2}", v)), None)
+            device = next((normalized_mac(v) for v in parts.values() if normalized_mac(v)), None)
         if device:
             devices[device] = key if device not in devices else None
         entry = {"addresses": None}
@@ -177,16 +234,31 @@ def live_ports(cfg, kind, path, running):
         rows = data.get("result") if isinstance(data, dict) else data
     else:
         rows = optional(get, path + "/interfaces")
+    seen = set()
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict):
             continue
-        key = devices.get(str(row.get("hardware-address", "")).lower() if kind == "qemu" else row.get("name"))
+        macs = {normalized_mac(row[k]) for k in ("hardware-address", "hw-address", "mac-address", "hwaddr", "macaddr", "address", "mac")
+                if row.get(k)}
+        device = row.get("name") if kind == "lxc" else (next(iter(macs)) if len(macs) == 1 else None)
+        key = devices.get(device) if isinstance(device, str) else None
         if not key:
             continue
-        values = [row.get("inet")] if kind == "lxc" else [
-            v.get("ip-address") for v in (row.get("ip-addresses") or []) if isinstance(v, dict)]
-        result[key]["addresses"] = sorted({addr for addr in map(ip4, values) if addr})
+        entry = result[key]
+        if (key in seen or len(macs) > 1 or None in macs or
+                (expected.get(key) and macs and expected[key] not in macs)):
+            entry.update(addresses=None, partial=True)
+        else:
+            entry["addresses"], partial = live_addresses(row, kind == "lxc")
+            if partial:
+                entry["partial"] = True
+        seen.add(key)
     return result
+
+
+def network_fields(config):
+    return {k: v for k, v in config.items()
+            if re.fullmatch(r'digest|net\d+|ipconfig\d+|agent|hostname|name|template', k)}
 
 
 def collect(live=False):
@@ -214,8 +286,15 @@ def collect(live=False):
             guest["ports"] = [adapter(k, v) for k, v in cfg.items() if re.fullmatch(r"net\d+", k)]
             guest["disks"] = disks(cfg, kind)
             if live:
-                details[str(vmid)] = optional(live_ports, cfg, kind, f"/nodes/{host}/{kind}/{vmid}",
-                                              row.get("status") == "running")
+                path = f"/nodes/{host}/{kind}/{vmid}"
+                running = row.get("status") == "running"
+                ports = optional(live_ports, cfg, kind, path, running)
+                if running and ports and any(p["addresses"] is not None for p in ports.values()):
+                    after = optional(get, path + "/config", "--current", "1")
+                    if not isinstance(after, dict) or network_fields(after) != network_fields(cfg):
+                        guest["ports"] = None
+                        ports = None
+                details[str(vmid)] = ports
             if kind == "lxc":
                 # Proxmox writes this key for unprivileged CTs only: none in a config that was read is 0.
                 guest["unprivileged"] = bit(cfg.get("unprivileged", 0))

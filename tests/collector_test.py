@@ -97,13 +97,44 @@ class CollectorTest(unittest.TestCase):
         with patch.object(releve, 'get', return_value=[{'name': 'docker0', 'inet': '172.17.0.1/16'},
                                                       {'name': 'eth0', 'inet': '10.10.1.3/24'}]):
             self.assertEqual(releve.live_ports(ct, 'lxc', 'path', True)['net0'],
-                             {'configured': '10.10.1.2/24', 'gateway': '10.10.1.1', 'addresses': ['10.10.1.3']})
+                             {'configured': '10.10.1.2/24', 'gateway': '10.10.1.1', 'addresses': ['10.10.1.3/24']})
         with patch.object(releve, 'get', return_value={'result': [
                 {'hardware-address': '00:01:02:aa:bb:cc', 'ip-addresses': [
                     {'ip-address': '127.0.0.1'}, {'ip-address': '10.20.1.4'}]}]}):
             self.assertEqual(releve.live_ports(vm, 'qemu', 'path', True)['net1']['addresses'], ['10.20.1.4'])
         with patch.object(releve, 'get', side_effect=PermissionError()):
             self.assertIsNone(releve.live_ports(vm, 'qemu', 'path', True)['net1']['addresses'])
+
+    def test_complete_live_addresses_and_identity(self):
+        ct = {'net0': 'name=eth0,bridge=vmbr0,hwaddr=AA:BB:CC:00:11:22'}
+        row = {'name': 'eth0', 'hardware-address': 'aa-bb-cc-00-11-22',
+               'inet': '10.0.0.8/23', 'inet6': '2001:0db8::5/64', 'ip-addresses': [
+                   {'ip-address': '192.0.2.3', 'prefix': 25, 'ip-address-type': 'inet'},
+                   {'ip-address': '2001:db8::5', 'prefix': 64, 'ip-address-type': 'inet6'},
+                   {'ip-address': 'bad-private-data', 'prefix': 24}]}
+        with patch.object(releve, 'get', return_value=[row]):
+            port = releve.live_ports(ct, 'lxc', 'path', True)['net0']
+            self.assertEqual(port['addresses'], ['10.0.0.8/23', '192.0.2.3/25', '2001:db8::5/64'])
+            self.assertTrue(port['partial'])
+            row['hwaddr'] = 'AA:BB:CC:00:11:23'
+            self.assertIsNone(releve.live_ports(ct, 'lxc', 'path', True)['net0']['addresses'])
+
+    def test_live_config_change_discards_the_port(self):
+        configs = iter([{'net0': 'name=eth0,bridge=vmbr0,tag=10'},
+                        {'net0': 'name=eth0,bridge=vmbr0,tag=30'}])
+        def fake(path, *args):
+            if path == '/cluster/resources':
+                return [{'type': 'node', 'node': 'pve'},
+                        {'type': 'lxc', 'node': 'pve', 'vmid': 121, 'status': 'running'}]
+            if path.endswith('/config'):
+                return next(configs)
+            if path.endswith('/interfaces'):
+                return [{'name': 'eth0', 'inet': '10.0.3.2/24'}]
+            raise PermissionError()
+        with patch.object(releve, 'get', side_effect=fake), patch.object(releve, 'read_command', side_effect=PermissionError()):
+            data = releve.collect(live=True)
+        self.assertIsNone(data['guests'][0]['ports'])
+        self.assertNotIn('10.0.3.2', json.dumps(data))
 
     def test_refuse_multiple_nodes(self):
         with patch.object(releve, 'get', return_value=[{'type': 'node', 'node': 'a'}, {'type': 'node', 'node': 'b'}]):

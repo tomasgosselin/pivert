@@ -25,7 +25,13 @@ import {
 import { l, locale } from './locale.ts'
 import { tr } from './messages.ts'
 import { LocalInspection } from './Astra.tsx'
-import { LocalNetwork } from './LiveNetworks.tsx'
+import {
+  LocalNetwork,
+  guestReading,
+  networkReason,
+  type NetworkReading,
+  type NetworkView,
+} from './LiveNetworks.tsx'
 import { RuntimeContext } from './Gate.tsx'
 import {
   type Board,
@@ -164,6 +170,7 @@ export function GuestDetails({
             ports={ports}
             live={host.profile?.live}
             access={host.profile?.access}
+            network={host.network}
           />
           {guest.kind === 'CT' && host.profile?.access && (
             <LocalInspection
@@ -195,9 +202,10 @@ function portText(live: Live | undefined, id: number, nic?: string) {
     port?.addresses?.join(', ') ||
     (port?.addresses ? l('aucune', 'none') : l('indisponible', 'unavailable'))
   return [
-    l('IPv4 active', 'Live IPv4') + ' · ' + active,
+    l('IP actives', 'Live IPs') + ' · ' + active,
+    port?.partial && l('Lecture partielle', 'Partial reading'),
     port?.configured && l('Configuration', 'Configured') + ' · ' + port.configured,
-    port?.gateway && l('Passerelle', 'Gateway') + ' · ' + port.gateway,
+    port?.gateway && l('Passerelle configurée', 'Configured gateway') + ' · ' + port.gateway,
   ]
     .filter(Boolean)
     .join('  ·  ')
@@ -208,17 +216,23 @@ function GuestSummary({
   ports,
   live,
   access,
+  network,
 }: {
   guest: Guest
   board: Board
   ports: Placement[]
   live?: Live
   access?: string
+  network?: NetworkView
 }) {
   const { id, metrics: m } = guest
   const initial = (
     <>
-      <h3>{l('Interfaces observées', 'Observed interfaces')}</h3>
+      <h3>
+        {access
+          ? l('Interfaces de l’inventaire SSH', 'SSH inventory interfaces')
+          : l('Interfaces observées', 'Observed interfaces')}
+      </h3>
       {ports.map((p) => (
         <div key={p.key} className="split">
           <b>{p.port?.nic}</b>
@@ -248,7 +262,16 @@ function GuestSummary({
           RAM · {size(m?.mem)} / {size(m?.maxmem)}
         </span>
       </div>
-      {access ? <LocalNetwork key={access + id} access={access} id={id} initial={initial} /> : initial}
+      {access && network ? (
+        <LocalNetwork
+          key={access + id}
+          view={network}
+          id={id}
+          initial={network.data?.guests ? tr('Configuration non lue') : initial}
+        />
+      ) : (
+        initial
+      )}
       <h3>{l('Disques identifiés', 'Identified disks')}</h3>
       {guest.disks?.length ? (
         guest.disks.map((disk) => (
@@ -345,6 +368,8 @@ function Overview({ board, host }: { board: Board; host: Host }) {
   const vm = guests.filter((g) => g.kind === 'VM').length
   const read = guests.filter((g) => g.ports !== null).length
   const networks = observed(report)
+  const reading = host.network.data?.guests ? host.network.data : undefined
+  const zones = reading?.zones?.filter((z) => z.bridge && !z.bridgeOnly && !z.issue)
   const stats = [
     [Boxes, pages.instances, guests.length, vm + ' VM · ' + (guests.length - vm) + ' CT'],
     [Cpu, l('CPU de l’hôte', 'Host CPU'), percent(m?.cpu), m?.maxcpu == null ? '—' : m.maxcpu + ' CPU'],
@@ -357,8 +382,10 @@ function Overview({ board, host }: { board: Board; host: Host }) {
     [
       Network,
       l('Réseaux observés', 'Observed networks'),
-      read || !guests.length ? networks.length : '—',
-      read + '/' + guests.length + l(' configurations lues', ' configurations read'),
+      zones ? zones.length : read || !guests.length ? networks.length : '—',
+      reading
+        ? l('Relevé réseau du nœud', 'Node network reading')
+        : read + '/' + guests.length + l(' configurations lues', ' configurations read'),
     ],
   ] as const
   const running = guests.filter((g) => g.metrics?.status === 'running').length
@@ -425,6 +452,7 @@ function Overview({ board, host }: { board: Board; host: Host }) {
             <Network size={16} />
             {pages.map}
             <small>
+              {host.network.data && l('Carte SSH · ', 'SSH map · ')}
               {networks.length
                 ? networks.slice(0, 2).map(segmentTitle).join(' / ') + (networks.length > 2 ? ' …' : '')
                 : '—'}
@@ -449,16 +477,43 @@ function Overview({ board, host }: { board: Board; host: Host }) {
   )
 }
 
+function observedPorts(data: NetworkReading | undefined, id: number) {
+  const guest = guestReading(data, id)
+  if (!guest && !data?.guests) return
+  if (!guest?.interfaces) return [tr('Configuration non lue')]
+  if (!guest.interfaces.length) return [tr('Aucune carte déclarée')]
+  return guest.interfaces.map((c) =>
+    [
+      c.nic,
+      c.bridge ?? '?',
+      c.vlan === null ? l('Sans tag', 'Untagged') : 'VLAN ' + (c.vlan === 'unknown' ? '?' : c.vlan),
+      c.trunks.length ? 'Trunk ' + c.trunks.join(', ') : '',
+      c.active?.length && l('IP actives', 'Live IPs') + ' ' + c.active.join(', '),
+      c.activeStatus === 'uncertain' && l('IP à vérifier', 'Verify addresses'),
+      c.configured?.length && l('Configuration', 'Configured') + ' ' + c.configured.join(', '),
+      c.gateways?.length &&
+        l('Passerelle configurée', 'Configured gateway') + ' ' + c.gateways.join(', '),
+      c.routes?.length && l('Passerelle relevée', 'Observed gateway') + ' ' + c.routes.join(', '),
+      c.issues?.map(networkReason).join(', '),
+      Object.values(c.routeStatus).includes('uncertain') && l('Routes à vérifier', 'Check routes'),
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  )
+}
+
 function Instances({
   board,
   compact,
   live,
   details,
+  network,
 }: {
   board: Board
   compact: boolean
   live: boolean
   details?: Live
+  network?: NetworkReading
 }) {
   const { go, open } = useUI()
   const [query, search] = useState('')
@@ -466,6 +521,7 @@ function Instances({
   const [status, choose] = useState('')
   const words = query.toLowerCase().trim().split(/\s+/)
   const { guests } = board.report
+  const ports = new Map(guests.map((g) => [g.id, observedPorts(network, g.id)]))
   const rows = guests.filter((g) => {
     if (kind && g.kind !== kind) return false
     const state = g.metrics?.status
@@ -475,11 +531,12 @@ function Instances({
       g.name,
       g.id,
       g.kind,
-      ...(g.ports ?? []).map((p) =>
-        [p.nic, p.bridge, portText(details, g.id, p.nic), p.tag == null ? '' : 'VLAN ' + p.tag].join(
-          ' ',
-        ),
-      ),
+      ...(ports.get(g.id) ??
+        (g.ports ?? []).map((p) =>
+          [p.nic, p.bridge, portText(details, g.id, p.nic), p.tag == null ? '' : 'VLAN ' + p.tag].join(
+            ' ',
+          ),
+        )),
     ]
       .join(' ')
       .toLowerCase()
@@ -557,20 +614,26 @@ function Instances({
                     {size(g.metrics?.mem)} / {size(g.metrics?.maxmem)}
                   </td>
                   <td>
-                    {g.ports?.length
-                      ? g.ports.map((port) => (
-                          <small key={port.nic}>
-                            {port.nic} · {describePort({ port, guest: g, actual: segment(port) })}
-                            {details && (
-                              <span style={{ display: 'block' }}>
-                                {portText(details, g.id, port.nic)}
-                              </span>
-                            )}
+                    {ports.get(g.id)
+                      ? ports.get(g.id)?.map((line, i) => (
+                          <small className="network-port" key={i}>
+                            {line}
                           </small>
                         ))
-                      : g.ports
-                        ? tr('Aucune carte déclarée')
-                        : tr('Configuration non lue')}
+                      : g.ports?.length
+                        ? g.ports.map((port) => (
+                            <small key={port.nic}>
+                              {port.nic} · {describePort({ port, guest: g, actual: segment(port) })}
+                              {details && (
+                                <span style={{ display: 'block' }}>
+                                  {portText(details, g.id, port.nic)}
+                                </span>
+                              )}
+                            </small>
+                          ))
+                        : g.ports
+                          ? tr('Aucune carte déclarée')
+                          : tr('Configuration non lue')}
                   </td>
                   {live && (
                     <td>
@@ -604,7 +667,7 @@ function Instances({
   )
 }
 
-function Networks({ board, zones }: { board: Board; zones: boolean }) {
+function Networks({ board, zones, simulation }: { board: Board; zones: boolean; simulation?: boolean }) {
   const { focusZone, focus, go } = useUI()
   const groups = new Map<string, Placement[]>()
   const targets = new Map<string, number>()
@@ -618,8 +681,11 @@ function Networks({ board, zones }: { board: Board; zones: boolean }) {
       targets.set(target, (targets.get(target) ?? 0) + 1)
     }
   }
-  const lanes = new Map([...observed(board.report), ...board.lanes].map((z) => [segmentKey(z), z]))
+  const lanes = new Map(
+    [...(simulation ? [] : observed(board.report)), ...board.lanes].map((z) => [segmentKey(z), z]),
+  )
   const keys = [...groups.keys()]
+  if (simulation && !lanes.size) return null
   const active = groups.has(focusZone) && focusZone ? [focusZone] : keys
   return (
     <section className="panel pv-map">
@@ -627,7 +693,9 @@ function Networks({ board, zones }: { board: Board; zones: boolean }) {
         <h2>
           <Layers size={17} />
           {zones
-            ? l('Zones et affectations', 'Zones and assignments')
+            ? simulation
+              ? l('Simulation · affectations cibles', 'Simulation · target assignments')
+              : l('Zones et affectations', 'Zones and assignments')
             : l('Raccordements observés', 'Observed connections')}
         </h2>
         {!zones && keys.some(Boolean) && (
@@ -663,7 +731,7 @@ function Networks({ board, zones }: { board: Board; zones: boolean }) {
                 <tr>
                   <th>Zone</th>
                   <th>Bridge / VLAN</th>
-                  <th>{l('Interfaces observées', 'Observed interfaces')}</th>
+                  {!simulation && <th>{l('Interfaces observées', 'Observed interfaces')}</th>}
                   <th>{l('Affectations cibles', 'Target assignments')}</th>
                 </tr>
               </thead>
@@ -671,7 +739,7 @@ function Networks({ board, zones }: { board: Board; zones: boolean }) {
                 {[...lanes].map(([key, lane]) => (
                   <tr key={key}>
                     <td>
-                      {groups.has(key) ? (
+                      {!simulation && groups.has(key) ? (
                         <button
                           className="link"
                           onClick={() => {
@@ -687,10 +755,12 @@ function Networks({ board, zones }: { board: Board; zones: boolean }) {
                       )}
                     </td>
                     <td>{segmentTitle(lane)}</td>
-                    <td>
-                      {groups.get(key)?.length ??
-                        (board.report.guests.some((g) => g.ports === null) ? '—' : 0)}
-                    </td>
+                    {!simulation && (
+                      <td>
+                        {groups.get(key)?.length ??
+                          (board.report.guests.some((g) => g.ports === null) ? '—' : 0)}
+                      </td>
+                    )}
                     <td>{board.lanes.includes(lane) ? (targets.get(key) ?? 0) : '—'}</td>
                   </tr>
                 ))}
@@ -743,7 +813,14 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
   const { report } = board
   const { go } = useUI()
   const { ssh } = useContext(RuntimeContext)
-  const missing = report.guests.filter((g) => g.ports === null).length
+  const network =
+    host.profile?.access && board.origin === 'ssh' && !report.sample && page !== 'map'
+      ? host.network.data
+      : undefined
+  const missing = report.guests.filter(
+    (g) => g.ports === null && !network?.guests && !guestReading(network, g.id),
+  ).length
+  const bridges = network ? network.declaredBridges : host.profile?.live?.bridges
   const date = report.collectedAt ?? active?.saved
   const caption = [
     report.name,
@@ -799,7 +876,7 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
           <QuickConnect host={host} library={library} />
         )}
       {library.empty && host.error && <Notice error>{host.error}</Notice>}
-      {!!host.profile?.live?.stale?.length && (
+      {!network && !!host.profile?.live?.stale?.length && (
         <Notice>
           {l(
             'Cartes et disques non relus, dernières valeurs conservées pour les VMID ',
@@ -808,16 +885,35 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
           {host.profile.live.stale.join(', ')}
         </Notice>
       )}
-      {host.profile?.live && (
+      {(network || host.profile?.live) && (
         <div className="actions">
           <strong>{l('Bridges du nœud', 'Host bridges')}</strong>
-          {host.profile.live.bridges?.map((b) => (
+          {bridges?.map((b) => (
             <code key={b}>{b}</code>
           ))}
-          {!host.profile.live.bridges?.length && (
+          {!bridges?.length && (
             <span>
-              {host.profile.live.bridges ? l('Aucun', 'None') : l('Lecture indisponible', 'Unavailable')}
+              {bridges
+                ? l('Aucun', 'None')
+                : network
+                  ? l(
+                      'Déclarations indisponibles, les cartes peuvent citer des bridges',
+                      'Declarations unavailable, adapters may reference bridges',
+                    )
+                  : l('Non lus dans l’inventaire SSH', 'Not read in SSH inventory')}
             </span>
+          )}
+          {network && page !== 'zones' && (
+            <small>
+              {l('Relevé réseau', 'Network reading')} · {new Date(network.at).toLocaleString()}
+              {network.guest &&
+                ' · ' +
+                  network.guest.kind +
+                  ' ' +
+                  network.guest.id +
+                  ' · ' +
+                  l('Autres instances selon l’inventaire SSH', 'Other guests from SSH inventory')}
+            </small>
           )}
         </div>
       )}
@@ -832,7 +928,7 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
               {l('Le relevé précédent reste affiché.', 'Still showing your previous inventory.')}
             </Notice>
           )}
-          {missing > 0 && (
+          {missing > 0 && !(network && page === 'zones') && (
             <Notice>
               {missing}/{report.guests.length} ·{' '}
               {host.profile?.access ? (
@@ -864,14 +960,15 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
               board={board}
               compact={page === 'home'}
               details={host.profile?.live}
+              network={network}
               live={!!host.profile?.access && board.origin === 'ssh' && !report.sample}
             />
           ) : (
             <>
               {page === 'zones' && host.profile?.access && board.origin === 'ssh' && !report.sample && (
-                <LocalNetwork key={host.profile.access} access={host.profile.access} />
+                <LocalNetwork key={host.profile.access} view={host.network} />
               )}
-              <Networks board={board} zones={page === 'zones'} />
+              <Networks board={board} zones={page === 'zones'} simulation={!!network} />
             </>
           )}
         </>

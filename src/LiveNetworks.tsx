@@ -6,6 +6,13 @@ import { profiles } from './OpnAccessForm.tsx'
 import './live-networks.css'
 
 type Vlan = number | null | 'unknown'
+type RouteStatus = {
+  ipv4: string
+  ipv6: string
+  complete?: boolean
+  checked?: number
+  adapters?: number
+}
 type Member = { id: number; kind: string; name?: string; nic: string; role: string }
 type Zone = {
   ref: string
@@ -14,6 +21,8 @@ type Zone = {
   bridge: string | null
   vlan: Vlan
   issue?: string
+  issues?: string[]
+  routeCoverage?: RouteStatus
   interface?: {
     id: string
     label?: string
@@ -24,7 +33,9 @@ type Zone = {
     vlan: Vlan
   }
   subnets?: { cidr: string; sources: string[] }[]
-  gateways?: { ip: string; source: string; guest: number; nic: string; count: number }[]
+  gateways?:
+    | { uncertain?: boolean; ip: string; source: string; guest: number; nic: string; count: number }[]
+    | null
   members?: Member[]
   memberCount?: number
 }
@@ -44,9 +55,14 @@ type Card = {
   ipv6: string
   configured?: string[]
   active?: string[] | null
+  proxmoxActive?: string[]
   gateways?: string[]
   routes?: string[] | null
-  gatewayConfigured: boolean
+  issues?: string[]
+  gatewayStatus: string
+  activeStatus: string
+  routeStatus: RouteStatus
+  gatewayConfigured: boolean | null
   activeKnown: boolean
 }
 type Guest = {
@@ -59,6 +75,13 @@ type Guest = {
 }
 export type NetworkReading = {
   at: number
+  inventoryAt?: number
+  changedGuests?: number[]
+  unresolved?: string[]
+  issues?: string[]
+  gaps?: { id: number; errors: Record<string, string>; issues: string[] }[]
+  routeCoverage?: RouteStatus
+  declaredBridges?: string[] | null
   errors?: Record<string, string>
   addresses?: boolean
   completeMembership?: boolean
@@ -81,7 +104,7 @@ const unknown = () => l('Inconnu', 'Unknown')
 const tag = (v: Vlan) => (v === null ? l('Sans tag', 'Untagged') : 'VLAN ' + (v === 'unknown' ? '?' : v))
 const mode = (v: string) =>
   v === 'unknown' ? '?' : v === 'static' ? l('statique', 'static') : v === 'dhcp' ? 'DHCP' : v
-function reason(code: string) {
+export function networkReason(code: string) {
   const values: Record<string, string> = {
     off: l('Source désactivée', 'Source disabled'),
     ct_scope: l('Périmètre limité au CT', 'CT scope only'),
@@ -103,7 +126,11 @@ function reason(code: string) {
     agent_disabled: l('Agent invité désactivé', 'Guest agent disabled'),
     unverified: l('Carte non identifiée', 'Unverified adapter'),
     denied: l('Accès refusé', 'Access denied'),
-    changed: l('Cible modifiée', 'Target changed'),
+    changed: l('Configuration modifiée pendant la lecture', 'Configuration changed during read'),
+    disagreement: l('Sources contradictoires', 'Conflicting sources'),
+    partial: l('Lecture partielle', 'Partial read'),
+    unsupported: l('Données inexploitables', 'Unsupported data'),
+    invalid_gateway: l('Passerelle invalide', 'Invalid gateway'),
     limit: l('Relevé incomplet', 'Incomplete reading'),
   }
   return values[code] ?? l('Lecture indisponible', 'Read unavailable')
@@ -113,6 +140,7 @@ function Problems({ errors }: { errors?: Record<string, string> }) {
   const keys: Record<string, string> = {
     opnsense: 'OPNsense',
     bridges: 'Bridges',
+    consistency: l('Relevé écarté', 'Reading discarded'),
     config: l('Configuration', 'Configuration'),
     active: l('Adresses actives', 'Live addresses'),
     addresses: 'IP',
@@ -121,9 +149,39 @@ function Problems({ errors }: { errors?: Record<string, string> }) {
   }
   return Object.entries(errors ?? {}).map(([k, v]) => (
     <small className="network-issue" key={k}>
-      {keys[k] ?? k} · {reason(v)}
+      {keys[k] ?? k} · {networkReason(v)}
     </small>
   ))
+}
+
+function statusText(status: string) {
+  const values: Record<string, string> = {
+    not_read: l('non consultées', 'not read'),
+    unavailable: l('inaccessibles', 'unavailable'),
+    uncertain: l('à vérifier', 'uncertain'),
+    absent: l('aucune route par défaut', 'no default route'),
+    observed: l('observées', 'observed'),
+    on_link: l('route directe sans passerelle', 'direct route without gateway'),
+    mixed: l('résultats différents selon la carte', 'results vary by adapter'),
+    partial: l('lecture partielle', 'partial read'),
+    not_applicable: l('aucune carte invitée identifiée', 'no identified guest NIC'),
+  }
+  return values[status] ?? unknown()
+}
+
+function Routes({ status }: { status?: RouteStatus }) {
+  if (!status) return null
+  return (
+    <small>
+      {l('Routes par défaut', 'Default routes')} ·{' '}
+      {status.ipv4 === status.ipv6
+        ? 'IPv4 / IPv6 · ' + statusText(status.ipv4)
+        : 'IPv4 · ' + statusText(status.ipv4) + ' · IPv6 · ' + statusText(status.ipv6)}
+      {status.adapters != null &&
+        status.adapters > 1 &&
+        ' · ' + l('Cartes vérifiées', 'Checked adapters') + ' ' + status.checked + '/' + status.adapters}
+    </small>
+  )
 }
 
 function source(s: string) {
@@ -163,7 +221,9 @@ function ZoneDetails({ z }: { z: Zone }) {
   const iface = z.interface
   return (
     <div className="network-lines">
-      {z.issue && <small className="network-issue">{reason(z.issue)}</small>}
+      {z.issue && (
+        <small className="network-issue">{(z.issues ?? [z.issue]).map(networkReason).join(' · ')}</small>
+      )}
       {z.hostVlans?.map((row, i) => (
         <span key={i}>
           {l('VLAN du nœud', 'Host VLAN')} · {row.device} {row.configured?.join(', ')}
@@ -191,7 +251,7 @@ function ZoneDetails({ z }: { z: Zone }) {
             '—'}
         </span>
       )}
-      {z.gateways && (
+      {z.gateways && z.gateways.length > 0 && (
         <span>
           {l('Passerelles des invités', 'Guest gateways')} ·{' '}
           {z.gateways
@@ -200,6 +260,7 @@ function ZoneDetails({ z }: { z: Zone }) {
                 g.ip +
                 ' (' +
                 source(g.source) +
+                (g.uncertain ? ' · ' + l('à vérifier', 'uncertain') : '') +
                 ' · ' +
                 g.guest +
                 '/' +
@@ -210,6 +271,7 @@ function ZoneDetails({ z }: { z: Zone }) {
             .join(' · ') || '—'}
         </span>
       )}
+      <Routes status={z.routeCoverage} />
       {z.members && <Members rows={z.members} />}
     </div>
   )
@@ -233,7 +295,11 @@ function Cards({ guest, zones, addresses }: { guest: Guest; zones: Zone[]; addre
               {c.device && ' / ' + c.device} · {c.bridge || '?'} · {tag(c.vlan)}
             </strong>
             <div className="network-lines">
-              {c.issue && <small className="network-issue">{reason(c.issue)}</small>}
+              {c.issues?.map((issue) => (
+                <small className="network-issue" key={issue}>
+                  {networkReason(issue)}
+                </small>
+              ))}
               {c.disconnected && (
                 <small className="network-issue">{l('Lien déconnecté', 'Link down')}</small>
               )}
@@ -245,9 +311,9 @@ function Cards({ guest, zones, addresses }: { guest: Guest; zones: Zone[]; addre
                       z.interface.id +
                       (z.interface.vlan ? ' · VLAN ' + z.interface.vlan : '')
                     : ' · ' + l('OPNsense non identifié', 'OPNsense unknown')}
-                  {z.issue && ' · ' + reason(z.issue)}
                 </span>
               ))}
+              <Routes status={c.routeStatus} />
               {!!c.trunks.length && <span>Trunk · {c.trunks.join(', ')}</span>}
               <span>
                 {c.mac
@@ -269,16 +335,39 @@ function Cards({ guest, zones, addresses }: { guest: Guest; zones: Zone[]; addre
                 <dt>{l('IP configurées', 'Configured IPs')}</dt>
                 <dd>{display(c.configured)}</dd>
                 <dt>{l('IP actives', 'Live IPs')}</dt>
-                <dd>{display(c.active)}</dd>
+                <dd>
+                  {display(c.active)}
+                  {c.activeStatus === 'uncertain' && ' · ' + l('à vérifier', 'uncertain')}
+                </dd>
+                {c.proxmoxActive && (
+                  <>
+                    <dt>{l('IP selon Proxmox', 'IPs from Proxmox')}</dt>
+                    <dd>{display(c.proxmoxActive)}</dd>
+                  </>
+                )}
                 <dt>{l('Passerelle configurée', 'Configured gateway')}</dt>
-                <dd>{display(c.gateways)}</dd>
+                <dd>
+                  {c.gatewayStatus === 'uncertain'
+                    ? networkReason('invalid_gateway')
+                    : display(c.gateways)}
+                </dd>
                 <dt>{l('Passerelle relevée', 'Observed gateway')}</dt>
-                <dd>{display(c.routes)}</dd>
+                <dd>
+                  {c.routes === null &&
+                  c.routeStatus.ipv4 === 'not_read' &&
+                  c.routeStatus.ipv6 === 'not_read'
+                    ? l('Non recherchée', 'Not queried')
+                    : display(c.routes)}
+                </dd>
               </dl>
             ) : (
               <span>
                 {l('Passerelle configurée', 'Gateway configured')} ·{' '}
-                {c.gatewayConfigured ? l('Oui', 'Yes') : l('Non', 'No')}
+                {c.gatewayConfigured === null
+                  ? unknown()
+                  : c.gatewayConfigured
+                    ? l('Oui', 'Yes')
+                    : l('Non', 'No')}
               </span>
             )}
           </div>
@@ -293,6 +382,24 @@ export function NetworkFacts({ data }: { data: NetworkReading }) {
   return (
     <div className="network-facts">
       <Problems errors={data.errors} />
+      {!!data.changedGuests?.length && (
+        <small className="network-issue">
+          {l('Relevé précédent invalidé pour', 'Previous reading invalidated for')} ·{' '}
+          {data.changedGuests.join(', ')}
+        </small>
+      )}
+      {!!data.unresolved?.length && !data.bridges && (
+        <small className="network-issue">
+          {l('OPNsense · anomalies sans rattachement établi', 'OPNsense · unassigned issues')} ·{' '}
+          {data.unresolved.map(networkReason).join(' · ')}
+        </small>
+      )}
+      {data.gaps?.map((g) => (
+        <small className="network-issue" key={g.id}>
+          VMID {g.id} ·{' '}
+          {[...new Set([...Object.values(g.errors), ...g.issues])].map(networkReason).join(' · ')}
+        </small>
+      ))}
       {data.guest && <Cards guest={data.guest} zones={zones} addresses={!!data.addresses} />}
       {data.bridges && (
         <>
@@ -306,15 +413,32 @@ export function NetworkFacts({ data }: { data: NetworkReading }) {
             <span>
               {l('CT multi-interfaces', 'Multi-interface CTs')} · {data.multiNicCT?.join(', ') || '—'}
             </span>
-            <span>
-              {l('Bridges sans invité', 'Unused bridges')} · {data.unusedBridges?.join(', ') || '—'}
-            </span>
+            {!data.errors?.bridges && (
+              <span>
+                {l('Bridges sans invité', 'Unused bridges')} ·{' '}
+                {data.unusedBridges?.join(', ') ||
+                  (data.completeMembership ? l('aucun', 'none') : unknown())}
+              </span>
+            )}
           </div>
           {data.bridges.some((b) => b.used === null) && (
             <small>
               {l('Utilisation inconnue', 'Usage unknown')} ·{' '}
               {data.bridges
                 .filter((b) => b.used === null)
+                .map((b) => b.bridge)
+                .join(', ')}
+            </small>
+          )}
+          {data.bridges.some((b) => !b.declared && b.guests) && (
+            <small className="network-issue">
+              {l(
+                'Bridges cités par les cartes sans déclaration vérifiée',
+                'Bridges on adapters without a verified declaration',
+              )}{' '}
+              ·{' '}
+              {data.bridges
+                .filter((b) => !b.declared && b.guests)
                 .map((b) => b.bridge)
                 .join(', ')}
             </small>
@@ -341,6 +465,12 @@ export function NetworkFacts({ data }: { data: NetworkReading }) {
           <strong>
             {data.network} · {data.members.length} {l('cartes', 'adapters')}
           </strong>
+          {data.issues?.map((issue) => (
+            <small className="network-issue" key={issue}>
+              {networkReason(issue)}
+            </small>
+          ))}
+          <Routes status={data.routeCoverage} />
           <Members rows={data.members} />
         </>
       )}
@@ -423,17 +553,78 @@ export function NetworkSource({
   )
 }
 
+// This cache is local to the tab and the exact SSH report. Never merge
+// independently fetched zones by N reference or save them in the project.
+export function useNetworkReading(access: string | undefined, report: object) {
+  const [reading, setReading] = useState<{
+    access?: string
+    report: object
+    router: string
+    data?: NetworkReading
+  }>()
+  const current = useRef<AbortController | null>(null)
+  useEffect(() => {
+    setReading(undefined)
+    return () => {
+      current.current?.abort()
+      current.current = null
+    }
+  }, [access, report])
+  const active = access && reading?.access === access && reading.report === report ? reading : undefined
+  function select(router: string) {
+    current.current?.abort()
+    current.current = null
+    setReading({ access, report, router })
+  }
+  async function load(id: number | undefined, request: AbortController) {
+    const router = active?.router ?? ''
+    select(router)
+    current.current = request
+    const response = await privateResponse(
+      'ssh/network',
+      { access, id, router: router || undefined },
+      request.signal,
+    )
+    const result = await response.json()
+    if (!request.signal.aborted && current.current === request)
+      setReading({ access, report, router, data: result })
+  }
+  return { router: active?.router ?? '', data: active?.data, load, select }
+}
+
+export type NetworkView = ReturnType<typeof useNetworkReading>
+
+export function guestReading(data: NetworkReading | undefined, id: number) {
+  return data?.guest?.id === id ? data.guest : data?.guests?.find((g) => g.id === id)
+}
+
+function focusReading(data: NetworkReading | undefined, id: number | undefined) {
+  if (!data || id === undefined || data.guest?.id === id) return data
+  const guest = guestReading(data, id)
+  if (!guest) return
+  const refs = new Set(guest.interfaces?.flatMap((c) => c.zones))
+  return {
+    at: data.at,
+    addresses: data.addresses,
+    errors: data.errors,
+    unresolved: data.unresolved,
+    changedGuests: data.changedGuests,
+    guest,
+    zones: data.zones?.filter((z) => refs.has(z.ref)).map((z) => ({ ...z, members: undefined })),
+  }
+}
+
 export function LocalNetwork({
-  access,
+  view,
   id,
   initial,
 }: {
-  access: string
+  view: NetworkView
   id?: number
   initial?: ReactNode
 }) {
-  const [router, setRouter] = useState('')
-  const [data, show] = useState<NetworkReading>()
+  const { router } = view
+  const data = focusReading(view.data, id)
   const [error, warn] = useState('')
   const [busy, work] = useState(false)
   const current = useRef<AbortController | null>(null)
@@ -446,16 +637,9 @@ export function LocalNetwork({
     const request = new AbortController()
     current.current = request
     work(true)
-    show(undefined)
     warn('')
     try {
-      const response = await privateResponse(
-        'ssh/network',
-        { access, id, router: router || undefined },
-        request.signal,
-      )
-      const result = await response.json()
-      if (!request.signal.aborted) show(result)
+      await view.load(id, request)
     } catch (e) {
       if (!request.signal.aborted) warn(sshMessage((e as Error).message))
     } finally {
@@ -473,8 +657,7 @@ export function LocalNetwork({
         <NetworkSource
           value={router}
           choose={(v) => {
-            setRouter(v)
-            show(undefined)
+            view.select(v)
             warn('')
           }}
           disabled={busy}
@@ -490,14 +673,23 @@ export function LocalNetwork({
       </div>
       <small>
         {l('Lecture locale, sans envoi à OpenAI', 'Local read, no data sent to OpenAI')}
-        {data && ' · ' + new Date(data.guest?.checkedAt ?? data.at).toLocaleTimeString()}
+        {data && ' · ' + new Date(data.at).toLocaleString()}
+        {data &&
+          (view.data?.guest
+            ? ' · ' +
+              l('Relevé limité à', 'Reading limited to') +
+              ' ' +
+              view.data.guest.kind +
+              ' ' +
+              view.data.guest.id
+            : ' · ' + l('Relevé du nœud', 'Node reading'))}
       </small>
       {error && (
         <span role="alert" className="danger">
           {error}
         </span>
       )}
-      {data ? <NetworkFacts data={data} /> : initial}
+      {data ? <NetworkFacts data={data} /> : !busy && !error && initial}
     </section>
   )
 }

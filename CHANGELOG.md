@@ -1,5 +1,13 @@
 # Journal des versions de PiVErt
 
+## 2.5.9
+
+- **Fiabilité réseau.** PiVErt revérifie les cartes avant de réutiliser un relevé et écarte les données si la configuration change pendant la collecte.
+- **Adresses LXC.** L’inventaire et les fiches lisent les adresses IPv4 et IPv6 multiples, conservent les préfixes connus et signalent les données partielles ou contradictoires.
+- **Passerelles.** Les résultats séparent la configuration et les routes par défaut observées. Ils indiquent pour chaque famille IP si les routes ont été consultées.
+- **OPNsense.** Les motifs d’incertitude restent visibles dans les fiches et les outils d’Astra, sans imposer de correspondance.
+- **Zones réseau et Instances.** Les bridges, les cartes et le filtre des instances utilisent le dernier relevé réseau de l’onglet dans son périmètre. La simulation reste séparée.
+
 ## 2.5.8
 
 - **Astra** peut examiner les zones, les VLAN, les bridges et les cartes des CT et VM. Elle peut comparer un CT à une zone de destination en lecture seule.

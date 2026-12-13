@@ -3,12 +3,18 @@
 import { isIP } from 'node:net'
 import { bridgeName, numberIn } from './guests.mjs'
 
-export const mac = (s) =>
-  typeof s === 'string' &&
-  /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s) &&
-  !/^(?:00:){5}00$|^(?:ff:){5}ff$/i.test(s)
-    ? s.toLowerCase()
-    : null
+export function mac(value) {
+  if (
+    typeof value !== 'string' ||
+    !/^(?:[\da-f]{12}|(?:[\da-f]{2}:){5}[\da-f]{2}|(?:[\da-f]{2}-){5}[\da-f]{2}|(?:[\da-f]{4}\.){2}[\da-f]{4})$/i.test(
+      value,
+    )
+  )
+    return null
+  const digits = value.replace(/[:.-]/g, '').toLowerCase()
+  if (/^(?:0{12}|f{12})$/.test(digits)) return null
+  return digits.match(/../g).join(':')
+}
 export const vlan = (s) =>
   s == null
     ? null
@@ -89,6 +95,9 @@ export function networkCards(cfg, kind) {
       ipv4: mode(ip.ip, 4),
       ipv6: mode(ip.ip6, 6),
       configured: unique([address(ip.ip, 4), address(ip.ip6, 6)]),
+      gatewayIssue:
+        (ip.gw != null && isIP(ip.gw) !== 4) ||
+        (ip.gw6 != null && (isIP(ip.gw6) !== 6 || ip.gw6.includes('%'))),
       gateways: unique([
         isIP(ip.gw) === 4 && ip.gw,
         isIP(ip.gw6) === 6 && !ip.gw6.includes('%') && ip.gw6,

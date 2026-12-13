@@ -2,7 +2,7 @@ import { l } from './locale.ts'
 import { normalizeReport, type Guest, type Report } from './exploration.ts'
 
 type Usage = { cpu: number | null; mem: number | null; maxmem: number | null }
-type LivePort = { addresses: string[] | null; configured?: string; gateway?: string }
+type LivePort = { partial?: boolean; addresses: string[] | null; configured?: string; gateway?: string }
 export type Live = {
   scope?: string
   stale?: number[]

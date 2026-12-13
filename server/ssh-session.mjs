@@ -1,6 +1,6 @@
 import ssh2 from 'ssh2'
 import { cause } from './activity.mjs'
-import { isIPv4 } from 'node:net'
+import { isIPv4, isIP } from 'node:net'
 import { readFile } from 'node:fs/promises'
 import { reportCommand } from '../src/host.ts'
 import { command, normalize } from './inventory.mjs'
@@ -119,6 +119,16 @@ export function execute(
 
 // These local readings stay outside projects and exports. Sharing addresses
 // with Astra uses the separate, explicitly authorized network reader.
+function liveAddress(value) {
+  if (typeof value !== 'string' || value.includes('%')) return false
+  const [ip, mask, ...rest] = value.split('/')
+  const version = isIP(ip)
+  return (
+    version &&
+    !rest.length &&
+    (mask === undefined || (/^\d{1,3}$/.test(mask) && Number(mask) <= (version === 4 ? 32 : 128)))
+  )
+}
 function liveDetails(raw, data) {
   const bridges = Array.isArray(raw?.bridges)
     ? [
@@ -142,7 +152,10 @@ function liveDetails(raw, data) {
       rows[nic] = {
         configured: valid ? ip : undefined,
         gateway: isIPv4(row?.gateway) ? row.gateway : undefined,
-        addresses: Array.isArray(row?.addresses) ? row.addresses.filter(isIPv4).slice(0, 32) : null,
+        addresses: Array.isArray(row?.addresses)
+          ? [...new Set(row.addresses.filter(liveAddress))]
+          : null,
+        ...(row?.partial === true && { partial: true }),
       }
     }
     ports[guest.id] = rows

@@ -186,3 +186,96 @@ test('Réseaux · plusieurs profils exigent une sélection, session et rotation 
   const [unresolved] = overviewInterfaces([{ identifier: 'opt2', macaddr: mac, is_vlan: true }])
   assert.equal(matchInterface(vm(), unresolved).issue, 'vlan_mismatch')
 })
+
+test('Réseaux · LXC combine les formats, conserve les préfixes et indique les lignes inexploitables', () => {
+  const make = () => networkCards({ net0: 'name=eth0,bridge=vmbr0,hwaddr=' + mac }, 'CT')
+  const rows = [
+    { 'ip-address': '192.0.2.1', prefix: 25, 'ip-address-type': 'inet' },
+    { 'ip-address': '2001:0DB8::1', prefix: 64, 'ip-address-type': 'inet6' },
+    { 'ip-address': '2001:db8::1', prefix: '64', 'ip-address-type': 'ipv6' },
+    { 'ip-address': '2001:db8:1::1/71' },
+    ...Array.from({ length: 40 }, (_, i) => ({ 'ip-address': '10.8.0.' + (i + 1), prefix: 28 })),
+  ]
+  for (const [field, value] of [
+    ['hwaddr', mac],
+    ['hardware-address', 'AA-BB-00-00-00-01'],
+    ['address', 'aabb.0000.0001'],
+    ['macaddr', 'AABB00000001'],
+  ]) {
+    const cards = make()
+    assignAddresses(
+      cards,
+      [
+        {
+          name: 'eth0',
+          [field]: value,
+          inet: '192.0.2.1',
+          inet6: '2001:db8::1/64',
+          'ip-addresses': rows,
+        },
+      ],
+      false,
+    )
+    assert.equal(cards[0].observedMac, mac)
+    assert.equal(cards[0].active.length, 43)
+    assert.deepEqual(cards[0].active.slice(0, 3), ['192.0.2.1/25', '2001:db8::1/64', '2001:db8:1::1/71'])
+    assert.equal(cards[0].addressIssue, undefined)
+  }
+  const cards = make()
+  assignAddresses(
+    cards,
+    [
+      {
+        name: 'eth0',
+        inet6: '2001:db8::8/61',
+        inet: '192.0.2.9/29',
+        'ip-addresses': [
+          { 'ip-address': 'secret' },
+          { 'ip-address': '192.0.2.4', prefix: 33 },
+          { 'ip-address': '::1', 'ip-address-type': 'inet' },
+          null,
+        ],
+      },
+    ],
+    false,
+  )
+  assert.deepEqual(cards[0].active, ['192.0.2.9/29', '2001:db8::8/61'])
+  assert.equal(cards[0].addressIssue, 'partial')
+  assert.doesNotMatch(JSON.stringify(cards), /secret/)
+  for (const rows of [
+    [{ name: 'eth0', hwaddr: mac, 'hardware-address': 'aa:bb:cc:dd:ee:ff' }],
+    [{ name: 'eth0' }, { name: 'eth0' }],
+  ]) {
+    const conflict = make()
+    assignAddresses(conflict, rows, false)
+    assert.equal(conflict[0].active, null)
+    assert.equal(conflict[0].addressIssue, 'unverified')
+  }
+})
+
+test('Réseaux · ambiguïtés transmises aux vues concernées sans fabriquer un lien', () => {
+  for (const [issue, cards, interfaces] of [
+    ['double_tag', vm(',tag=400'), [{ ...iface, vlan: 400 }]],
+    ['disabled', vm(',tag=400'), [{ ...iface, disabled: true }]],
+    ['vlan_mismatch', vm(',trunks=20;30'), [{ ...iface, vlan: 400 }]],
+    ['ambiguous_mac', [...vm(',tag=400'), { ...vm(',tag=400')[0], nic: 'net1' }], [iface]],
+    ['ambiguous_segment', vm(',tag=400'), [iface, { ...iface, id: 'opt1' }]],
+    ['invalid_link', vm(',tag=400,link_down=1'), [iface]],
+  ]) {
+    const data = networkGraph(
+      { ...snapshot(), guests: [{ ...appliance, cards }, guest], interfaces },
+      policy(),
+    )
+    const detail = networkResult(data, 'get_guest_network', guest.id)
+    const segment = detail.zones.find((z) => z.vlan === 400)
+    assert.equal(segment.interface, null, issue)
+    assert.ok(segment.issues.includes(issue), issue)
+    assert.ok(detail.guest.interfaces[1].issues.includes(issue), issue)
+    assert.ok(!detail.guest.interfaces[0].issues)
+    assert.ok(networkResult(data, 'list_network_members', segment.ref).issues.includes(issue))
+  }
+  const orphan = networkGraph({ ...snapshot(), interfaces: [{ ...iface, mac: null }] }, policy())
+  const detail = networkResult(orphan, 'get_guest_network', guest.id)
+  assert.ok(detail.unresolved.includes('missing_mac'))
+  assert.ok(detail.zones.every((z) => !z.interface && !z.issue))
+})

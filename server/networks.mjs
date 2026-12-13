@@ -33,7 +33,8 @@ function links(snapshot) {
   if (interfaces.length && !router && !errors.opnsense)
     errors.opnsense = candidates.length > 1 || incomplete ? 'ambiguous_vm' : 'unverified_vm'
   const connections = interfaces.map((iface) => {
-    const link = router ? matchInterface(router.cards, iface) : { issue: errors.opnsense }
+    const link = matchInterface(router?.cards ?? [], iface)
+    if (!router && link.issue === 'unmatched_mac') link.issue = errors.opnsense
     if (interfaces.some((i) => i !== iface && i.id === iface.id)) link.issue = 'duplicate_interface'
     return { ...link, iface }
   })
@@ -44,14 +45,59 @@ function links(snapshot) {
     )
       link.issue = 'ambiguous_segment'
   }
-  return { router, connections }
+  // Problems can concern a physical segment even when no interface can
+  // be assigned. Keep orphan diagnostics separate from the topology.
+  const problems = new Map()
+  const unresolved = new Set()
+  for (const { issue, iface } of connections) {
+    if (!issue) continue
+    const candidates =
+      router?.cards.filter((c) => c.mac && (c.mac === iface.mac || c.mac === iface.hardware)) ?? []
+    let located = false
+    for (const card of candidates) {
+      const tag = card.vlan ?? iface.vlan
+      if (!card.bridge || tag === 'unknown' || (card.trunks.length && tag === null)) continue
+      const key = card.bridge + ':' + tag
+      if (!problems.has(key)) problems.set(key, new Set())
+      problems.get(key).add(issue)
+      located = true
+    }
+    if (!located) unresolved.add(issue)
+  }
+  return { router, connections, problems, unresolved: [...unresolved] }
+}
+
+function routeStatus(g, c) {
+  if (c.routeStatus) return c.routeStatus
+  const state = g.state === 'running' ? 'not_read' : 'unavailable'
+  return { ipv4: state, ipv6: state }
+}
+
+// Coverage concerns the identified guest adapters, not the router or the
+// completeness of the membership inventory. A VM has no route reader.
+function routeCoverage(members) {
+  const guests = members.filter((m) => m.role === 'guest')
+  const family = (key) => {
+    const states = unique(guests.map((m) => m.routeStatus[key]))
+    if (!states.length) return 'not_applicable'
+    if (states.length === 1) return states[0]
+    return states.every(known) ? 'mixed' : 'partial'
+  }
+  const known = (state) => ['observed', 'absent', 'on_link'].includes(state)
+  return {
+    ipv4: family('ipv4'),
+    ipv6: family('ipv6'),
+    adapters: guests.length,
+    checked: guests.filter((m) => Object.values(m.routeStatus).every(known)).length,
+    complete: guests.length > 0 && guests.every((m) => Object.values(m.routeStatus).every(known)),
+  }
 }
 
 export function networkGraph(snapshot, policy) {
   const { bridges, guests, unread, omitted } = snapshot
   const errors = { ...snapshot.errors }
   const { addresses, names } = policy
-  const { router, connections } = links({ ...snapshot, errors })
+  const { router, connections, problems, unresolved } = links({ ...snapshot, errors })
   const zones = []
   const segments = new Map()
   const byBridge = new Map()
@@ -88,6 +134,10 @@ export function networkGraph(snapshot, policy) {
     }
     zones.push(result)
     if (!independent) {
+      if (problems.has(key)) {
+        result.issues = [...problems.get(key)]
+        result.issue = result.issues[0]
+      }
       segments.set(key, result)
       ensureBridge(name)
     }
@@ -121,7 +171,9 @@ export function networkGraph(snapshot, policy) {
   }
   for (const [index, link] of connections.entries()) {
     const { iface, issue } = link
-    const z = issue ? zone(null, 'unknown', 'opn:' + index) : zone(link.bridge, link.vlan)
+    const z = issue
+      ? zone(null, 'unknown', 'opn:' + iface.id + ':' + index)
+      : zone(link.bridge, link.vlan)
     z.interface = {
       id: iface.id,
       vlan: iface.vlan,
@@ -129,7 +181,10 @@ export function networkGraph(snapshot, policy) {
       ...(addresses && { mac: iface.mac, addresses: iface.addresses }),
       ...(!issue && { vm: router.id, nic: link.nic, match: 'mac_vlan' }),
     }
-    if (issue) z.issue = issue
+    if (issue) {
+      z.issue = issue
+      z.issues = [issue]
+    }
     record(z, iface.addresses, 'opnsense')
   }
   const results = guests.map((g) => {
@@ -145,19 +200,34 @@ export function networkGraph(snapshot, policy) {
         else if (c.trunks.length && c.vlan === null) issue = 'trunk'
         else {
           const z = zone(c.bridge, c.vlan)
-          if (
-            !z.interface &&
-            connections.some((p) => p.bridge === c.bridge && p.vlan === c.vlan && p.issue)
-          )
-            z.issue = 'ambiguous_segment'
           associations.push(z)
         }
+        const issues = unique([
+          issue,
+          ...associations.flatMap((z) => z.issues ?? []),
+          ...(g === router
+            ? connections
+                .filter((p) => p.issue && c.mac && [p.iface.mac, p.iface.hardware].includes(c.mac))
+                .map((p) => p.issue)
+            : []),
+        ])
+        const status = routeStatus(g, c)
+        const gatewayStatus = c.gatewayIssue ? 'uncertain' : c.gateways.length ? 'configured' : 'absent'
+        const activeStatus = c.addressIssue
+          ? 'uncertain'
+          : c.active === null
+            ? 'unavailable'
+            : c.active.length
+              ? 'observed'
+              : 'absent'
         for (const z of associations) {
           const role = g === router ? 'router' : 'guest'
           z.members.push({
             ...target,
             nic: c.nic,
             role,
+            routeStatus: c.trunks.length ? { ipv4: 'uncertain', ipv6: 'uncertain' } : status,
+            gatewayStatus,
             ipv4: c.ipv4,
             ipv6: c.ipv6,
             firewall: c.firewall,
@@ -179,9 +249,21 @@ export function networkGraph(snapshot, policy) {
               ['active', c.routes ?? []],
             ]) {
               for (const ip of values) {
-                const known = z.gateways.find((p) => p.ip === ip && p.source === source)
+                const uncertain =
+                  source === 'active' && status[ip.includes(':') ? 'ipv6' : 'ipv4'] === 'uncertain'
+                const known = z.gateways.find(
+                  (p) => p.ip === ip && p.source === source && !!p.uncertain === uncertain,
+                )
                 if (known) known.count++
-                else z.gateways.push({ ip, source, guest: g.id, nic: c.nic, count: 1 })
+                else
+                  z.gateways.push({
+                    ip,
+                    source,
+                    guest: g.id,
+                    nic: c.nic,
+                    count: 1,
+                    ...(uncertain && { uncertain: true }),
+                  })
               }
             }
           }
@@ -197,14 +279,19 @@ export function networkGraph(snapshot, policy) {
           ipv6: c.ipv6,
           zones: associations.map((z) => z.ref),
           ...(issue && { issue }),
+          ...(issues.length && { issues }),
+          routeStatus: status,
+          gatewayStatus,
+          activeStatus,
           ...(names && { device: identifier(c.device, 32) }),
-          gatewayConfigured: !!c.gateways.length,
-          activeKnown: c.active !== null,
+          gatewayConfigured: c.gatewayIssue ? null : !!c.gateways.length,
+          activeKnown: c.active !== null && !c.addressIssue,
           ...(addresses && {
             mac: c.mac,
             observedMac: c.observedMac ?? null,
             configured: c.configured,
             active: c.active,
+            ...(c.proxmoxActive && { proxmoxActive: c.proxmoxActive }),
             gateways: c.gateways,
             routes: c.routes,
           }),
@@ -225,19 +312,33 @@ export function networkGraph(snapshot, policy) {
       ...(addresses && { configured: b.configured }),
     }
   })
+  const completeMembership =
+    !incomplete && policy.only === undefined && !results.some((g) => g.interfaces?.some((c) => c.issue))
+  for (const z of zones) {
+    z.routeCoverage = routeCoverage(z.members)
+    if (
+      addresses &&
+      !z.gateways.length &&
+      (z.issue ||
+        !completeMembership ||
+        z.members.some((m) => m.gatewayStatus === 'uncertain') ||
+        (!z.routeCoverage.complete && z.members.some((m) => m.role === 'guest')))
+    )
+      z.gateways = null
+  }
   const tags = (items) => unique(items.filter(Number.isInteger)).sort((a, b) => a - b)
   return {
     at: snapshot.at,
+    inventoryAt: snapshot.inventoryAt,
+    changedGuests: snapshot.changedGuests ?? [],
+    unresolved,
     vlans: tags(zones.flatMap((z) => [z.vlan, z.interface?.vlan])),
     trunkVlans: tags(results.flatMap((g) => g.interfaces?.flatMap((c) => c.trunks) ?? [])),
     addresses: !!addresses,
     errors,
     unread,
     omitted,
-    completeMembership:
-      !incomplete &&
-      policy.only === undefined &&
-      !results.some((g) => g.interfaces?.some((c) => c.issue)),
+    completeMembership,
     multiNicCT: results.filter((g) => g.kind === 'CT' && g.interfaces?.length > 1).map((g) => g.id),
     unusedBridges: inventory.filter((b) => b.declared && b.used === false).map((b) => b.bridge),
     bridges: inventory,
@@ -249,7 +350,15 @@ export function networkGraph(snapshot, policy) {
 export function networkResult(data, action, arg) {
   const { guests, zones, ...overview } = data
   const { at, addresses, errors, completeMembership } = data
-  const meta = { at, addresses, errors, completeMembership }
+  const meta = {
+    at,
+    inventoryAt: data.inventoryAt,
+    changedGuests: data.changedGuests,
+    unresolved: data.unresolved,
+    addresses,
+    errors,
+    completeMembership,
+  }
   const summary = ({ members, ...z }) => ({
     ...z,
     memberCount: new Set(members.filter((m) => m.role === 'guest').map((m) => m.id)).size,
@@ -260,11 +369,20 @@ export function networkResult(data, action, arg) {
       ...overview,
       zones: zones.map(summary),
       gaps: guests
-        .filter((g) => Object.keys(g.errors).length || g.interfaces?.some((c) => c.issue))
+        .filter(
+          (g) =>
+            Object.keys(g.errors).length ||
+            g.interfaces?.some((c) => c.issues || c.gatewayStatus === 'uncertain'),
+        )
         .map((g) => ({
           id: g.id,
           errors: g.errors,
-          issues: unique(g.interfaces?.map((c) => c.issue) ?? []),
+          issues: unique(
+            g.interfaces?.flatMap((c) => [
+              ...(c.issues ?? []),
+              c.gatewayStatus === 'uncertain' && 'invalid_gateway',
+            ]) ?? [],
+          ),
         })),
     }
   if (action === 'get_guest_network') {
@@ -277,5 +395,12 @@ export function networkResult(data, action, arg) {
   check(match, 'missing')
   if (action === 'inspect_network') return { ...meta, zone: match }
   check(action === 'list_network_members')
-  return { ...meta, network: arg, issue: match.issue, members: match.members }
+  return {
+    ...meta,
+    network: arg,
+    issue: match.issue,
+    issues: match.issues,
+    routeCoverage: match.routeCoverage,
+    members: match.members,
+  }
 }

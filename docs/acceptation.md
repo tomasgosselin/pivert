@@ -60,6 +60,8 @@
 
 ## 4. Réseau
 
+- [ ] **4.0 · Fiabilité des lectures.** Comparer le bandeau des bridges à **Lire les réseaux**, retrouver une IP secondaire et son préfixe dans le filtre **Instances** et ouvrir la fiche. Distinguer les routes non consultées des routes vérifiées avant et après **Lire le réseau**. Comparer les sources si elles divergent. Vérifier qu’un changement de profil OPNsense ou une actualisation SSH retire les résultats antérieurs. Utiliser uniquement les doubles de tests pour provoquer un changement de VLAN en cours de lecture ou un double marquage.
+
 - [ ] **4.1 · Correspondance.** Sur **Réseau**, retrouver une zone sans tag et deux VLAN d’un même bridge. Comparer les MAC des cartes de la VM OPNsense dans Proxmox aux interfaces de l’appliance. Vérifier pour chaque zone le bridge, le VLAN, le sous-réseau, la passerelle utilisée par les invités et l’interface. **Applications** propose la même association.
 - [ ] **4.2 · Invités et adresses.** Prendre un invité à deux cartes sur des zones différentes et un CT en DHCP. Vérifier chaque IP sur la bonne carte et dans la bonne zone. Contrôler qu’un bridge vide reste visible et qu’une adresse interne à Docker n’est pas attribuée à une carte Proxmox.
 - [ ] **4.3 · Incertitude.** Essayer un profil sans accès aux interfaces puis une correspondance ambiguë, par exemple plusieurs VLAN pour une même MAC sans tag identifiable. Les invités connus restent visibles. PiVErt signale les champs manquants ou ambigus sans inventer d’interface, de sous-réseau ni de passerelle.

@@ -169,7 +169,7 @@ function dockerResult({ containers }) {
   }
 }
 
-export async function inspectCt(client, reading, policy, id, guard, progress) {
+export async function inspectCt(client, reading, policy, id, guard, progress, onConfig) {
   const guest = reading.guests.get(id)
   check(guest?.kind === 'CT' && (policy.only === undefined || policy.only === id), 'changed')
   const state = await verifyTarget(client, reading, id)
@@ -193,7 +193,13 @@ export async function inspectCt(client, reading, policy, id, guard, progress) {
   }
   await part('config', async () => {
     const cfg = await getPve(client, '/nodes/' + reading.node + '/lxc/' + id + '/config', ' --current 1')
-    check(typeof cfg?.digest === 'string' && !Number(cfg.template), 'changed')
+    check(
+      typeof cfg?.digest === 'string' &&
+        !Number(cfg.template) &&
+        (!cfg.hostname || cfg.hostname === guest.name),
+      'changed',
+    )
+    onConfig?.(cfg, state)
     return {
       cores: integer(Number(cfg.cores)),
       memoryMiB: integer(Number(cfg.memory)),

@@ -15,6 +15,7 @@ import {
 import type { Library } from './useLibrary.tsx'
 import { l } from './locale.ts'
 import { useUI } from './ui.tsx'
+import { useNetworkReading } from './LiveNetworks.tsx'
 import { useCtPower } from './CtPower.tsx'
 import type { Entry } from './Activity.tsx'
 
@@ -209,7 +210,9 @@ export function useHost(library: Library) {
     updateGuest(id, { metrics: { status } }, true),
   )
   const [activity, setActivity] = useState<Entry[]>([])
+  const network = useNetworkReading(profile?.access, board.report)
   return {
+    network,
     activate,
     profile,
     refresh,

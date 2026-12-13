@@ -1,4 +1,5 @@
 // Read-only Proxmox paths. Per-source failures do not erase other evidence.
+import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import { collect, execute } from './ssh-session.mjs'
 import { bridgeName, getPve } from './guests.mjs'
@@ -24,30 +25,106 @@ function withPrefix(ip, bits) {
   return address(bits == null ? ip : ip + '/' + bits)
 }
 
+// PVE, QGA and iproute2 use different names for the same fields. Match
+// identities before parsing addresses. Never forward a raw row or error.
 export function assignAddresses(cards, rows, vm) {
-  // QGA returns MACs, LXC returns device names. Duplicate identities and a
-  // disagreement between a name and a reported MAC are not associations.
-  const key = (card) => (vm ? card.mac : card.device)
-  const device = (row) =>
-    vm ? String(row?.['hardware-address'] ?? '').toLowerCase() : (row?.name ?? row?.ifname)
+  const identities = rows.map((row) => {
+    const raw = [
+      row?.['hardware-address'],
+      row?.['mac-address'],
+      row?.['hw-address'],
+      row?.hwaddr,
+      row?.address,
+      row?.macaddr,
+      row?.mac,
+    ].filter((v) => v != null && v !== '')
+    const macs = unique(raw.map(mac))
+    return { row, macs, invalid: raw.some((v) => !mac(v)) || macs.length > 1 }
+  })
   for (const card of cards) {
-    const id = key(card)
-    const matches = rows.filter((r) => device(r) === id)
-    if (!id || matches.length !== 1 || cards.filter((c) => key(c) === id).length !== 1) continue
-    const row = matches[0]
-    const observedMac = vm ? mac(row['hardware-address']) : mac(row.hwaddr ?? row.address)
-    if (!vm && observedMac && card.mac && String(observedMac).toLowerCase() !== card.mac) continue
-    card.observedMac = observedMac
-    const items = vm ? row['ip-addresses'] : row.addr_info
-    if (vm && !Array.isArray(items)) continue
-    const values = vm ? [] : [row.inet, row.inet6].map((s) => address(s))
-    if (Array.isArray(items)) {
-      for (const item of items) {
-        const ip = vm ? item?.['ip-address'] : item?.local
-        values.push(withPrefix(ip, vm ? item?.prefix : item?.prefixlen))
+    const key = vm ? 'mac' : 'device'
+    const id = card[key]
+    const matches = identities.filter(({ row, macs }) =>
+      vm ? macs.includes(id) : (row?.name ?? row?.ifname) === id,
+    )
+    const result = matches[0]
+    if (
+      !id ||
+      matches.length !== 1 ||
+      cards.filter((c) => c[key] === id).length !== 1 ||
+      result.invalid ||
+      (card.mac && result.macs.length && !result.macs.includes(card.mac)) ||
+      (!vm && result.row.name && result.row.ifname && result.row.name !== result.row.ifname)
+    ) {
+      card.active = null
+      card.addressIssue = 'unverified'
+      continue
+    }
+    const { row, macs } = result
+    card.observedMac = macs[0] ?? null
+    const values = new Set()
+    let partial = false
+    function add(value, prefix, family) {
+      const cidr = address(value, family)
+      if (!cidr) {
+        partial = true
+        return
+      }
+      const [ip, mask] = cidr.split('/')
+      if (
+        prefix != null &&
+        (!['number', 'string'].includes(typeof prefix) ||
+          !/^\d{1,3}$/.test(String(prefix)) ||
+          !withPrefix(ip, prefix) ||
+          (mask !== undefined && Number(mask) !== Number(prefix)))
+      ) {
+        partial = true
+        return
+      }
+      const normalized = isIP(ip) === 6 ? new URL('http://[' + ip + ']/').hostname.slice(1, -1) : ip
+      const bits = prefix ?? mask
+      if (bits == null) values.add(normalized)
+      else values.add(normalized + '/' + Number(bits))
+    }
+    let supplied = false
+    for (const key of vm ? ['ip-addresses'] : ['ip-addresses', 'addr_info']) {
+      if (!(key in row)) continue
+      const list = row[key]
+      if (!Array.isArray(list)) {
+        partial = true
+        continue
+      }
+      supplied = true
+      for (const item of list) {
+        const type = item?.['ip-address-type'] ?? item?.family
+        const family = ['inet', 'ipv4'].includes(type)
+          ? 4
+          : ['inet6', 'ipv6'].includes(type)
+            ? 6
+            : undefined
+        if (type != null && !family) {
+          partial = true
+          continue
+        }
+        if (key === 'addr_info') add(item?.local, item?.prefixlen, family)
+        else add(item?.['ip-address'], item?.prefix, family)
       }
     }
-    card.active = unique(values).slice(0, 32)
+    if (!vm)
+      for (const [field, family] of [
+        ['inet', 4],
+        ['inet6', 6],
+      ]) {
+        if (row[field] == null || row[field] === '') continue
+        supplied = true
+        for (const value of Array.isArray(row[field]) ? row[field] : [row[field]])
+          add(value, null, family)
+      }
+    // A legacy field may repeat a structured address without its mask.
+    for (const value of values) if (value.includes('/')) values.delete(value.split('/')[0])
+    if (!supplied || [...values].some((v) => !v.includes('/'))) partial = true
+    card.active = partial && !values.size ? null : [...values]
+    if (partial) card.addressIssue = 'partial'
   }
 }
 
@@ -86,24 +163,47 @@ function hostNetwork(list) {
   return { bridges, vlans }
 }
 
-async function guestConfig(client, node, g, guard) {
+// Keep only a private fingerprint. Comparing the actual network fields also
+// protects against an unchanged digest from a proxy or a partial response.
+export function networkVersion(cfg) {
+  const keys = Object.keys(cfg)
+    .filter((k) => /^(?:net\d+|ipconfig\d+|agent)$/.test(k))
+    .sort()
+  return createHash('sha256')
+    .update(JSON.stringify([cfg.digest, keys.map((k) => [k, cfg[k]])]))
+    .digest('hex')
+}
+
+async function guestConfig(client, node, g, guard, previous, detail) {
   const state = ['running', 'stopped', 'paused', 'suspended', 'prelaunch'].includes(g.status)
     ? g.status
     : 'unknown'
   const guest = { id: g.id, name: g.name, kind: g.kind, state, cards: null, errors: {} }
   const vm = g.kind === 'VM'
   const path = node + (vm ? '/qemu/' : '/lxc/') + g.id
-  const cfg = await attempt(guest.errors, 'config', guard, async () => {
-    const config = await getPve(client, path + '/config', ' --current 1')
-    check(
-      typeof config?.digest === 'string' && !Array.isArray(config) && !Number(config.template),
-      'changed',
-    )
-    const name = vm ? config.name : config.hostname
-    check(!name || name === g.name, 'changed')
-    return config
-  })
+  const config = () =>
+    attempt(guest.errors, 'config', guard, async () => {
+      const cfg = await getPve(client, path + '/config', ' --current 1')
+      check(
+        typeof cfg?.digest === 'string' &&
+          cfg.digest.length > 0 &&
+          !Array.isArray(cfg) &&
+          !Number(cfg.template),
+        'changed',
+      )
+      const name = vm ? cfg.name : cfg.hostname
+      check(!name || name === g.name, 'changed')
+      return cfg
+    })
+  const cfg = await config()
   if (!cfg) return guest
+  guest.version = networkVersion(cfg)
+  if (
+    previous?.version === guest.version &&
+    previous.state === state &&
+    (!detail || previous.checkedAt || vm || state !== 'running')
+  )
+    return previous
   guest.cards = networkCards(cfg, g.kind)
   if (Object.keys(cfg).filter((k) => /^net\d+$/.test(k)).length !== guest.cards.length)
     guest.errors.config = 'unsupported'
@@ -121,12 +221,27 @@ async function guestConfig(client, node, g, guard) {
     const rows = data?.result ?? data
     check(Array.isArray(rows), 'unsupported')
     assignAddresses(guest.cards, rows, vm)
-    check(!guest.cards.some((c) => c.active === null), 'unverified')
+    const issue = guest.cards.find((c) => c.addressIssue)?.addressIssue
+    if (issue) guest.errors.active = issue
   })
+  if (detail && !vm) await deepenGuest(client, guest, guard)
+  const after = await config()
+  if (!after || networkVersion(after) !== guest.version) {
+    // Drop the entire tentative result, including config, membership and routes.
+    guest.cards = null
+    delete guest.version
+    delete guest.checkedAt
+    guest.errors = {
+      config: guest.errors.config && !after ? guest.errors.config : 'changed',
+      consistency: 'unverified',
+    }
+  }
   return guest
 }
 
-export async function readNetwork(client, reading, policy, guard, loadRouter, focus, previous) {
+export async function readNetwork(client, reading, policy, guard, loadRouter, target, previous) {
+  const focus = !previous || previous.focus === target ? target : undefined
+  const inventoryAt = previous?.inventoryAt ?? Date.now()
   const current = await collect(client, reading.profile)
   guard()
   check(current.name === reading.node, 'changed')
@@ -144,7 +259,8 @@ export async function readNetwork(client, reading, policy, guard, loadRouter, fo
       (policy.router !== 'off' && g.kind === 'VM' && (gateway == null || g.id === gateway))
     )
   })
-  if (focus !== undefined) candidates.sort((a, b) => Number(b.id === focus) - Number(a.id === focus))
+  if (target !== undefined) candidates.sort((a, b) => Number(b.id === target) - Number(a.id === target))
+  const known = new Map(previous?.guests.map((g) => [g.id, g]))
   const guests = []
   const unread = []
   const targets = []
@@ -153,9 +269,9 @@ export async function readNetwork(client, reading, policy, guard, loadRouter, fo
     if (identity?.kind !== g.kind || identity.name !== g.name) unread.push(g.id)
     else targets.push(g)
   }
-  if (focus !== undefined)
+  if (target !== undefined)
     check(
-      targets.some((g) => g.id === focus),
+      targets.some((g) => g.id === target),
       'changed',
     )
   if (only !== undefined) check(targets.length === 1 && targets[0].kind === 'CT', 'changed')
@@ -177,19 +293,35 @@ export async function readNetwork(client, reading, policy, guard, loadRouter, fo
     guard()
     guests.push(
       ...(await Promise.all(
-        targets
-          .slice(i, i + 4)
-          .map(
-            (g) =>
-              previous?.guests.find(
-                (p) => p.id === g.id && p.kind === g.kind && p.name === g.name && p.state === g.status,
-              ) ?? guestConfig(client, node, g, guard),
-          ),
+        targets.slice(i, i + 4).map((g) => {
+          const cached = known.get(g.id)
+          // Untouched guests retain their original inventory timestamp.
+          // Revalidate the target and any potential router before enrichment.
+          const router =
+            policy.router !== 'off' && g.kind === 'VM' && (gateway == null || gateway === g.id)
+          if (
+            previous &&
+            previous.focus === undefined &&
+            !router &&
+            g.id !== target &&
+            cached?.state === g.status
+          )
+            return cached
+          return guestConfig(client, node, g, guard, cached, g.id === target)
+        }),
       )),
     )
   }
+  const changedGuests = guests
+    .filter((g) => {
+      const old = known.get(g.id)
+      return g.errors.consistency || (old && (old.version !== g.version || old.state !== g.state))
+    })
+    .map((g) => g.id)
+  for (const id of known.keys()) if (!guests.some((g) => g.id === id)) changedGuests.push(id)
   let interfaces = []
-  if (previous) {
+  const routerChanged = changedGuests.some((id) => known.get(id)?.kind === 'VM')
+  if (previous && !routerChanged) {
     interfaces = previous.interfaces
     if (previous.errors.opnsense) errors.opnsense = previous.errors.opnsense
   } else if (only === undefined && policy.router !== 'off') {
@@ -214,7 +346,9 @@ export async function readNetwork(client, reading, policy, guard, loadRouter, fo
     guard()
   } else errors.opnsense = only === undefined ? 'off' : 'ct_scope'
   return {
-    at: previous?.at ?? Date.now(),
+    at: Date.now(),
+    inventoryAt,
+    changedGuests,
     focus,
     guests,
     bridges: host?.bridges ?? null,
@@ -229,17 +363,7 @@ export async function readNetwork(client, reading, policy, guard, loadRouter, fo
 
 // Targeted reads only. A network overview does not run commands in all CTs.
 // Keep DHCP leases and actual default routes distinct from PVE configuration.
-export async function deepenGuest(client, reading, guest, guard) {
-  if (guest.kind !== 'CT' || guest.state !== 'running' || !guest.cards?.length || guest.checkedAt) return
-  const current = await collect(client, reading.profile)
-  guard()
-  check(
-    current.name === reading.node &&
-      current.guests.some(
-        (g) => g.kind === 'CT' && g.id === guest.id && g.name === guest.name && g.status === 'running',
-      ),
-    'changed',
-  )
+async function deepenGuest(client, guest, guard) {
   const read = async (args) => {
     const bytes = await execute(client, '/usr/sbin/pct exec ' + guest.id + ' -- ip -j ' + args, 'pct', {
       timeout: 8000,
@@ -253,46 +377,84 @@ export async function deepenGuest(client, reading, guest, guard) {
       throw new SshError('unsupported')
     }
   }
-  await attempt(guest.errors, 'addresses', guard, async () => {
-    const rows = await read('addr show')
-    const observed = guest.cards.map((c) => ({ ...c, active: null }))
+  const rows = await attempt(guest.errors, 'addresses', guard, () => read('addr show'))
+  if (rows) {
+    const observed = guest.cards.map((c) => ({ device: c.device, mac: c.mac ?? c.observedMac }))
     assignAddresses(observed, rows, false)
     for (const [i, c] of observed.entries()) {
-      if (c.active !== null) {
-        guest.cards[i].active = c.active
-        guest.cards[i].observedMac = c.observedMac ?? guest.cards[i].observedMac
-      } else if (rows.some((r) => r?.ifname === c.device)) guest.cards[i].unverified = true
+      const card = guest.cards[i]
+      if (c.addressIssue) guest.errors.addresses = c.addressIssue
+      if (
+        c.addressIssue === 'unverified' ||
+        (card.addressIssue === 'unverified' && card.mac && c.observedMac !== card.mac)
+      ) {
+        card.active = null
+        card.addressIssue = 'unverified'
+        guest.errors.addresses = 'unverified'
+        continue
+      }
+      // The more recent device read supersedes PVE. Never merge different
+      // leases. Report any PVE addresses missing from the newer observation.
+      if (card.active?.some((ip) => !c.active?.includes(ip))) {
+        card.proxmoxActive = card.active
+        guest.errors.addresses = 'disagreement'
+        c.addressIssue = 'disagreement'
+      }
+      card.active = c.active
+      card.observedMac = c.observedMac ?? card.observedMac
+      card.addressIssue = c.addressIssue
     }
-    if (observed.every((c) => c.active !== null)) delete guest.errors.active
-    else guest.errors.addresses = 'unverified'
-  })
+  }
   for (const family of [4, 6]) {
     const key = 'routes' + family
     const routes = await attempt(guest.errors, key, guard, () =>
       read('-' + family + ' route show default'),
     )
-    if (!routes) continue
     for (const card of guest.cards) {
-      if (
-        card.unverified ||
-        !card.device ||
-        guest.cards.filter((c) => c.device === card.device).length !== 1
-      )
-        continue
-      card.routes ??= []
-      for (const r of routes) {
-        if (
-          r?.dev !== card.device ||
-          r.dst !== 'default' ||
-          isIP(r.gateway) !== family ||
-          r.gateway.includes('%')
-        )
+      const iface = card.device
+      const verified =
+        rows &&
+        iface &&
+        card.addressIssue !== 'unverified' &&
+        guest.cards.filter((c) => c.device === iface).length === 1
+      const values = []
+      let uncertain = !verified || card.addressIssue === 'disagreement'
+      let direct = false
+      for (const r of routes ?? []) {
+        if (typeof r?.dev !== 'string' || !r.dev || r.dst !== 'default') {
+          uncertain = true
           continue
-        if (!card.routes.includes(r.gateway)) card.routes.push(r.gateway)
+        }
+        if (r.dev !== iface) continue
+        if (r.gateway === undefined && !r.via && !r.nexthops && !r.type) direct = true
+        else if (isIP(r.gateway) !== family || r.gateway.includes('%')) uncertain = true
+        else if (verified) values.push(r.gateway)
       }
+      const found = unique(values)
+      const configured = card.gateways.filter((ip) => isIP(ip) === family)
+      if (found.length && configured.length && !found.some((ip) => configured.includes(ip))) {
+        uncertain = true
+        guest.errors[key] = 'disagreement'
+      }
+      const status = !routes
+        ? guest.errors[key] === 'unsupported'
+          ? 'uncertain'
+          : 'unavailable'
+        : uncertain
+          ? 'uncertain'
+          : found.length
+            ? 'observed'
+            : direct
+              ? 'on_link'
+              : 'absent'
+      if (status === 'uncertain') guest.errors[key] ??= 'unverified'
+      card.routeStatus ??= {}
+      card.routeStatus['ipv' + family] = status
+      if (found.length) card.routes = [...(card.routes ?? []), ...found]
     }
   }
-  if (guest.errors.routes4 || guest.errors.routes6)
-    for (const card of guest.cards) if (!card.routes?.length) card.routes = null
+  for (const c of guest.cards) {
+    if (Object.values(c.routeStatus).every((s) => ['absent', 'on_link'].includes(s))) c.routes = []
+  }
   guest.checkedAt = Date.now()
 }

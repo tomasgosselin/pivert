@@ -438,7 +438,17 @@ export function Trace({
       {results.map(({ value: v, name, id }, i) => {
         const network = networkTitle(name, id)
         const denied = Object.values(v.errors ?? {}).includes('denied')
-        const issue = !!v.error || !!Object.keys(v.errors ?? {}).length
+        const data = network ? (v as NetworkReading) : undefined
+        const issue =
+          !!v.error ||
+          !!Object.keys(v.errors ?? {}).length ||
+          !!data?.gaps?.length ||
+          !!data?.changedGuests?.length ||
+          !!data?.issues?.length ||
+          !!data?.unresolved?.length ||
+          !!data?.zone?.issue ||
+          data?.zones?.some((z) => z.issue) ||
+          !!Object.keys(data?.guest?.errors ?? {}).length
         const title = network
           ? network + (v.error ? ' · ' + errorMessage(v.error) : '')
           : v.guests

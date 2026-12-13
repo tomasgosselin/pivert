@@ -689,7 +689,11 @@ test('Astra · comparer une carte de CT et une zone vide, sans action ni nouvell
   assert.match(answer.text, /VLAN 10 vers 30/)
   assert.ok(!answer.events.some((event) => event.type === 'plan' || event.type === 'preparing'))
   assert.equal(net.requests.length, 1)
-  assert.equal(f.events.commands.filter((cmd) => cmd.includes('/lxc/121/config')).length, 1)
+  // Before and after the targeted read, then one validation when widening.
+  // Inspecting a zone reuses the inventory without repeating the route reads.
+  assert.equal(f.events.commands.filter((cmd) => cmd.includes('/lxc/121/config')).length, 3)
+  assert.equal(f.events.commands.filter((cmd) => cmd.includes('/lxc/121/interfaces')).length, 1)
+  assert.equal(f.events.commands.filter((cmd) => cmd.includes('route show default')).length, 2)
   assert.equal(f.events.commands.filter((cmd) => cmd.includes("/network'")).length, 1)
   assert.ok(
     f.events.commands.every(
@@ -699,4 +703,328 @@ test('Astra · comparer une carte de CT et une zone vide, sans action ni nouvell
         cmd === '/usr/bin/python3 -I -B - --live',
     ),
   )
+})
+
+// Independent 2.5.8 review, now asserting safe results through the real tool boundary.
+async function networkReview(t) {
+  const net = mockNetwork()
+  const f = await setup(t, net)
+  await f.request('create', { password: randomUUID() })
+  await f.send('opnsense/save', login)
+  Object.assign(f.body.live, { names: true, addresses: true })
+  const run = async (...steps) => {
+    let capture
+    f.mock.config.respond = (body) => {
+      const out = body.input
+        .filter((i) => i.type === 'function_call_output')
+        .map((i) => JSON.parse(i.output))
+      if (out.length === steps.length) {
+        capture = out
+        return finalText('Terminé.')
+      }
+      const step = steps[out.length]
+      const [name, args] = typeof step === 'function' ? step(out) : step
+      return sse([completed([call(name, args)])])
+    }
+    const result = await f.ask()
+    assert.ok(capture, result.text.slice(-300))
+    return capture
+  }
+  return { f, run }
+}
+const list = ['list_networks', {}],
+  get = ['get_guest_network', { id: 121 }]
+const zone = (result, name) => result.zones.find((z) => z.interface?.label === name)
+const inspect =
+  (name) =>
+  ([result]) => ['inspect_network', { network: zone(result, name).ref }]
+const json = (v) => [JSON.stringify(v)]
+
+test('État du VLAN entre inventaire et détail du CT', async (t) => {
+  const { f, run } = await networkReview(t)
+  const service = f.state.service
+  const moved = () => {
+    f.state.cfg.net0 = f.state.cfg.net0.replace('tag=10', 'tag=30').replaceAll('10.1.1.', '10.0.3.')
+    f.state.cfg.digest = 'f'.repeat(40)
+    f.state.service = (cmd, input) => {
+      if (cmd.endsWith('ip -j addr show'))
+        return json([
+          {
+            ifname: 'eth0',
+            address: 'aa:bb:cc:dd:ee:ff',
+            addr_info: [{ local: '10.0.3.2', prefixlen: 24 }],
+          },
+          { ifname: 'eth1', addr_info: [{ local: '10.0.2.23', prefixlen: 24 }] },
+        ])
+      if (cmd.endsWith('ip -j -4 route show default'))
+        return json([{ dst: 'default', dev: 'eth0', gateway: '10.0.3.1' }])
+      if (cmd.includes('/lxc/121/interfaces'))
+        return json([
+          { name: 'eth0', inet: '10.0.3.2/24' },
+          { name: 'eth1', inet: '10.0.2.23/24' },
+        ])
+      return service(cmd, input)
+    }
+    return get
+  }
+  const [inventory, detail, old] = await run(list, moved, inspect('Bureau'))
+  const card = detail.guest.interfaces.find((c) => c.nic === 'net0')
+  const configReads = f.events.commands.filter((cmd) => cmd.includes('/lxc/121/config')).length
+  assert.equal(zone(inventory, 'Bureau').vlan, 10)
+  assert.ok(configReads >= 2)
+  assert.equal(card.vlan, 30)
+  assert.equal(detail.zones.find((z) => card.zones.includes(z.ref)).interface.label, 'Invites')
+  assert.deepEqual(card.routes, ['10.0.3.1'])
+  assert.deepEqual(detail.changedGuests, [121])
+  assert.deepEqual(card.active, ['10.0.3.2/24'])
+  assert.ok(!old.zone.members.some((m) => m.id === 121))
+  assert.doesNotMatch(JSON.stringify(old.zone), /10\.0\.3\.|10\.1\.1\.1"/)
+  assert.deepEqual(detail.guest.errors, {})
+  const [fresh] = await run(get)
+  assert.equal(String(fresh.guest.interfaces.find((c) => c.nic === 'net0').vlan), '30')
+})
+
+test('Couverture des routes lors de deux inspections de la même zone', async (t) => {
+  const { run } = await networkReview(t)
+  const inspectServices = inspect('Services')
+  const [, before, , after] = await run(list, inspectServices, get, inspectServices)
+  assert.equal(before.zone.routeCoverage.ipv4, 'not_read')
+  assert.equal(before.zone.routeCoverage.complete, false)
+  assert.equal(before.zone.gateways, null)
+  assert.ok(after.zone.gateways.some((g) => g.ip === '10.0.2.1'))
+  assert.equal(after.zone.routeCoverage.ipv4, 'observed')
+  assert.equal(after.zone.routeCoverage.ipv6, 'absent')
+  assert.equal(after.zone.routeCoverage.complete, true)
+  assert.ok(after.at > before.at)
+})
+
+test('Deux adresses IPv4 renvoyées par /lxc/121/interfaces', async (t) => {
+  const { f, run } = await networkReview(t)
+  const service = f.state.service
+  f.state.service = (cmd, input) => {
+    if (cmd.includes('/lxc/121/interfaces'))
+      return json([
+        {
+          name: 'eth0',
+          inet: '10.1.1.2/24',
+          hwaddr: 'aa:bb:cc:dd:ee:ff',
+          'hardware-address': 'aa:bb:cc:dd:ee:ff',
+          'ip-addresses': [
+            { 'ip-address': '192.0.2.12', prefix: 24, 'ip-address-type': 'inet' },
+            { 'ip-address': '10.1.1.2', prefix: 24, 'ip-address-type': 'inet' },
+          ],
+        },
+        { name: 'eth1', inet: '10.0.2.23/24' },
+      ])
+    if (cmd.endsWith('ip -j addr show'))
+      return json([
+        {
+          ifname: 'eth0',
+          address: 'aa:bb:cc:dd:ee:ff',
+          addr_info: [
+            { local: '192.0.2.12', prefixlen: 24 },
+            { local: '10.1.1.2', prefixlen: 24 },
+          ],
+        },
+        { ifname: 'eth1', addr_info: [{ local: '10.0.2.23', prefixlen: 24 }] },
+      ])
+    return service(cmd, input)
+  }
+  const [overview, detail, after] = await run(list, get, inspect('Bureau'))
+  const before = zone(overview, 'Bureau')
+  assert.deepEqual(detail.guest.interfaces[0].active, ['192.0.2.12/24', '10.1.1.2/24'])
+  assert.ok(before.subnets.find((s) => s.cidr === '192.0.2.0/24'))
+  assert.ok(!overview.gaps.find((g) => g.id === 121))
+  assert.ok(after.zone.subnets.find((s) => s.cidr === '192.0.2.0/24'))
+})
+
+test('Double tag sur le routeur et avertissement visible depuis le CT', async (t) => {
+  const net = mockNetwork()
+  net.rows[0].vlan_tag = 10
+  const f = await setup(t, net)
+  await f.request('create', { password: randomUUID() })
+  await f.send('opnsense/save', login)
+  Object.assign(f.body.live, { names: true, addresses: true })
+  const local = (await f.request('network', { access: f.access, id: 121 })).json
+  const global = (await f.request('network', { access: f.access })).json
+  const direct = local.zones.find((z) => z.vlan === 10)
+  const problem = global.zones.find((z) => z.interface?.id === 'lan')
+  assert.equal(problem.issue, 'double_tag')
+  assert.equal(direct.issue, 'double_tag')
+  assert.ok(local.guest.interfaces[0].issues.includes('double_tag'))
+  assert.ok(!local.zones.some((z) => z.interface?.id === 'lan'))
+  assert.equal(direct.interface, null)
+  assert.deepEqual(local.errors, {})
+})
+
+test('Réseaux · un changement pendant les routes écarte le relevé entier même à digest constant', async (t) => {
+  const { f, run } = await networkReview(t)
+  const service = f.state.service
+  f.state.service = (cmd, input) => {
+    if (cmd.endsWith('ip -j -4 route show default')) {
+      f.state.cfg.net1 = f.state.cfg.net1.replace('tag=20', 'tag=30')
+    }
+    return service(cmd, input)
+  }
+  const [, detail, old] = await run(list, get, inspect('Services'))
+  assert.equal(detail.guest.interfaces, null)
+  assert.equal(detail.guest.errors.config, 'changed')
+  assert.deepEqual(detail.zones, [])
+  assert.deepEqual(detail.changedGuests, [121])
+  assert.equal(old.completeMembership, false)
+  assert.equal(old.zone.gateways, null)
+  assert.ok(!old.zone.members.some((m) => m.id === 121))
+  assert.doesNotMatch(JSON.stringify(detail), /10\.0\.2\.|private-setting|cipassword|digest/)
+})
+
+test('Réseaux · refus du contrôle après /interfaces, aucune observation non vérifiée dans la liste', async (t) => {
+  const { f, run } = await networkReview(t)
+  const service = f.state.service
+  let configs = 0
+  f.state.service = (cmd, input) => {
+    if (cmd.includes('/lxc/121/config') && ++configs === 2) return ['', 1]
+    return service(cmd, input)
+  }
+  const [inventory, detail] = await run(list, inspect('Services'))
+  assert.equal(inventory.gaps.find((g) => g.id === 121).errors.consistency, 'unverified')
+  assert.equal(detail.completeMembership, false)
+  assert.ok(!detail.zone.members.some((m) => m.id === 121))
+  assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct exec')))
+})
+
+test('Réseaux · contrôle des cartes déjà approfondies puis élargissement sans recycler les routes', async (t) => {
+  const { f, run } = await networkReview(t)
+  const change = () => {
+    f.state.cfg.net1 = f.state.cfg.net1.replace('tag=20', 'tag=30')
+    return get
+  }
+  const widen = () => {
+    f.state.cfg.net1 = f.state.cfg.net1.replace('tag=30', 'tag=40')
+    return list
+  }
+  const [first, again, last] = await run(get, change, widen)
+  assert.equal(first.guest.interfaces[1].vlan, 20)
+  assert.equal(again.guest.interfaces[1].vlan, 30)
+  assert.deepEqual(again.changedGuests, [121])
+  assert.equal(last.zones.find((z) => z.vlan === 40).routeCoverage.ipv4, 'not_read')
+  assert.equal(last.zones.find((z) => z.vlan === 40).gateways, null)
+  assert.ok(!last.zones.some((z) => z.gateways?.some((g) => g.source === 'active')))
+  assert.equal(f.events.commands.filter((cmd) => cmd.includes('route show default')).length, 4)
+})
+
+test('Réseaux · accès partiel, route directe, données invalides et passerelles contradictoires', async (t) => {
+  const { f, run } = await networkReview(t)
+  const service = f.state.service
+  let v4 = [{ dst: 'default', dev: 'eth1' }],
+    v6 = null
+  f.state.service = (cmd, input) => {
+    if (cmd.endsWith('ip -j -4 route show default')) return json(v4)
+    if (cmd.endsWith('ip -j -6 route show default')) return v6 ? json(v6) : ['', 1]
+    return service(cmd, input)
+  }
+  const [partial] = await run(get)
+  assert.deepEqual(partial.guest.interfaces[1].routeStatus, { ipv4: 'on_link', ipv6: 'unavailable' })
+  assert.equal(partial.guest.interfaces[1].routes, null)
+  assert.equal(zone(partial, 'Services').gateways, null)
+  assert.equal(zone(partial, 'Services').routeCoverage.complete, false)
+  v4 = [
+    { dst: 'default', dev: 'eth0', gateway: '10.1.1.200' },
+    { dst: 'default', dev: 'eth1', gateway: 'invalid-private' },
+  ]
+  v6 = []
+  const [uncertain] = await run(get)
+  assert.equal(uncertain.guest.interfaces[0].gatewayStatus, 'configured')
+  assert.equal(uncertain.guest.interfaces[0].routeStatus.ipv4, 'uncertain')
+  assert.ok(zone(uncertain, 'Bureau').gateways.some((g) => g.source === 'active' && g.uncertain))
+  assert.equal(zone(uncertain, 'Services').routeCoverage.ipv4, 'uncertain')
+  assert.equal(zone(uncertain, 'Services').gateways, null)
+  assert.doesNotMatch(JSON.stringify(uncertain), /invalid-private/)
+  v4 = []
+  const [absent, full] = await run(get, list)
+  assert.deepEqual(absent.guest.interfaces[1].routes, [])
+  assert.equal(absent.completeMembership, false)
+  assert.equal(zone(absent, 'Services').gateways, null)
+  assert.deepEqual(zone(full, 'Services').gateways, [])
+  assert.equal(zone(absent, 'Services').routeCoverage.complete, true)
+})
+
+test('Réseaux · une MAC contradictoire empêche aussi l’attribution de la route', async (t) => {
+  const { f, run } = await networkReview(t)
+  const service = f.state.service
+  f.state.service = (cmd, input) => {
+    if (cmd.endsWith('ip -j addr show'))
+      return json([
+        { ifname: 'eth0', addr_info: [] },
+        {
+          ifname: 'eth1',
+          address: 'aa:bb:cc:dd:ee:09',
+          addr_info: [{ local: '10.0.2.22', prefixlen: 24 }],
+        },
+      ])
+    return service(cmd, input)
+  }
+  const [detail] = await run(get)
+  const card = detail.guest.interfaces[1]
+  assert.equal(card.active, null)
+  assert.equal(card.routes, null)
+  assert.equal(card.routeStatus.ipv4, 'uncertain')
+  assert.doesNotMatch(JSON.stringify(detail), /10\.0\.2\.(?:1|22)\b/)
+})
+
+test('Réseaux · les motifs OPNsense restent dans les outils filtrés sans identifier l’interface', async (t) => {
+  const net = mockNetwork()
+  net.rows[0].enabled = false
+  const f = await setup(t, net)
+  await f.request('create', { password: randomUUID() })
+  await f.send('opnsense/save', login)
+  f.mock.config.respond = (body) =>
+    body.input.at(-1).type === 'function_call_output'
+      ? finalText('À vérifier')
+      : sse([completed([call(...get)])])
+  const result = await f.ask()
+  const data = result.events.find((e) => e.type === 'result').value
+  assert.ok(data.unresolved.includes('missing_mac'))
+  assert.deepEqual(data.guest.interfaces[0].issues, ['disabled'])
+  assert.equal(data.zones.find((z) => z.vlan === 10).interface, null)
+  assert.ok(!data.guest.interfaces[1].issues)
+  assert.doesNotMatch(
+    JSON.stringify(data),
+    /10\.0\.|10\.1\.|aa:bb|vmbr|Bureau|private|digest|cipassword/,
+  )
+})
+
+test('Réseaux · une configuration différente vue par inspect_ct invalide les zones en cache', async (t) => {
+  const { f, run } = await networkReview(t)
+  const serviceRead = () => {
+    f.state.cfg.net0 = f.state.cfg.net0.replace('tag=10', 'tag=30')
+    return ['inspect_ct', { id: 121 }]
+  }
+  const [, ct, old] = await run(list, serviceRead, inspect('Bureau'))
+  assert.equal(ct.config.network[0].vlan, 30)
+  assert.deepEqual(ct.changedGuests, [121])
+  assert.ok(!old.zone.members.some((m) => m.id === 121))
+})
+
+test('Réseaux · adresses divergentes exposées par source uniquement avec partage', async (t) => {
+  const { f, run } = await networkReview(t)
+  const service = f.state.service
+  f.state.service = (cmd, input) => {
+    if (cmd.includes('/lxc/121/interfaces'))
+      return json([
+        { name: 'eth0', inet: '192.0.2.9/24' },
+        { name: 'eth1', inet: '10.0.2.23/24' },
+      ])
+    return service(cmd, input)
+  }
+  const [detail] = await run(get)
+  assert.equal(detail.guest.errors.addresses, 'disagreement')
+  const card = detail.guest.interfaces[0]
+  assert.deepEqual(card.proxmoxActive, ['192.0.2.9/24'])
+  assert.deepEqual(card.active, ['10.1.1.2/24', '2001:db8:1::2/64'])
+  assert.equal(card.activeStatus, 'uncertain')
+  assert.equal(card.routeStatus.ipv4, 'uncertain')
+  assert.doesNotMatch(JSON.stringify(detail.zones), /192\.0\.2\./)
+  f.body.live.addresses = false
+  const [hidden] = await run(get)
+  assert.doesNotMatch(JSON.stringify(hidden), /proxmoxActive|192\.0\.2\.|10\.1\.1\.|aa:bb/)
 })

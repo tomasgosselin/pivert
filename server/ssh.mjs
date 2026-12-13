@@ -5,7 +5,7 @@ import { inspect, isMutation, resources, validateInput } from './plans.mjs'
 import { collect, connect } from './ssh-session.mjs'
 import { identifier, listGuests, inspectCt } from './inspection.mjs'
 import { networkGraph, networkResult, networkTools, validRouter } from './networks.mjs'
-import { readNetwork, deepenGuest } from './network-read.mjs'
+import { readNetwork, networkVersion } from './network-read.mjs'
 import { awaitDecision, guestRequest, resolveCt, validProposal } from './astra-plans.mjs'
 import { checkAction, manage, verifyTarget } from './containers.mjs'
 import { checkGuestAction, guestAction } from './guests.mjs'
@@ -190,6 +190,10 @@ export function sshConnector({
         // The binding and any live OPNsense profile have just been checked.
         if (network && snapshot && snapshot.focus === undefined && name !== 'get_guest_network')
           return networkResult(networkGraph(snapshot, policy), name, id)
+        const previous = snapshot
+        const inspected = name === 'inspect_ct' && previous?.guests.find((g) => g.id === id)
+        // Do not retain a stale association on a failed refresh or CT inspection.
+        if (network || inspected) snapshot = undefined
         inFlight++
         let client
         const stop = () => client?.destroy()
@@ -201,39 +205,34 @@ export function sshConnector({
           guard()
           let value
           if (network) {
-            if (
-              !snapshot ||
-              (snapshot.focus !== undefined && (name !== 'get_guest_network' || snapshot.focus !== id))
-            ) {
-              const focus = name === 'get_guest_network' && !snapshot ? id : undefined
-              snapshot = await readNetwork(
-                client,
-                reading,
-                policy,
-                guard,
-                async () => {
-                  const result = await firewall.network(tab, store, router, () => {
-                    signal.throwIfAborted()
-                    checkBinding()
-                  })
-                  verifyNetwork = result.verify
-                  return result
-                },
-                focus,
-                snapshot,
-              )
-            }
-            if (name === 'get_guest_network') {
-              const guest = snapshot.guests.find((g) => g.id === id)
-              requireValue(guest, 'changed')
-              await deepenGuest(client, reading, guest, guard)
-            }
+            snapshot = await readNetwork(
+              client,
+              reading,
+              policy,
+              guard,
+              async () => {
+                const result = await firewall.network(tab, store, router, () => {
+                  signal.throwIfAborted()
+                  checkBinding()
+                })
+                verifyNetwork = result.verify
+                return result
+              },
+              name === 'get_guest_network' ? id : undefined,
+              previous,
+            )
             value = networkResult(networkGraph(snapshot, policy), name, id)
-          } else
-            value =
-              name === 'list_guests'
-                ? await listGuests(client, reading, policy)
-                : await inspectCt(client, reading, policy, id, guard, progress)
+            if (local) value.declaredBridges = snapshot.bridges?.map((b) => b.bridge) ?? null
+          } else if (name === 'list_guests') value = await listGuests(client, reading, policy)
+          else {
+            // The service inspector also reads current NIC configuration.
+            // Reuse that check without passing its raw config to the model.
+            value = await inspectCt(client, reading, policy, id, guard, progress, (cfg, state) => {
+              if (inspected && inspected.state === state && inspected.version === networkVersion(cfg))
+                snapshot = previous
+            })
+            if (inspected && !snapshot) value.changedGuests = [id]
+          }
           guard()
           return value
         } finally {

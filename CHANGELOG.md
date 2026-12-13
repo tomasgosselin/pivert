@@ -1,5 +1,11 @@
 # Journal des versions de PiVErt
 
+## 2.5.10
+
+- **Pare-feu par invité.** Dans la fiche d’un CT ou d’une VM et dans Astra, consulte les règles Proxmox et OPNsense, les politiques, les groupes, les alias et les ensembles d’adresses accessibles. La vue indique les limites de lecture et les correspondances possibles par carte. Aucun flux réseau n’est testé.
+- **Un plan à approuver.** Astra peut regrouper la création, la modification, l’activation, la désactivation, le positionnement et la suppression de règles. PiVErt relit la configuration avant d’écrire, contrôle les résultats et tente une restauration ciblée en cas d’échec. Le panneau Activité indique le résultat de chaque étape.
+- **Alias OPNsense.** Réutilise un alias hôte compatible ou prépare sa création, son remplacement de contenu ou sa suppression après contrôle des dépendances visibles. Les règles historiques restent en lecture seule lorsqu’elles sont exposées. Aucune migration automatique.
+
 ## 2.5.9
 
 - **Fiabilité réseau.** PiVErt revérifie les cartes avant de réutiliser un relevé et écarte les données si la configuration change pendant la collecte.

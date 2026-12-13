@@ -8,6 +8,7 @@ import {
   privateRequest,
   launched,
 } from './ssh-client.ts'
+import { FirewallNotes, FirewallReports, firewallLabel } from './FirewallInfo.tsx'
 import { ctError } from './containers-client.ts'
 import { stepNames, problem } from './service.ts'
 import { l, locale } from './locale.ts'
@@ -17,6 +18,7 @@ import './activity.css'
 export type Entry = Partial<Plan> & {
   scope?: string
   ruleId?: string
+  reports?: import('./ssh-client.ts').FirewallReport[]
   id: string
   node: string
   action: string
@@ -65,6 +67,7 @@ function label(key: string) {
     'rule-disable': l('Désactiver la règle', 'Disable rule'),
     checks: l('Contrôler la configuration', 'Check configuration'),
     verify: l('Vérifier le résultat', 'Verify outcome'),
+    rollback: l('Retour arrière', 'Rollback'),
     reload: l('Recharger le filtre', 'Reload filter'),
     running: l('En cours', 'Running'),
     done: l('Terminé', 'Completed'),
@@ -135,9 +138,12 @@ export function Changes({ items }: { items: Field[] }) {
         <span />
         <b>{l('Après', 'After')}</b>
       </div>
-      {items.map(({ field, before, after }) => (
+      {items.map(({ field, before, after, operation }) => (
         <div key={field}>
-          <span>{label(field === 'clone' ? 'copy' : field)}</span>
+          <span>
+            {operation && <b>{firewallLabel(operation)} · </b>}
+            {label(field === 'clone' ? 'copy' : field)}
+          </span>
           <span>{format(field, before)}</span>
           <ArrowRight size={14} />
           <strong>{format(field, after)}</strong>
@@ -156,6 +162,11 @@ export function PlanStages({ plan }: { plan: Plan }) {
   )
 }
 function warning(action: string, changes: Field[] = []) {
+  if (action === 'firewall')
+    return l(
+      'Une règle peut ouvrir un accès ou interrompre la connexion, y compris celle de PiVErt. En cas d’échec, PiVErt tente d’annuler les étapes vérifiées dans l’ordre inverse. Une suppression restaurée peut changer d’identifiant. Aucun test de flux.',
+      'Rules may expose services or disconnect PiVErt. If the operation fails, PiVErt attempts to reverse verified steps in reverse order. A restored object may have a new ID. Traffic is not tested.',
+    )
   if (action === 'settings' && changes.length === 1) {
     const { field, before, after } = changes[0]
     if (field === 'onboot')
@@ -304,6 +315,12 @@ function reason(e: Pick<Entry, 'error' | 'detail'>) {
     ),
   }
   const code = e.detail || e.error || 'unverified'
+  if (
+    firewallLabel(code) !== code &&
+    (code.startsWith('firewall_') ||
+      ['alias_in_use', 'ambiguous_address', 'interface', 'conflict', 'rejected', 'apply'].includes(code))
+  )
+    return firewallLabel(code)
   return messages[code] ?? problem(code, (c) => ctError(Error(c)))
 }
 function RecordView({ entry: e }: { entry: Entry }) {
@@ -331,6 +348,7 @@ function RecordView({ entry: e }: { entry: Entry }) {
         <ChevronDown size={16} />
       </summary>
       {e.ruleId && <small>UUID · {e.ruleId}</small>}
+      <FirewallReports items={e.reports} />
       {e.changes && <Changes items={e.changes} />}
       <ol>
         {e.steps.map((s, i) => (
@@ -481,6 +499,7 @@ export function ActivityCenter({ recent }: { recent: (items: Entry[]) => void })
           }
         >
           <Changes items={p.changes} />
+          <FirewallNotes plan={p} />
           <PlanStages plan={p} />
           <Notice>{warning(p.action, p.kind === 'CT' ? p.changes : undefined)}</Notice>
           {p.expires <= now && (

@@ -10,7 +10,7 @@ import {
   Trash2,
   Unplug,
 } from 'lucide-react'
-import { launched, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
+import { operations, launched, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
 import { Heading, Notice, pages, Shell } from './ui.tsx'
 import { l } from './locale.ts'
 
@@ -292,6 +292,15 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
       ),
     )
   }
+  useEffect(() => {
+    if (!connection || !listing || busy) return
+    const refreshVisible = () => {
+      reviewChange(undefined)
+      void refreshRules()
+    }
+    operations.addEventListener('finished', refreshVisible)
+    return () => operations.removeEventListener('finished', refreshVisible)
+  }, [connection, listing, busy])
   async function refreshRules() {
     if (!connection) return
     try {

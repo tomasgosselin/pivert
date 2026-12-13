@@ -1,3 +1,4 @@
+import { stamp } from './firewall-read.mjs'
 import { step } from './activity.mjs'
 import { randomUUID, X509Certificate } from 'node:crypto'
 import { isIPv4 } from 'node:net'
@@ -130,7 +131,7 @@ export function opnsense(send = request) {
     timer = setTimeout(close, 600000)
     timer.unref()
   }
-  function client({ origin, key, secret, ca }, base = 'firewall/filter') {
+  function client({ origin, key, secret, ca }, base = 'firewall/filter', detect = false) {
     return async (path, data) => {
       try {
         return await send(origin + '/api/' + (base ? base + '/' : '') + path, {
@@ -145,10 +146,30 @@ export function opnsense(send = request) {
         })
       } catch (e) {
         if (/^HTTP (401|403)$/.test(e.message)) throw new SshError('denied')
+        if (detect && /^HTTP (404|405)$/.test(e.message)) throw new SshError('unsupported')
+        if (detect && data && /^HTTP (400|422)$/.test(e.message)) throw new SshError('rejected')
         if (data) throw new SshError('uncertain')
         throw new SshError(/CERT|SELF_SIGNED|VERIFY_LEAF|ISSUER/.test(e.code ?? '') ? 'tls' : 'remote')
       }
     }
+  }
+  function selectProfile(tab, store, router, guard) {
+    const current = !router && session?.tab === tab ? session : undefined
+    let saved = router ?? current?.saved
+    if (!current && !saved) {
+      const choices = store.firewalls(tab)
+      if (!choices.length) throw new SshError(store.firewallCount() ? 'locked' : 'missing')
+      check(choices.length === 1, 'multiple_profiles')
+      saved = choices[0].id
+    }
+    const profile = credentials(saved ? store.firewall(tab, saved) : current.profile)
+    const verify = () => {
+      guard()
+      if (current) check(current === session && current.origin === profile.origin, 'changed')
+      if (saved) check(isDeepStrictEqual(credentials(store.firewall(tab, saved)), profile), 'changed')
+    }
+    verify()
+    return { profile, verify, current, sessionId: current?.id ?? saved }
   }
   async function overview(profile, guard) {
     // Both spellings occur in PiVErt's existing appliance integrations.
@@ -174,20 +195,7 @@ export function opnsense(send = request) {
     // No filter administration permission is needed for an overview. Do not
     // alter or renew a rule-management session while consulting its profile.
     async network(tab, store, router, guard) {
-      const current = !router && session?.tab === tab ? session : undefined
-      let saved = router ?? current?.saved
-      if (!current && !saved) {
-        const choices = store.firewalls(tab)
-        if (!choices.length) throw new SshError(store.firewallCount() ? 'locked' : 'missing')
-        check(choices.length === 1, 'multiple_profiles')
-        saved = choices[0].id
-      }
-      const profile = credentials(saved ? store.firewall(tab, saved) : current.profile)
-      const verify = () => {
-        guard()
-        if (current) check(current === session && current.origin === profile.origin, 'changed')
-        if (saved) check(isDeepStrictEqual(credentials(store.firewall(tab, saved)), profile), 'changed')
-      }
+      const { profile, verify, current } = selectProfile(tab, store, router, guard)
       let interfaces = [],
         warning
       try {
@@ -221,6 +229,33 @@ export function opnsense(send = request) {
         if ([profile.key, profile.secret].some((value) => iface.label.includes(value)))
           iface.label = iface.id
       return { interfaces, verify, warning }
+    },
+    // API access stays local. A rotated secret, tab change or disconnected
+    // session invalidates both the observation and the reviewed plan.
+    rulesApi(tab, store, router, guard) {
+      const { profile, verify, sessionId } = selectProfile(tab, store, router, guard)
+      const request = client(profile, 'firewall', true)
+      const call = async (path, body) => {
+        verify()
+        try {
+          return await request(path, body)
+        } catch (error) {
+          const alt = path.replace(
+            /^(\w+\/)(\w+)/,
+            (_, base, verb) => base + verb.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()),
+          )
+          if (error.message !== 'unsupported' || alt === path) throw error
+          verify()
+          return request(alt, body)
+        }
+      }
+      return {
+        origin: profile.origin,
+        profile: stamp([profile, sessionId]),
+        verify,
+        call,
+        sensitive: (v) => v.includes(profile.key) || v.includes(profile.secret),
+      }
     },
     operation(tab, id, action) {
       check(session && session.tab === tab && session.id === id, 'expired')

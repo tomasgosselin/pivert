@@ -1,3 +1,6 @@
+import { readFirewall, firewallView, stamp } from './firewall-read.mjs'
+import { prepareFirewall, resolvePeers, validSteps } from './firewall-plan.mjs'
+import { executeFirewall } from './firewall-execute.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { operations, step } from './activity.mjs'
@@ -115,10 +118,11 @@ export function sshConnector({
   }
   // A chat session, a VMID or a saved map alone can never authorize a read.
   function reader(tab, access, { names, only, previous, plans, addresses, router, local }, selected) {
-    const policy = { names, only, addresses, router, bridges: new Map() }
+    const policy = { names, only, addresses, router, local, bridges: new Map() }
+    const firewallVersions = new Map()
     requireValue(validRouter(router))
     // Retained only for this investigation, never in the binding or a plan.
-    let snapshot, verifyNetwork
+    let snapshot, verifyNetwork, verifyFilters
     const reading = binding(tab, { access })
     const { profile } = reading
     const target = reading.guests.get(selected)
@@ -134,6 +138,7 @@ export function sshConnector({
     function check() {
       checkBinding()
       verifyNetwork?.()
+      verifyFilters?.()
     }
     check()
     if (previous !== undefined)
@@ -141,6 +146,21 @@ export function sshConnector({
     async function propose(tool, args, signal, present) {
       requireValue(plans && validProposal(tool, args))
       check()
+      if (tool === 'prepare_firewall') {
+        const { id, steps } = args
+        const version = firewallVersions.get(id)
+        requireValue(version && (only === undefined || only === id), 'firewall_read_first')
+        const body = { access, id, action: 'firewall', steps, router, only, version }
+        return awaitDecision({
+          body,
+          names,
+          checkAccess: check,
+          signal,
+          present,
+          review: (monitor) => planned(tab, 'firewall', body, undefined, monitor),
+          discard: (token) => actions.discard(tab, token),
+        })
+      }
       const resolve = (guests) => resolveCt(guests, { selected, previous, only }, args.target)
       const id = resolve(reading.guests)
       const identity = { kind: 'CT', id, access }
@@ -168,17 +188,19 @@ export function sshConnector({
       propose: plans ? propose : undefined,
       node: policy.names ? (identifier(reading.node, 63) ?? 'active') : 'active',
       selected: target && { id: target.id, kind: target.kind },
-      async run(name, id, signal, progress = () => {}) {
+      async run(name, id, signal, progress = () => {}, page = 1) {
         function guard() {
           signal.throwIfAborted()
           check()
         }
         guard()
+        const filtering = name === 'inspect_firewall'
         const network = networkTools.includes(name) || (local && name === 'network_view')
         requireValue(
-          (network &&
-            (policy.only === undefined || (name === 'get_guest_network' && policy.only === id)) &&
-            (name !== 'get_guest_network' || reading.guests.has(id))) ||
+          (filtering && reading.guests.has(id) && (only === undefined || only === id)) ||
+            (network &&
+              (policy.only === undefined || (name === 'get_guest_network' && policy.only === id)) &&
+              (name !== 'get_guest_network' || reading.guests.has(id))) ||
             name === 'list_guests' ||
             (name === 'inspect_ct' &&
               Number.isSafeInteger(id) &&
@@ -191,7 +213,8 @@ export function sshConnector({
         if (network && snapshot && snapshot.focus === undefined && name !== 'get_guest_network')
           return networkResult(networkGraph(snapshot, policy), name, id)
         const previous = snapshot
-        const inspected = name === 'inspect_ct' && previous?.guests.find((g) => g.id === id)
+        const inspected =
+          (filtering || name === 'inspect_ct') && previous?.guests.find((g) => g.id === id)
         // Do not retain a stale association on a failed refresh or CT inspection.
         if (network || inspected) snapshot = undefined
         inFlight++
@@ -204,7 +227,40 @@ export function sshConnector({
           signal.addEventListener('abort', stop, { once: true })
           guard()
           let value
-          if (network) {
+          if (filtering) {
+            const priorVersion = firewallVersions.get(id)
+            firewallVersions.delete(id)
+            const current = await collect(client, profile)
+            const readingNow = await readFirewall(client, reading, current, id, policy, guard, () =>
+              firewall.rulesApi(tab, store, router, checkBinding),
+            )
+            const { snapshot: state, api } = readingNow
+            verifyFilters = api?.verify
+            verifyFilters?.()
+            const version = stamp(state)
+            requireValue(page === 1 || !priorVersion || priorVersion === version, 'stale')
+            firewallVersions.set(id, version)
+            value = firewallView(
+              state,
+              { ...policy, sensitive: api?.sensitive },
+              local ? 0 : page,
+              readingNow.runtime,
+            )
+            if (inspected) {
+              // A new firewall inspection also sees live NIC addresses. Avoid
+              // combining those with outdated zones and routes in this turn.
+              const observations = (g) =>
+                g.cards?.map(({ nic, active, addressIssue }) => [nic, active, addressIssue])
+              if (
+                state.version &&
+                inspected.version === state.version &&
+                inspected.state === state.state &&
+                isDeepStrictEqual(observations(inspected), observations(state))
+              )
+                snapshot = previous
+              else value.changedGuests = [id]
+            }
+          } else if (network) {
             snapshot = await readNetwork(
               client,
               reading,
@@ -366,11 +422,44 @@ export function sshConnector({
   async function planned(tab, family, input, plan, monitor) {
     const reading = binding(tab, input)
     const { profile, node } = reading
-    const body = validateInput(family, input, reading)
+    const filtering = family === 'firewall'
+    if (filtering) {
+      const allowed = [
+        'action',
+        'access',
+        'id',
+        'version',
+        'router',
+        'steps',
+        ...(monitor ? ['only'] : []),
+      ]
+      requireValue(
+        Object.keys(input).every((k) => allowed.includes(k)) &&
+          input.action === 'firewall' &&
+          validRouter(input.router) &&
+          reading.guests.has(input.id) &&
+          validSteps(input.steps) &&
+          (input.only === undefined ||
+            (input.only === input.id && input.steps.every((s) => s.layer === 'guest'))) &&
+          typeof input.version === 'string' &&
+          /^[a-f0-9]{64}$/.test(input.version),
+        'firewall_value',
+      )
+    }
+    const body = filtering ? input : validateInput(family, input, reading)
     const keys = resources(reading, body)
+    if (filtering) {
+      keys.push(profile.hostKey + '/firewall')
+      if (body.steps.some((s) => ['opnsense', 'alias'].includes(s.layer))) keys.push('opnsense')
+    }
     if (!plan) actions.checkFree(keys)
     const client = await connect(profile, await select(tab, profile))
     function authorize() {
+      if (filtering)
+        requireValue(
+          active.get(tab)?.access === body.access && binding(tab, body) === reading,
+          'changed',
+        )
       if (monitor && plan) requireValue(plan.expires > Date.now(), 'plan')
       monitor?.check()
       requireValue(store.matches(profile), 'changed')
@@ -379,7 +468,23 @@ export function sshConnector({
     try {
       authorize()
       const current = await collect(client, profile)
-      monitor?.verifyTarget(current)
+      monitor?.verifyTarget?.(current)
+      if (filtering) {
+        const state = await readFirewall(client, reading, current, body.id, body, authorize, () =>
+          firewall.rulesApi(tab, store, body.router, authorize),
+        )
+        requireValue(stamp(state.snapshot) === body.version, 'stale')
+        const peers = await resolvePeers(client, reading, current, body, authorize)
+        const { program, guard, view } = prepareFirewall(state.snapshot, body, peers)
+        view.scope = reading.scope
+        view.node = node
+        authorize()
+        state.api?.verify()
+        if (!plan) return actions.review(tab, { family, body, monitor }, view, keys, guard)
+        requireValue(guard === plan.guard && isDeepStrictEqual(view, plan.view), 'stale')
+        requireValue(plan.expires > Date.now(), 'plan')
+        return await executeFirewall(client, state, program, authorize)
+      }
       const { view, guard } = await inspect(client, reading, current, family, body)
       if (body.action === 'opnAgent' || body.action === 'opnKey') {
         const { origin } = store.firewall(tab, body.router)
@@ -605,7 +710,9 @@ export function sshConnector({
           consoleSessions.input(tab, body, store)
           return json(200, {})
         }
-        if (req.url === '/api/ssh/network') {
+        if (req.url === '/api/ssh/network' || req.url === '/api/ssh/firewall') {
+          const filtering = req.url === '/api/ssh/firewall'
+          if (filtering) requireValue(Number.isSafeInteger(body?.id))
           requireValue(
             body &&
               Object.keys(body).every((k) => ['access', 'id', 'router'].includes(k)) &&
@@ -621,7 +728,11 @@ export function sshConnector({
             body.id,
           )
           const data = await source.run(
-            body.id === undefined ? 'network_view' : 'get_guest_network',
+            filtering
+              ? 'inspect_firewall'
+              : body.id === undefined
+                ? 'network_view'
+                : 'get_guest_network',
             body.id,
             AbortSignal.any([abort.signal, AbortSignal.timeout(180000)]),
           )

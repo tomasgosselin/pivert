@@ -1,3 +1,8 @@
+.fw-notes {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 13px;
+}
 .op-button {
   flex-shrink: 0;
   gap: 7px;

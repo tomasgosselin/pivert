@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
 
 import { mockNetwork } from './network-fixture.mjs'
+import { mockFilters, edit, allow } from './firewall-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
 
 async function setup(t, net) {
@@ -78,6 +79,7 @@ test('Astra · assistant → Responses en flux → SSH → résultats corrélés
       'get_guest_network',
       'list_network_members',
       'inspect_ct',
+      'inspect_firewall',
     ],
   )
   assert.equal(a.tools[0].type, 'namespace')
@@ -212,6 +214,82 @@ test('Astra · cible réattribuée, VM et identifiant inconnu refusés sans exé
   const r = await f.ask()
   assert.equal(r.events.filter((e) => e.type === 'result' && e.value.error === 'changed').length, 3)
   assert.ok(!f.events.commands.some((c) => c.includes('pct exec')))
+})
+
+test('Astra · pare-feu, lecture confidentielle, approbation unique et résultat filtré', async (t) => {
+  const net = mockFilters(),
+    f = await setup(t, net)
+  await f.send('opnsense/connect', login)
+  f.mock.config.respond = (body) => {
+    if (!body.tools) return finalText('Règles relues. Connectivité non testée.')
+    const last = body.input.at(-1)
+    if (last.type !== 'function_call_output')
+      return sse([completed([call('inspect_firewall', { id: 121, page: 1 })])])
+    const data = JSON.parse(last.output)
+    assert.equal(data.levels.opnsense.legacy, 'visible_partial')
+    const row = data.rules.find((r) => r.origin === 'api')
+    const steps = [edit('opnsense', 'disable', row.ref), edit('guest', 'create', '', allow)]
+    return sse([completed([call('prepare_firewall', { id: 121, steps })])])
+  }
+  const response = await f.send('assistant/investigate', {
+    ...f.body,
+    live: { ...f.body.live, plans: true },
+  })
+  let buffer = '',
+    plan,
+    result,
+    lastEvent
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      lastEvent = JSON.parse(line)
+      const o = lastEvent.observation
+      if (o?.type === 'plan') {
+        plan = o.plan
+        assert.equal(plan.action, 'firewall')
+        assert.equal(plan.changes.length, 2)
+        assert.deepEqual(net.writes, [])
+        assert.match(plan.changes[1].after, /10\.1\.1\.2/)
+        assert.equal((await f.request('apply', { token: plan.token })).status, 200)
+      }
+      if (o?.type === 'outcome') result = o.value
+    }
+  }
+  assert.equal(
+    result?.status,
+    'verified',
+    JSON.stringify({
+      result,
+      lastEvent,
+      count: f.mock.requests.length,
+      output: f.mock.requests.at(-1)?.input.at(-1)?.output?.slice(0, 600),
+    }),
+  )
+  assert.equal(result.reports.length, 2)
+  assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
+  assert.deepEqual(JSON.parse(f.mock.requests.at(-1).input.at(-1).output), result)
+  const payload = JSON.stringify(f.mock.requests)
+  assert.doesNotMatch(
+    payload,
+    /10\.1\.1\.2|REDACT_ME|partners|private-setting|demo\.invalid|fake-transient-secret|fake-lab-credential|pve-lab|digest|cipassword/,
+  )
+  assert.ok(!payload.includes(plan.token))
+})
+test('Astra · CT seul ne consulte ni le routeur ni les règles partagées', async (t) => {
+  const net = mockFilters(),
+    f = await setup(t, net)
+  await f.send('opnsense/connect', login)
+  f.body.live.only = 121
+  f.mock.config.respond = (body) =>
+    body.input.at(-1).type === 'function_call_output'
+      ? finalText('CT seul')
+      : sse([completed([call('inspect_firewall', { id: 121, page: 1 })])])
+  const reply = await f.ask()
+  const data = reply.events.find((e) => e.type === 'result').value
+  assert.deepEqual(Object.keys(data.levels), ['guest'])
+  assert.equal(data.limits.scope, 'guest_only')
+  assert.ok(!f.events.commands.some((cmd) => /cluster\/firewall|systemctl|pve-lab\/firewall/.test(cmd)))
 })
 
 const propose = async (f, name, args, beforeClick, decision = 'apply') => {
@@ -991,6 +1069,17 @@ test('Réseaux · les motifs OPNsense restent dans les outils filtrés sans iden
     JSON.stringify(data),
     /10\.0\.|10\.1\.|aa:bb|vmbr|Bureau|private|digest|cipassword/,
   )
+})
+
+test('Réseaux · une carte modifiée relue avec le pare-feu invalide les anciennes zones', async (t) => {
+  const { f, run } = await networkReview(t)
+  const firewallRead = () => {
+    f.state.cfg.net0 = f.state.cfg.net0.replace('tag=10', 'tag=30')
+    return ['inspect_firewall', { id: 121, page: 1 }]
+  }
+  const [, view, old] = await run(list, firewallRead, inspect('Bureau'))
+  assert.deepEqual(view.changedGuests, [121])
+  assert.ok(!old.zone.members.some((m) => m.id === 121))
 })
 
 test('Réseaux · une configuration différente vue par inspect_ct invalide les zones en cache', async (t) => {

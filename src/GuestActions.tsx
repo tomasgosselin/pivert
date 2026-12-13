@@ -19,6 +19,7 @@ import { GuestKey, Unlock } from './GuestKey.tsx'
 import { VmKey, type AgentReading } from './VmKey.tsx'
 import { PowerFeedback } from './CtPower.tsx'
 
+const GuestFirewall = lazy(() => import('./GuestFirewall.tsx'))
 const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 type Port = {
   nic: string
@@ -574,6 +575,7 @@ export default function GuestActions({
     ['summary', l('Résumé', 'Summary')],
     ['resources', l('Ressources', 'Resources')],
     ['network', l('Réseau', 'Network')],
+    ['firewall', l('Pare-feu', 'Firewall')],
     ['keys', l('Clé SSH', 'SSH key')],
     ['copies', l('Snapshots et clone', 'Snapshots and clone')],
   ]
@@ -761,6 +763,9 @@ export default function GuestActions({
             </button>
           ))}
         </div>
+        {tab === 'firewall' && (
+          <GuestFirewall key={guest.id} access={binding.access} id={guest.id} work={work} />
+        )}
         {tab === 'summary' && (
           <>
             {children}

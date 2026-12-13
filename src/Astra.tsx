@@ -3,6 +3,7 @@ import { ScanEye, LoaderCircle, CheckCircle2, AlertCircle, ShieldCheck, Sparkles
 import { l } from './locale.ts'
 import { privateRequest, privateResponse, sshMessage, type Plan } from './ssh-client.ts'
 import { Changes, PlanStages, operationLabel, operationWarning, operationReason } from './Activity.tsx'
+import { FirewallNotes, FirewallReports } from './FirewallInfo.tsx'
 import { NetworkFacts, type NetworkReading } from './LiveNetworks.tsx'
 import './astra.css'
 
@@ -53,7 +54,8 @@ type Reading = {
 }
 type PlanView = Omit<Plan, 'token'>
 type Outcome = {
-  status: 'verified' | 'failed' | 'unverified' | 'cancelled' | 'expired' | 'refused'
+  reports?: import('./ssh-client.ts').FirewallReport[]
+  status: 'partial' | 'verified' | 'failed' | 'unverified' | 'cancelled' | 'expired' | 'refused'
   at: number
   id?: number
   action?: string
@@ -85,16 +87,20 @@ export function CtReview({ plan }: { plan: Plan }) {
     }
   }
   return (
-    <section className="astra-plan" aria-label={l('Plan CT', 'CT plan')}>
+    <section
+      className="astra-plan"
+      aria-label={plan.firewall ? l('Plan de pare-feu', 'Firewall plan') : l('Plan CT', 'CT plan')}
+    >
       <small>
         <ShieldCheck size={14} />
         PiVErt · {plan.node}
       </small>
       <h3>
-        CT {plan.guest} — {plan.name}
+        {plan.kind} {plan.guest} — {plan.name}
       </h3>
       <strong>{operationLabel(plan.action)}</strong>
       <Changes items={plan.changes} />
+      <FirewallNotes plan={plan} />
       <p>{operationWarning(plan.action, plan.changes)}</p>
       <details>
         <summary>{l('Étapes du plan', 'Plan steps')}</summary>
@@ -141,6 +147,7 @@ export function CtReview({ plan }: { plan: Plan }) {
 
 function OperationResult({ result, view }: { result: Outcome; view?: PlanView }) {
   const statuses = {
+    partial: l('Modifications partielles ou incertaines', 'Partial or uncertain changes'),
     verified: l('Résultat vérifié', 'Verified result'),
     cancelled: l('Plan annulé', 'Plan cancelled'),
     expired: l('Plan expiré', 'Plan expired'),
@@ -179,9 +186,10 @@ function OperationResult({ result, view }: { result: Outcome; view?: PlanView })
       </b>
       {view && (
         <div>
-          CT {view.guest} · {operationLabel(view.action)}
+          {view.kind} {view.guest} · {operationLabel(view.action)}
         </div>
       )}
+      <FirewallReports items={result.reports} />
       {changes && (verified || result.observed) && <Changes items={changes} />}
       {result.error && (
         <div>
@@ -392,6 +400,7 @@ export function LocalInspection({
 }
 
 function networkTitle(name: string, id?: number) {
+  if (name === 'inspect_firewall') return l('Pare-feu de l’invité ', 'Guest firewall ') + id
   if (name === 'get_guest_network') return l('Réseau de l’invité ', 'Guest network ') + id
   if (name === 'list_networks') return l('Réseaux du nœud', 'Node networks')
   if (name === 'inspect_network') return l('Détail du réseau', 'Network details')
@@ -438,9 +447,19 @@ export function Trace({
       {results.map(({ value: v, name, id }, i) => {
         const network = networkTitle(name, id)
         const denied = Object.values(v.errors ?? {}).includes('denied')
-        const data = network ? (v as NetworkReading) : undefined
+        const filter =
+          name === 'inspect_firewall'
+            ? (v as unknown as {
+                levels: Record<string, { count: number | null }>
+                limits: Record<string, string>
+                pages: number
+                page: number
+              })
+            : undefined
+        const data = network && !filter ? (v as NetworkReading) : undefined
         const issue =
           !!v.error ||
+          !!filter ||
           !!Object.keys(v.errors ?? {}).length ||
           !!data?.gaps?.length ||
           !!data?.changedGuests?.length ||
@@ -470,7 +489,26 @@ export function Trace({
               <span>{title}</span>
               <small>{new Date(v.at).toLocaleTimeString()}</small>
             </summary>
-            {network && !v.error ? <NetworkFacts data={v as NetworkReading} /> : <Summary data={v} />}
+            {filter && !v.error ? (
+              <div className="astra-facts">
+                {Object.entries(filter.levels).map(([key, v]) => (
+                  <div key={key}>
+                    {key} · {v.count ?? '—'}
+                  </div>
+                ))}
+                <small>
+                  {l(
+                    'Visibilité partielle, aucun flux testé. Page ',
+                    'Partial visibility, traffic not tested. Page ',
+                  )}
+                  {filter.page}/{filter.pages}
+                </small>
+              </div>
+            ) : network && !v.error ? (
+              <NetworkFacts data={v as NetworkReading} />
+            ) : (
+              <Summary data={v} />
+            )}
             <details>
               <summary>{l('Résultat filtré pour le modèle', 'Filtered result for model')}</summary>
               <pre>{JSON.stringify(v, null, 2)}</pre>

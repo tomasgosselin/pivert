@@ -174,7 +174,7 @@ export function networkVersion(cfg) {
     .digest('hex')
 }
 
-async function guestConfig(client, node, g, guard, previous, detail) {
+export async function guestConfig(client, node, g, guard, previous, detail) {
   const state = ['running', 'stopped', 'paused', 'suspended', 'prelaunch'].includes(g.status)
     ? g.status
     : 'unknown'

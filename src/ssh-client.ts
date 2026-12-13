@@ -106,11 +106,21 @@ export async function privateResponse(path: string, body: object, signal?: Abort
   return response
 }
 export type Field = {
+  operation?: string
   field: string
   before: string | number | boolean | null
   after: string | number | boolean | null
 }
+export type FirewallReport = {
+  index: number
+  layer: string
+  op: string
+  ref: string
+  result?: string
+  state: string
+}
 export type Plan = {
+  firewall?: { warnings: string[]; risks: string[]; gaps: string[] }
   token: string
   expires: number
   node: string
@@ -124,7 +134,7 @@ export type Plan = {
 }
 export type Review = { plan: Plan; decide: (ok: boolean) => void }
 export const operations = new EventTarget()
-export async function approve(family: 'guest' | 'ct' | 'provision', input: object) {
+export async function approve(family: 'guest' | 'ct' | 'provision' | 'firewall', input: object) {
   const plan = await privateRequest<Plan>('ssh/plan', { family, input })
   const approved = await new Promise<boolean>((resolve) => {
     const event = new CustomEvent<Review>('review', {

@@ -802,8 +802,8 @@ export default function Assistant({
                   {canRead
                     ? live
                       ? l(
-                          'Je peux relire les réseaux, les invités, leurs ressources et leurs services sur le nœud connecté.',
-                          'I can read networks, guests, resources and services on this node.',
+                          'Je peux relire les réseaux, les invités, les pare-feu, les ressources et les services sur le nœud connecté.',
+                          'I can read networks, guests, firewalls, resources and services on this node.',
                         )
                       : l(
                           'Pour examiner tes CT, autorise la lecture du nœud. Tu peux choisir les données partagées.',
@@ -1052,7 +1052,7 @@ export default function Assistant({
                   <small>
                     <ShieldCheck size={14} />
                     {live?.plans
-                      ? l('Plans CT à approuver', 'CT plans require approval')
+                      ? l('Plans CT et pare-feu à approuver', 'CT and firewall plans require approval')
                       : l('Lecture seule', 'Read only')}
                   </small>
                 ) : (
@@ -1225,8 +1225,8 @@ export default function Assistant({
               </label>
               <p>
                 {l(
-                  'Sur demande uniquement. OpenAI recevra la page, la sélection, les VMID, états, ressources, réseaux et VLAN sans adresses par défaut, systèmes, services, images, ports et noms Docker/Compose. Aucun terminal, journal brut ni fichier Compose.',
-                  'Only on request. OpenAI receives the page, selection, VMIDs, states, resources, networks and VLANs without addresses by default, OS, services, images, ports and Docker/Compose names. No shell, raw logs or Compose files.',
+                  'Sur demande uniquement. OpenAI recevra la page, la sélection, les VMID, états, ressources, réseaux et VLAN, règles de pare-feu, groupes et alias sans adresses par défaut, systèmes, services, images, ports et noms Docker/Compose. Aucun terminal, journal brut ni fichier Compose.',
+                  'Only on request. OpenAI receives the page, selection, VMIDs, states, resources, networks and VLANs, firewall rules, groups and aliases without addresses by default, OS, services, images, ports and Docker/Compose names. No shell, raw logs or Compose files.',
                 )}
               </p>
               {live && (
@@ -1238,13 +1238,16 @@ export default function Assistant({
                       disabled={working}
                       onChange={(e) => change(e.target.checked, allowPlans)}
                     />
-                    {l('Préparer des plans CT à ma demande', 'Prepare CT plans on request')}
+                    {l(
+                      'Préparer des plans CT et pare-feu à ma demande',
+                      'Prepare CT and firewall plans on request',
+                    )}
                   </label>
                   {plans && (
                     <p>
                       {l(
-                        'Alimentation, RAM, cœurs, swap, démarrage automatique, snapshot ou clone. Seul ton clic sur « Appliquer » autorise le plan affiché. OpenAI reçoit le résultat filtré et, pour une relance, le VMID du CT précédent.',
-                        'Power, RAM, cores, swap, start at boot, snapshots or clones. Only clicking Apply authorizes the displayed plan. OpenAI receives the filtered result and the previous CT ID for follow-ups.',
+                        'Alimentation, RAM, cœurs, swap, démarrage automatique, snapshot, clone ou règles de pare-feu CT/VM et alias OPNsense. Seul ton clic sur « Appliquer » autorise le plan affiché. OpenAI reçoit le résultat filtré et, pour une relance, le VMID du CT précédent.',
+                        'Power, RAM, cores, swap, start at boot, snapshots, clones, CT/VM firewall rules or OPNsense aliases. Only clicking Apply authorizes the displayed plan. OpenAI receives the filtered result and the previous CT ID for follow-ups.',
                       )}
                     </p>
                   )}

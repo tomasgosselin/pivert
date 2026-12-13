@@ -76,6 +76,7 @@ export function operations(directory) {
     async perform(keys, view, execute, settled) {
       checkFree(keys)
       const entry = { ...view, id: randomUUID(), started: Date.now(), state: 'running', steps: [] }
+      if (view.action === 'firewall') delete entry.firewall
       // The confirmation may include an account, path, key fingerprint, or
       // image reference. Persist only bounded, non-secret change fields.
       if (view.changes)
@@ -115,6 +116,11 @@ export function operations(directory) {
         ctx.advance('checks')
         const result = await context.run(ctx, execute)
         entry.error = result.partial || result.error
+        if (view.action === 'firewall') {
+          if (result.status === 'failed') entry.state = 'failed'
+          entry.reports = result.reports
+          entry.cleanup = result.cleanup
+        }
         if (view.action === 'rule-create' && result.uuid) {
           entry.ruleId = result.uuid
           entry.changes = [{ field: 'rule', before: null, after: false }]

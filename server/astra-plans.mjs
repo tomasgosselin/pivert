@@ -1,4 +1,5 @@
 import { SshError, requireValue as check } from './ssh-keys.mjs'
+import { firewallProposal, validFirewall } from './firewall-plan.mjs'
 import { identifier, readError } from './inspection.mjs'
 
 // The same closed definitions describe the tools and check their JSON arguments.
@@ -10,6 +11,7 @@ const target = {
 }
 const choice = (...values) => ({ type: 'string', enum: values })
 export const proposals = {
+  prepare_firewall: firewallProposal,
   prepare_ct_power: [
     'Prépare un démarrage, un arrêt propre ou un redémarrage du CT.',
     { target, action: choice('start', 'shutdown', 'reboot') },
@@ -40,6 +42,7 @@ export const proposals = {
 export function validProposal(name, args) {
   if (!Object.hasOwn(proposals, name) || !args || typeof args !== 'object' || Array.isArray(args))
     return false
+  if (name === 'prepare_firewall') return validFirewall(args)
   const fields = proposals[name][1]
   return (
     Object.keys(args).length === Object.keys(fields).length &&
@@ -111,6 +114,17 @@ export function planError(error) {
   if (!(error instanceof SshError)) return 'unavailable'
   const code = error.message
   return [
+    'firewall_value',
+    'firewall_position',
+    'firewall_alias',
+    'firewall_read_first',
+    'firewall_unavailable',
+    'firewall_readonly',
+    'firewall_duplicate',
+    'alias_in_use',
+    'ambiguous_address',
+    'conflict',
+    'interface',
     'ambiguous',
     'unknown_target',
     'unknown_base',
@@ -136,6 +150,16 @@ export function planError(error) {
 // fields, never a full config, snapshot list, journal entry or local plan.
 function outcome(body, reply, names, changes) {
   const { id, action } = body
+  if (action === 'firewall')
+    return {
+      id,
+      action,
+      at: Date.now(),
+      status: reply.status,
+      reports: reply.reports,
+      error: reply.error,
+      connectivity: 'not_tested',
+    }
   const result = { id, action, status: 'verified', at: Date.now() }
   if (action === 'settings') {
     result.before = Object.fromEntries(changes.map(({ field, before }) => [field, before]))

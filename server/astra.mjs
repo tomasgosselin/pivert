@@ -62,13 +62,18 @@ const namespace = {
       'Relit un CT par VMID. Renvoie configuration, OS, services, conteneurs Docker, ports et projets Compose. Les erreurs sont propres à chaque source.',
       { id: { type: 'integer', description: 'VMID du CT Proxmox' } },
     ),
+    tool(
+      'inspect_firewall',
+      'Règles et activation du CT ou de la VM, du nœud, du datacenter et d’OPNsense. Groupes, alias, ensembles, correspondances par carte, ordre et limites. page commence à 1.',
+      { id: { type: 'integer' }, page: { type: 'integer' } },
+    ),
   ],
 }
 
 const withPlans = {
   ...namespace,
   description:
-    'Lectures et préparation de plans CT pour le seul nœud actif. Seule l’interface de PiVErt peut approuver un plan.',
+    'Lectures et préparation de plans CT et pare-feu CT/VM pour le seul nœud actif. Seule l’interface de PiVErt peut approuver un plan.',
   tools: [
     ...namespace.tools,
     ...Object.entries(proposals).map(([name, [description, fields]]) => tool(name, description, fields)),
@@ -133,9 +138,11 @@ export function astra(reader, live, event) {
     }
     const list = name === 'list_guests' || name === 'list_networks'
     const zone = name === 'inspect_network' || name === 'list_network_members'
-    const guest = name === 'inspect_ct' || name === 'get_guest_network'
+    const filtering = name === 'inspect_firewall'
+    const guest = filtering || name === 'inspect_ct' || name === 'get_guest_network'
     if (
-      !closed(args, list ? [] : zone ? ['network'] : ['id']) ||
+      !closed(args, list ? [] : zone ? ['network'] : filtering ? ['id', 'page'] : ['id']) ||
+      (filtering && !(Number.isSafeInteger(args.page) && args.page >= 1 && args.page <= 1000)) ||
       (zone && (typeof args.network !== 'string' || !/^N[1-9]\d{0,5}$/.test(args.network))) ||
       (guest && !vmid(args.id)) ||
       (!zone && !list && !guest)
@@ -148,8 +155,12 @@ export function astra(reader, live, event) {
       event({ type: 'read', name, id })
       let value
       try {
-        value = await source.run(name, zone ? args.network : id, signal, (part) =>
-          event({ type: 'part', id, part }),
+        value = await source.run(
+          name,
+          zone ? args.network : id,
+          signal,
+          (part) => event({ type: 'part', id, part }),
+          args.page,
         )
       } catch (error) {
         signal.throwIfAborted()

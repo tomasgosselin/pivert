@@ -94,6 +94,10 @@ try {
     'ssh-ed25519 ' + f.keys[0].getPublicSSH().toString('base64'),
   )
   accept()
+  await click('Activer dans Proxmox', modal)
+  await modal.getByText('L’agent répond').waitFor()
+  assert.equal(f.state.cfg.agent, 'enabled=1')
+  accept()
   await click('Ajouter la clé publique', modal)
   await modal.getByText(/Clé ajoutée/).waitFor()
   assert.ok(f.events.commands.at(-1).includes('qm guest exec'))

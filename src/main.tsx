@@ -59,7 +59,7 @@ import { catalog } from './catalog.ts'
 import { Dashboard, InstanceList } from './dashboard.tsx'
 import { Catalog, Deploy, Details, Remove } from './deploy.tsx'
 import { Topology, Zones, Rules, ZoneForm, Access, History } from './network.tsx'
-import './ssh-client.ts'
+import { useUpdates } from './useUpdates.ts'
 import { Exploration } from './explore.tsx'
 import { Diagnostics } from './diagnostics.tsx'
 import { language, setLanguage, l } from './locale.ts'
@@ -147,12 +147,14 @@ function initial(): Lab {
 }
 function Sidebar({
   page,
+  update,
   close,
   map,
   demo,
   switchMode,
 }: {
   page: Page
+  update: string | null
   close: () => void
   map?: Board
   demo: boolean
@@ -197,11 +199,17 @@ function Sidebar({
               )
               .map((key) => {
                 const Icon = icons[key]
+                const newer = key === 'updates' && update
+                const hint = newer
+                  ? l('PiVErt ' + newer + ' disponible', 'PiVErt ' + newer + ' available')
+                  : undefined
                 return (
                   <button
                     key={key}
-                    title={pages[key]}
+                    title={hint ?? pages[key]}
+                    className={newer ? 'update-available' : undefined}
                     aria-label={pages[key]}
+                    aria-description={hint}
                     aria-current={page === key ? 'page' : undefined}
                     onClick={() => {
                       focus('')
@@ -210,6 +218,7 @@ function Sidebar({
                   >
                     <Icon size={18} />
                     <span>{pages[key]}</span>
+                    {newer && <small className="update-version">{newer}</small>}
                     {key === 'instances' && (demo || map) && (
                       <small>{demo ? lab.instances.length : map?.report.guests.length}</small>
                     )}
@@ -506,6 +515,7 @@ function App() {
     }
   }, [dark])
   const [{ page, demo }, setRoute] = useState(fromHash)
+  const updates = useUpdates(ssh && !demo)
   const [lab, setLab] = useState<Lab>(initial)
   const [popup, setPopup] = useState<Popup | null>(null)
   const [focusZone, focus] = useState('')
@@ -616,6 +626,7 @@ function App() {
         )}
         <Sidebar
           page={page}
+          update={updates.available}
           demo={demo}
           switchMode={switchMode}
           map={library.empty ? undefined : board}
@@ -630,7 +641,11 @@ function App() {
             >
               <PanelLeft size={18} />
             </button>
-            <button className="icon-btn mobile" aria-label="Menu" onClick={() => showMenu(true)}>
+            <button
+              className={'icon-btn mobile' + (updates.available ? ' update-available' : '')}
+              aria-label="Menu"
+              onClick={() => showMenu(true)}
+            >
               <Menu size={21} />
             </button>
             <div className="crumb">
@@ -771,6 +786,7 @@ function App() {
                 />
               ) : page === 'terminal' || page === 'updates' ? (
                 <Administration
+                  updates={updates}
                   key={
                     page +
                     '-' +

@@ -7,9 +7,11 @@ import { existsSync } from 'node:fs'
 import { readFile, mkdir, writeFile, symlink, unlink, stat } from 'node:fs/promises'
 import { ctFixture } from './ct-fixture.mjs'
 import { appendKey } from '../server/guest-keys.mjs'
+import { makeServer } from '../server/app.mjs'
+import { login } from './appliance-fixture.mjs'
 
-async function setup(t) {
-  const f = await ctFixture()
+async function setup(t, options) {
+  const f = await ctFixture(options)
   t.after(() => f.close())
   const { access } = (await f.request('inventory', f.profile)).json
   const call = async (action, options = {}, headers) =>
@@ -19,6 +21,110 @@ async function setup(t) {
 }
 const vm = { id: 150, kind: 'VM' }
 const confirmed = { confirmed: true }
+test('QGA · enable only the selected VM, preserve pending options and verify the actual device', async (t) => {
+  const { call, state, events } = await setup(t)
+  state.cfg.agent = '0,type=virtio,freeze-fs-on-backup=0'
+  const { qga } = await call('agentStatus', vm)
+  assert.equal(qga.enabled, false)
+  const data = { ...vm, digest: qga.digest, ...confirmed }
+  assert.equal((await call('enableAgent', { ...data, confirmed: false })).error, 'invalid')
+  assert.equal((await call('enableAgent', { ...confirmed, digest: qga.digest })).error, 'invalid')
+  state.service = (cmd) => cmd.includes('--current 1') && [JSON.stringify({ ...state.cfg, agent: '0' })]
+  assert.equal((await call('enableAgent', data)).qga.status, 'pending')
+  assert.equal(state.cfg.agent, 'enabled=1,type=virtio,freeze-fs-on-backup=0')
+  assert.equal((await call('enableAgent', data)).error, 'stale')
+  state.service = undefined
+  state.qga = false
+  assert.equal((await call('agentStatus', vm)).qga.status, 'unreachable')
+  state.qga = true
+  assert.equal((await call('agentStatus', vm)).qga.status, 'ready')
+  state.vm = 'stopped'
+  assert.equal((await call('agentStatus', vm)).qga.status, 'stopped')
+  assert.equal(events.commands.filter((cmd) => cmd.includes('qm set ')).length, 1)
+  assert.ok(!events.commands.some((cmd) => /qm (shutdown|start|stop|reboot)/.test(cmd)))
+})
+
+test('QGA · OPNsense API binds a VM by MAC, saves keys without QGA and verifies the plugin', async (t) => {
+  const uuid = randomUUID()
+  const writes = []
+  let matched = false,
+    installed = false,
+    enabled = false,
+    running = false
+  let keys = '# preserve'
+  const firewallRequest = async (url, opts) => {
+    const path = new URL(url).pathname.slice(5)
+    if (opts.method === 'POST') writes.push([path, JSON.parse(opts.body)])
+    if (path === 'interfaces/overview/interfaces_info')
+      return { rows: [{ macaddr: matched ? 'aa:bb:cc:dd:ee:ff' : 'aa:bb:cc:dd:ee:00' }] }
+    if (path === 'auth/user/search') return { rows: [{ uuid, name: 'root' }] }
+    if (path === 'auth/user/get/' + uuid)
+      return { user: { name: 'root', disabled: '0', authorizedkeys: keys, otp_seed: 'private' } }
+    if (path === 'auth/user/set/' + uuid) {
+      keys = JSON.parse(opts.body).user.authorizedkeys
+      return { result: 'saved' }
+    }
+    if (path === 'qemuguestagent/settings/get' && installed)
+      return {
+        qemuguestagent: { general: { Enabled: enabled ? '1' : '0', DisabledRPCs: 'guest-exec' } },
+      }
+    if (path === 'core/firmware/info')
+      return {
+        plugin: [{ name: 'os-qemu-guest-agent', installed: '0', provided: '1', repository: 'OPNsense' }],
+      }
+    if (path === 'core/firmware/running') return { status: 'ready' }
+    if (path === 'core/firmware/install/os-qemu-guest-agent') {
+      installed = true
+      return { status: 'ok' }
+    }
+    if (path === 'qemuguestagent/settings/set') {
+      enabled = true
+      return { result: 'saved' }
+    }
+    if (path === 'qemuguestagent/service/reconfigure') {
+      running = true
+      return { status: 'ok' }
+    }
+    if (path === 'qemuguestagent/service/status') return { status: running ? 'running' : 'stopped' }
+    throw Error('HTTP 404')
+  }
+  const f = await setup(t, {
+    app: (o) => makeServer({ ...o, sshOptions: { ...o.sshOptions, firewallRequest } }),
+  })
+  await f.request('create', { password: 'Guest access fixture 2026' })
+  const res = await fetch(f.base + '/api/opnsense/save', {
+    method: 'POST',
+    headers: f.headers,
+    body: JSON.stringify(login),
+  })
+  const { id: router } = await res.json()
+  f.state.cfg.net0 = 'virtio=AA:BB:CC:DD:EE:FF,bridge=vmbr0'
+  f.state.qga = false
+  const read = await f.call('agentStatus', vm)
+  assert.deepEqual(read.vault.saved, [{ id: router, origin: login.origin }])
+  const data = { ...vm, ...confirmed, router, digest: read.qga.digest }
+  const key = { ...data, account: 'root', publicKey: f.identity.publicKey }
+  assert.equal((await f.call('opnKey', key)).error, 'opnMismatch')
+  assert.equal(writes.length, 0)
+  matched = true
+  assert.equal((await f.call('opnKey', key)).outcome, 'added')
+  assert.deepEqual(writes[0][1], {
+    user: { name: 'root', authorizedkeys: '# preserve\n' + key.publicKey },
+  })
+  keys = 'restrict ' + key.publicKey + ' workstation'
+  assert.equal((await f.call('opnKey', key)).outcome, 'already')
+  assert.equal(writes.length, 1)
+  const { qga } = await f.call('enableAgent', data)
+  const reply = await f.call('opnAgent', { ...data, digest: qga.digest })
+  assert.equal(reply.service, 'running')
+  assert.equal(reply.qga.status, 'unreachable')
+  assert.deepEqual(writes.slice(1), [
+    ['core/firmware/install/os-qemu-guest-agent', {}],
+    ['qemuguestagent/settings/set', { qemuguestagent: { general: { Enabled: '1' } } }],
+    ['qemuguestagent/service/reconfigure', {}],
+  ])
+})
+
 test('Guests · live SSH reading and target checks cover CT & VM, not templates or other tabs', async (t) => {
   const { call, events, state } = await setup(t)
   for (const target of [{ id: 170 }, { ...vm, kind: 'CT' }, { id: '121' }, { access: '' }])

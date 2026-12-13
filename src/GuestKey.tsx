@@ -47,10 +47,12 @@ export function Unlock({ done }: { done: () => void }) {
 }
 
 export function GuestKey({
-  vm,
+  method,
+  disabled,
   submit,
 }: {
-  vm: boolean
+  method: 'ct' | 'vm' | 'opnsense'
+  disabled?: boolean
   submit: (account: string, publicKey: string, label: string) => void
 }) {
   const [source, choose] = useState('manual')
@@ -92,6 +94,7 @@ export function GuestKey({
   }
   function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (disabled || reading) return
     const value = publicKey.trim()
     if (
       !/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))[ \t]+[A-Za-z0-9+/]+=*(?:[ \t]+[^\r\n]*)?$/.test(
@@ -116,17 +119,14 @@ export function GuestKey({
   }
   return (
     <div className="adm-stack">
-      <small>
-        {vm
-          ? l(
-              'VM Linux · QEMU Guest Agent doit être activé et en marche.',
-              'Linux VM · QEMU Guest Agent must be enabled and running.',
-            )
-          : l(
-              'PiVErt passe par le nœud et pct exec. Aucun accès SSH préalable au CT n’est nécessaire.',
-              'PiVErt uses the node and pct exec. No prior SSH access to the CT is required.',
-            )}
-      </small>
+      {method === 'ct' && (
+        <small>
+          {l(
+            'PiVErt passe par le nœud et pct exec. Aucun accès SSH préalable au CT n’est nécessaire.',
+            'PiVErt uses the node and pct exec. No prior SSH access to the CT is required.',
+          )}
+        </small>
+      )}
       <div className="adm-tabs">
         {[
           ['manual', l('Coller ou importer', 'Paste or import')],
@@ -203,14 +203,19 @@ export function GuestKey({
           </>
         )}
         <small>
-          {l(
-            'Ajout à ~/.ssh/authorized_keys. Les clés existantes et leurs restrictions sont conservées.',
-            'Appends to ~/.ssh/authorized_keys, preserving existing keys and their restrictions.',
-          )}
+          {method === 'opnsense'
+            ? l(
+                'PiVErt ajoute la clé au compte OPNsense via son API, même sans agent QEMU. Le service SSH et les règles d’accès restent inchangés.',
+                'PiVErt adds the key to the OPNsense account through its API, even without QEMU. SSH service and access rules are unchanged.',
+              )
+            : l(
+                'Ajout à ~/.ssh/authorized_keys. Les clés existantes et leurs restrictions sont conservées.',
+                'Appends to ~/.ssh/authorized_keys, preserving existing keys and their restrictions.',
+              )}
         </small>
         {error && <Notice error>{error}</Notice>}
         <div>
-          <button className="primary" disabled={reading || !publicKey.trim()}>
+          <button className="primary" disabled={disabled || reading || !publicKey.trim()}>
             <KeyRound size={15} />
             {l('Ajouter la clé publique', 'Add public key')}
           </button>

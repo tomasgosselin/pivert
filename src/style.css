@@ -435,6 +435,29 @@ aside {
   color: var(--accent-text);
   stroke-width: 2.15;
 }
+.nav-group button .update-version {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.update-available {
+  position: relative;
+}
+.mobile.update-available::after,
+.compact-nav .update-available::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--nav-surface);
+}
 .sidebar-bottom {
   margin-top: auto;
   padding-top: 38px;

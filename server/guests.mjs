@@ -4,7 +4,18 @@ import { requireValue as check, SshError } from './ssh-keys.mjs'
 import { addKey, keyRequest } from './guest-keys.mjs'
 
 const power = ['start', 'reboot', 'shutdown']
-const writes = [...power, 'authorize', 'settings', 'network', 'snapshot', 'clone']
+const vmActions = ['agentStatus', 'enableAgent', 'opnAgent', 'opnKey']
+const writes = [
+  ...power,
+  'authorize',
+  'settings',
+  'network',
+  'snapshot',
+  'clone',
+  'enableAgent',
+  'opnAgent',
+  'opnKey',
+]
 export const numberIn = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max
 export const matches = (value, re) => typeof value === 'string' && re.test(value)
 export const hostName = (s) => matches(s, /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/)
@@ -17,10 +28,15 @@ const pathFor = (node, g) => '/nodes/' + node + '/' + (g.kind === 'CT' ? 'lxc' :
 export function checkGuestAction(body) {
   const { action } = body
   check(
-    ['config', 'snapshots', 'status'].includes(action) ||
+    ['config', 'snapshots', 'status', 'agentStatus'].includes(action) ||
       (writes.includes(action) && body.confirmed === true),
   )
-  if (action === 'authorize') return keyRequest(body)
+  if (vmActions.includes(action)) {
+    check(body.kind === 'VM')
+    if (action !== 'agentStatus') check(matches(body.digest, /^[0-9a-f]{40}$/), 'stale')
+    if (action === 'opnAgent' || action === 'opnKey') check(matches(body.router, /^[a-f0-9]{32}$/))
+  }
+  if (action === 'authorize' || action === 'opnKey') return keyRequest(body)
   if (action === 'snapshot') check(snapName(body.name), 'snapName')
   if (action === 'clone') check(numberIn(body.newId, 100, 999999999) && hostName(body.name))
   if (action === 'settings' || action === 'network')
@@ -75,6 +91,29 @@ function memorySize(cfg) {
     .find((p) => /^(?:size=)?\d+$/.test(p))
   return field ? Number(field.replace(/^size=/, '')) : null
 }
+const agentEnabled = (cfg) =>
+  enabled(cfg.agent) || /(?:^|,)(?:enabled=)?1(?:,|$)/.test(String(cfg.agent))
+
+async function agentStatus(client, guest, state, cfg, current) {
+  const agent = { digest: cfg.digest, enabled: agentEnabled(cfg), status: 'disabled' }
+  if (state !== 'running') agent.status = 'stopped'
+  else if (agent.enabled) {
+    // The default Proxmox config includes pending changes. Only ping the
+    // active device, and never treat a saved option as a successful ping.
+    if (!current) agent.status = 'unknown'
+    else if (!agentEnabled(current)) agent.status = 'pending'
+    else {
+      try {
+        await execute(client, '/usr/sbin/qm guest cmd ' + guest.id + ' ping', 'qga', { timeout: 8000 })
+        agent.status = 'ready'
+      } catch {
+        agent.status = 'unreachable'
+      }
+    }
+  }
+  return { state, qga: agent }
+}
+
 function summary(cfg, guest, state) {
   const vm = guest.kind === 'VM'
   // Don't send the raw config (cloud-init credentials, mount paths, hook scripts, etc.).
@@ -86,7 +125,7 @@ function summary(cfg, guest, state) {
     memory: memorySize(cfg),
     swap: vm ? undefined : Number(cfg.swap ?? 512),
     onboot: enabled(cfg.onboot),
-    agent: vm ? /(?:^|,)(?:enabled=)?1(?:,|$)/.test(String(cfg.agent)) : undefined,
+    agent: vm ? agentEnabled(cfg) : undefined,
     ports: interfaces(cfg),
     disks: Object.keys(cfg)
       .filter((k) => /^(?:rootfs|(?:scsi|virtio|ide|sata|mp)\d+)$/.test(k))
@@ -158,7 +197,7 @@ function changePort(body, guest, cfg) {
 export const ipv4 = (s) => typeof s === 'string' && isIPv4(s)
 export const cidr = (s) => matches(s, /^[\d.]+\/(?:[1-9]|[12]\d|3[0-2])$/) && ipv4(s.split('/')[0])
 
-export async function guestAction(client, node, guest, body, key) {
+export async function guestAction(client, node, guest, body, key, opnGuest) {
   const { action } = body
   const prefix = binary(guest) + ' '
   const state = await powerState(client, guest)
@@ -202,27 +241,53 @@ export async function guestAction(client, node, guest, body, key) {
       )
     return { snapshots }
   }
-  const load = async () => {
-    const cfg = await getPve(client, path + '/config')
+  const load = async (current = false) => {
+    const cfg = await getPve(client, path + '/config', current ? ' --current 1' : '')
     check(matches(cfg?.digest, /^[a-f0-9]{40}$/) && !enabled(cfg.template), 'config')
     return cfg
   }
   const cfg = await load()
+  const save = async (args) => {
+    await execute(
+      client,
+      prefix + 'set ' + guest.id + ' --digest ' + cfg.digest + ' ' + args.join(' '),
+      'edit',
+      { timeout: 120000 },
+    )
+    return load().catch(() => {
+      throw new SshError('unverified')
+    })
+  }
+  if (vmActions.includes(action)) {
+    check(guest.kind === 'VM')
+    if (action !== 'agentStatus') check(body.digest === cfg.digest, 'stale')
+    const saved =
+      action === 'enableAgent' && !agentEnabled(cfg)
+        ? await save(settings({ changes: { agent: true } }, guest, cfg))
+        : cfg
+    if (action === 'enableAgent') check(agentEnabled(saved), 'unverified')
+    const appliance = action === 'opnAgent' || action === 'opnKey'
+    const current =
+      state === 'running' && (agentEnabled(saved) || appliance)
+        ? await load(true).catch(() => null)
+        : null
+    if (appliance) {
+      check(state === 'running', 'state')
+      check(current, 'config')
+      if (action === 'opnAgent') check(agentEnabled(cfg), 'stale')
+      const result = await opnGuest(current, async () => {
+        check((await load()).digest === cfg.digest, 'stale')
+        check((await powerState(client, guest)) === 'running', 'state')
+      })
+      if (action === 'opnKey') return result
+      return { ...(await agentStatus(client, guest, state, cfg, current)), service: result }
+    }
+    return agentStatus(client, guest, state, saved, current)
+  }
   if (action === 'config') return summary(cfg, guest, state)
   check(body.digest === cfg.digest, 'stale')
   const args = action === 'settings' ? settings(body, guest, cfg) : changePort(body, guest, cfg)
-  await execute(
-    client,
-    prefix + 'set ' + guest.id + ' --digest ' + cfg.digest + ' ' + args.join(' '),
-    'edit',
-    { timeout: 120000 },
-  )
-  let after
-  try {
-    after = summary(await load(), guest, state)
-  } catch {
-    throw new SshError('unverified')
-  }
+  const after = summary(await save(args), guest, state)
   if (action === 'settings')
     check(
       Object.keys(body.changes).every((k) => after[k] === body.changes[k]),

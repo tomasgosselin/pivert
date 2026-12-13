@@ -1,5 +1,11 @@
 # Journal des versions de PiVErt
 
+## 2.5.3
+
+- **Mises à jour** affiche discrètement la nouvelle version Windows disponible. Dans le menu réduit, un point apparaît sur l’icône. Clique pour voir la version et choisir quand l’installer.
+- **Instances → Gérer → Clé SSH** permet d’activer QEMU Guest Agent dans Proxmox et de vérifier sa réponse. PiVErt indique si l’activation attend le prochain démarrage complet. Il laisse la VM en marche.
+- **OPNsense · API** permet d’installer et d’activer le service QEMU ou d’ajouter une clé publique au compte OPNsense sans dépendre de l’agent. PiVErt vérifie le profil du coffre à partir des adresses MAC de la VM. Voir le [guide](docs/distribution.md#ajouter-une-clé-ssh).
+
 ## 2.5.2
 
 - **Assistant → Continuer avec ChatGPT** ouvre le navigateur Windows. PiVErt Desktop reconnaît le retour grâce à l’identifiant unique de la tentative, même si le navigateur n’a pas les cookies de la fenêtre PiVErt. La session reste dans PiVErt. Les liens annulés, expirés ou déjà utilisés sont refusés.

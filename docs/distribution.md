@@ -49,11 +49,20 @@ PiVErt compare la version de configuration avant d’écrire les ressources ou l
 
 ### Ajouter une clé SSH
 
-1. Sur la ligne de l’instance en marche, choisis l’icône de clé ou **Gérer → Clé SSH**. Indique le compte Linux existant dans l’instance.
+1. Sur la ligne de l’instance, choisis l’icône de clé ou **Gérer → Clé SSH**. Indique un compte existant. Pour une VM, vérifie le choix sous **Ajout de la clé**.
 2. Choisis une clé publique de l’**Agent SSH** du poste ou du **Coffre**. Tu peux aussi importer un fichier `.pub` ou coller une clé publique OpenSSH sur une ligne.
-3. Vérifie le compte, la clé et la cible puis clique sur **Ajouter la clé publique**. PiVErt ajoute la clé à `~/.ssh/authorized_keys` du compte. Il préserve les lignes existantes et signale une clé déjà présente, y compris si elle est soumise à des restrictions.
+3. Vérifie le compte, la clé et la cible puis clique sur **Ajouter la clé publique**. L’instance doit être en marche. PiVErt conserve les lignes existantes et signale une clé déjà présente, y compris si elle est soumise à des restrictions. Le service SSH et les règles d’accès restent inchangés.
 
-Dans un CT, l’opération passe par [pct exec](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm) sur le nœud, sans connexion SSH préalable au CT. Dans une VM Linux, elle passe par [qm guest exec](https://github.com/proxmox/qemu-server/blob/master/src/PVE/CLI/qm.pm). Active QEMU Guest Agent dans les ressources de la VM et installe et démarre son service dans l’OS invité. L’ajout de clé n’installe pas le serveur SSH et ne change ni son port, ni sa politique d’accès.
+Pour un CT ou une VM Linux, PiVErt ajoute la clé dans `~/.ssh/authorized_keys` avec [pct exec](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm) ou [qm guest exec](https://github.com/proxmox/qemu-server/blob/master/src/PVE/CLI/qm.pm). Pour une VM OPNsense, sélectionne **OPNsense · API** et le profil du coffre. PiVErt vérifie qu’une adresse MAC de la VM figure dans la [vue des interfaces](https://docs.opnsense.org/development/api/core/interfaces.html), puis ajoute la clé au [compte OPNsense](https://docs.opnsense.org/development/api/core/auth.html). Ce chemin fonctionne indépendamment de QEMU Guest Agent. Le profil doit avoir les droits de consulter les interfaces et de modifier les utilisateurs.
+
+### Activer QEMU Guest Agent
+
+Dans **Gérer → Clé SSH**, clique sur **Activer dans Proxmox**. PiVErt conserve les autres options de l’agent, relit la configuration et indique si l’activation attend le prochain démarrage complet. Il laisse la VM en marche. Sur un pare-feu, assure-toi d’avoir un autre accès au nœud avant d’interrompre le réseau.
+
+- **OPNsense**. Avec le profil API du pare-feu, clique sur **Installer et activer dans OPNsense**. PiVErt installe [os-qemu-guest-agent](https://docs.opnsense.org/manual/virtuals.html#kvm) s’il est absent, active le [service QEMU](https://docs.opnsense.org/development/api/plugins/qemuguestagent.html) et vérifie son état. Ces opérations demandent les droits sur les interfaces, le service et, pour une installation, les [extensions](https://docs.opnsense.org/development/api/core/firmware.html).
+- **Linux**. Le paquet `qemu-guest-agent` doit être installé et son service démarré dans la VM. L’ajout de clé a besoin de la commande `guest-exec`.
+
+Clique sur **Vérifier l’agent** après le démarrage. PiVErt affiche **L’agent répond** uniquement après une réponse à la commande de contrôle envoyée par Proxmox.
 
 ### Déployer une application et ses accès
 
@@ -131,7 +140,9 @@ Si tu utilises le fichier HTML autonome, exporte tes projets depuis ton ancien f
 
 ## Mises à jour et publication
 
-La variable `PIVERT_CHECK_UPDATES=yes` active la vérification au démarrage puis toutes les 24 heures. Seule la dernière version publique de GitHub est consultée. La console signale une version stable plus récente. Aucun paquet n’est installé automatiquement.
+Depuis la 2.5.3, PiVErt Desktop consulte la dernière version stable publique sur GitHub à l’ouverture puis toutes les 30 minutes quand la fenêtre est visible. Aucun inventaire n’est envoyé. Lorsqu’une version plus récente propose un paquet Windows, son numéro apparaît à côté de **Mises à jour**. Un petit point le remplace dans le menu réduit. Clique sur cette entrée pour retrouver la version détectée. PiVErt attend ton clic avant de télécharger ou d’installer le paquet. Les problèmes de connexion restent silencieux en arrière-plan.
+
+Pour le serveur en console, la variable `PIVERT_CHECK_UPDATES=yes` active séparément une vérification au démarrage puis toutes les 24 heures. La console signale une version stable plus récente.
 
 Un tag distant `vX.Y.Z` correspondant au manifeste déclenche directement la construction et la publication des paquets Windows sur GitHub Releases. Les tags suffixés sont marqués comme préversions. La CI génère les empreintes et signe la provenance des distributions via [GitHub Artifact Attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). Pour lancer la suite complète avec les parcours navigateur et l’essai d’installation du MSI, utilise **Actions → PiVErt → Run workflow**. Les demandes de fusion exécutent les tests sans fabriquer d’installateur.
 

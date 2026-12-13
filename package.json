@@ -1,7 +1,11 @@
 {
   "name": "pivert",
   "description": "Manage Proxmox VE hosts, LXC containers, VMs, SSH keys, Docker services and OPNsense access from one local workspace.",
-  "version": "2.5.2",
+  "version": "2.5.3",
+  "contributors": [
+    { "name": "tomasgosselin", "url": "https://github.com/tomasgosselin" },
+    { "name": "Codex (assistant IA d’OpenAI)" }
+  ],
   "license": "AGPL-3.0-only",
   "repository": "github:tomasgosselin/pivert",
   "private": true,

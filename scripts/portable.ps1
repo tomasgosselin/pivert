@@ -45,7 +45,7 @@ $files = @(
     'server/updates.mjs','package.json','docs/distribution.md','deploy/pivert.service','SECURITY.md','CONTRIBUTING.md',
     'server/integrations.mjs','src/automation-files.ts','scripts/pivert.mjs','integrations.example.json','catalog.example.json',
     'server/advice.mjs','server/http-json.mjs','models.example.json',
-    'server/operations.mjs','server/opnsense.mjs',
+    'server/operations.mjs','server/opnsense.mjs','server/opnsense-guest.mjs',
     'server/access.mjs','server/identity.mjs','server/tokens.mjs',
     'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',

@@ -16,6 +16,7 @@ import { privateRequest, sshMessage } from './ssh-client.ts'
 import { l, locale } from './locale.ts'
 import { Notice, Status, useUI } from './ui.tsx'
 import { GuestKey, Unlock } from './GuestKey.tsx'
+import { VmKey, type AgentReading } from './VmKey.tsx'
 
 const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 type Port = {
@@ -58,8 +59,52 @@ function errorText(code: string) {
     ),
     keyBusy: l('Un ajout de clé est déjà en cours.', 'A key is being added.'),
     qga: l(
-      'Accès à la VM impossible. Active QEMU Guest Agent dans Ressources, puis vérifie son service dans la VM Linux.',
-      'Cannot reach the VM. Enable QEMU Guest Agent under Resources and check its service in the Linux VM.',
+      'La VM n’a pas confirmé l’exécution. Vérifie l’agent et les droits sur guest-exec dans la VM Linux.',
+      'The VM did not confirm execution. Check the agent and guest-exec permissions in the Linux VM.',
+    ),
+    opnMismatch: l(
+      'Aucune adresse MAC commune entre la VM et le profil OPNsense. Vérifie le profil et l’accès à la vue des interfaces.',
+      'No matching MAC address between this VM and OPNsense. Check the profile and interface overview access.',
+    ),
+    opnPlugin: l(
+      'Extension os-qemu-guest-agent indisponible. Vérifie les dépôts et les droits sur les extensions OPNsense.',
+      'os-qemu-guest-agent unavailable. Check the OPNsense repositories and plugin permissions.',
+    ),
+    opnBusy: l(
+      'Une opération de maintenance OPNsense est en cours. Réessaie après sa fin.',
+      'OPNsense maintenance in progress. Try again when it finishes.',
+    ),
+    opnInstall: l(
+      'Installation non confirmée. Vérifie le journal des mises à jour OPNsense.',
+      'Installation unconfirmed. Check the OPNsense firmware log.',
+    ),
+    opnEnable: l(
+      'OPNsense n’a pas confirmé l’activation du service QEMU.',
+      'OPNsense did not confirm the QEMU service setting.',
+    ),
+    opnAccount: l(
+      'Compte OPNsense introuvable ou désactivé. Vérifie son nom et les droits de l’API.',
+      'OPNsense account missing or disabled. Check its name and API permissions.',
+    ),
+    opnKeys: l(
+      'Impossible de confirmer la liste des clés dans OPNsense. Vérifie le compte avant de réessayer.',
+      'Could not verify the key list in OPNsense. Check the account before retrying.',
+    ),
+    denied: l(
+      'Accès API refusé. Vérifie les droits OPNsense sur les interfaces, puis sur les extensions et le service QEMU ou les utilisateurs selon l’action.',
+      'API access denied. Check OPNsense interface permissions and the requested plugin, service or user access.',
+    ),
+    remote: l(
+      'API OPNsense inaccessible. Vérifie son adresse et la prise en charge de cette action.',
+      'OPNsense API unavailable. Check its address and support for this action.',
+    ),
+    uncertain: l(
+      'Réponse OPNsense interrompue. Vérifie le résultat dans OPNsense avant de réessayer.',
+      'OPNsense response interrupted. Check the result in OPNsense before retrying.',
+    ),
+    tls: l(
+      'Certificat OPNsense refusé. Vérifie le nom du serveur et son certificat dans le profil.',
+      'OPNsense certificate rejected. Check the hostname and profile certificate.',
     ),
     stale: l(
       'La configuration a changé. Recharge-la avant de modifier cette instance.',
@@ -491,6 +536,8 @@ export default function GuestActions({
   const { go, notify } = useUI()
   const [tab, select] = useState(keys ? 'keys' : 'summary')
   const [cfg, configure] = useState<Config>()
+  const [agent, readAgent] = useState<AgentReading>()
+  const [operation, setOperation] = useState('')
   const [snaps, list] = useState<Snap[]>()
   const [error, warn] = useState('')
   const [result, report] = useState('')
@@ -499,6 +546,8 @@ export default function GuestActions({
   const profile = host.profile!
   const target = guest.kind + ' ' + guest.id + ' · ' + guest.name + ' · ' + profile.host
   const running = guest.metrics?.status === 'running'
+  const vm = guest.kind === 'VM'
+  const vmKeys = vm && tab === 'keys'
   const tabs = [
     ['summary', l('Résumé', 'Summary')],
     ['resources', l('Ressources', 'Resources')],
@@ -520,27 +569,32 @@ export default function GuestActions({
     )
       return
     work(true)
+    setOperation(action)
     warn('')
     report('')
+    if (action === 'agentStatus') readAgent(undefined)
+    const binding = { id: guest.id, kind: guest.kind, access: profile.access }
+    let scroll = !['agentStatus', 'enableAgent', 'opnAgent'].includes(action)
     try {
       const reply = await privateRequest<
-        Config & {
-          snapshots?: Snap[]
-          outcome?: string
-          account?: string
-          fingerprint?: string
-          id?: number
-        }
+        Config &
+          Partial<AgentReading> & {
+            snapshots?: Snap[]
+            outcome?: string
+            account?: string
+            fingerprint?: string
+            id?: number
+          }
       >('ssh/guest', {
         ...data,
         action,
-        id: guest.id,
-        kind: guest.kind,
-        access: profile.access,
+        ...binding,
         confirmed: !!description,
       })
       if (reply.snapshots) list(reply.snapshots)
       if (reply.digest) configure(reply)
+      if (reply.qga && reply.vault)
+        readAgent({ qga: reply.qga, vault: reply.vault, service: reply.service })
       if (reply.state) {
         const metrics = {
           status: reply.state,
@@ -561,7 +615,11 @@ export default function GuestActions({
         } else if (reply.state !== guest.metrics?.status) host.updateGuest(guest.id, { metrics })
       }
       if (action === 'clone') await host.refresh(profile, notify, reply.id)
-      if (description)
+      if (vmKeys && ['shutdown', 'start', 'reboot'].includes(action)) {
+        readAgent(undefined)
+        readAgent(await privateRequest<AgentReading>('ssh/guest', { ...binding, action: 'agentStatus' }))
+      }
+      if (description && !reply.qga)
         report(
           reply.outcome
             ? (reply.outcome === 'added'
@@ -576,10 +634,15 @@ export default function GuestActions({
               : l('Opération terminée', 'Operation complete'),
         )
     } catch (e) {
-      warn((e as Error).message || 'invalid')
+      const code = (e as Error).message || 'invalid'
+      scroll = true
+      if (vmKeys && ['stale', 'locked', 'changed', 'unverified', 'missing'].includes(code))
+        readAgent(undefined)
+      warn(code)
     } finally {
       work(false)
-      requestAnimationFrame(() => feedback.current?.scrollIntoView({ block: 'nearest' }))
+      setOperation('')
+      if (scroll) requestAnimationFrame(() => feedback.current?.scrollIntoView({ block: 'nearest' }))
     }
   }
   function view(next: string) {
@@ -589,6 +652,8 @@ export default function GuestActions({
     if (['resources', 'network'].includes(next)) {
       configure(undefined)
       void call('config')
+    } else if (next === 'keys' && vm) {
+      void call('agentStatus')
     } else if (next === 'copies') {
       list(undefined)
       void call('snapshots')
@@ -597,7 +662,8 @@ export default function GuestActions({
   const change: Change = (action, data, description) => void call(action, data, description)
   useEffect(() => {
     if (nic) view('network')
-  }, [nic])
+    else if (keys && vm) view('keys')
+  }, [nic, keys, guest.id])
   return (
     <div className="guest-actions adm-stack">
       <fieldset className="adm-form" disabled={busy || host.busy}>
@@ -611,7 +677,7 @@ export default function GuestActions({
             <button
               className="icon-btn"
               aria-label={l('Actualiser l’état', 'Refresh status')}
-              onClick={() => void call('status')}
+              onClick={() => void call(vmKeys ? 'agentStatus' : 'status')}
             >
               <RefreshCw size={14} />
             </button>
@@ -697,9 +763,27 @@ export default function GuestActions({
           </>
         )}
         {tab === 'keys' &&
-          (running ? (
+          (vm ? (
+            <VmKey
+              appliance={
+                board.gateway === guest.id ||
+                profile.opnsenseVmid === guest.id ||
+                /opn[-_ ]?sense/i.test(guest.name)
+              }
+              running={running}
+              reading={agent}
+              operation={operation}
+              change={change}
+              refresh={() => void call('agentStatus')}
+              clearFeedback={() => {
+                warn('')
+                report('')
+                if (agent?.service) readAgent({ ...agent, service: undefined })
+              }}
+            />
+          ) : running ? (
             <GuestKey
-              vm={guest.kind === 'VM'}
+              method="ct"
               submit={(account, publicKey, label) =>
                 change(
                   'authorize',
@@ -730,7 +814,9 @@ export default function GuestActions({
         {tab === 'copies' && snaps && <Copies snapshots={snaps} change={change} />}
       </fieldset>
       <div ref={feedback} className="adm-feedback">
-        {busy && <p role="status">{l('Opération en cours…', 'Working…')}</p>}
+        {busy && !['agentStatus', 'enableAgent', 'opnAgent'].includes(operation) && (
+          <p role="status">{l('Opération en cours…', 'Working…')}</p>
+        )}
         {result && (
           <div className="actions" role="status">
             <CheckCircle2 size={16} />

@@ -3,6 +3,7 @@ import { isIPv4 } from 'node:net'
 import { isDeepStrictEqual } from 'node:util'
 import { request } from './pve.mjs'
 import { requireValue as check, SshError } from './ssh-keys.mjs'
+import { verifyAppliance, configureAgent, authorizeKey } from './opnsense-guest.mjs'
 
 // The destination and trust anchor belong to the same credential. Stored
 // credentials can never be combined with a replacement URL or certificate.
@@ -130,7 +131,7 @@ export function opnsense(send = request) {
   function client({ origin, key, secret, ca }, base = 'firewall/filter') {
     return async (path, data) => {
       try {
-        return await send(origin + '/api/' + base + '/' + path, {
+        return await send(origin + '/api/' + (base ? base + '/' : '') + path, {
           method: data ? 'POST' : 'GET',
           ca: ca || undefined,
           headers: {
@@ -149,6 +150,18 @@ export function opnsense(send = request) {
   }
   return {
     close,
+    async guest(tab, store, id, cfg, key, verify) {
+      const profile = credentials(store.firewall(tab, id))
+      const request = client(profile, '')
+      const call = async (path, data) => {
+        if (data) await verify()
+        // A locked vault or rotated profile cancels further requests.
+        check(store.firewall(tab, id).origin === profile.origin, 'changed')
+        return request(path, data)
+      }
+      await verifyAppliance(call, cfg)
+      return key ? authorizeKey(call, key) : configureAgent(call)
+    },
     // This object stays inside the connector. Never return credentials or raw
     // interface configuration to the browser or store them in a deployment.
     async deployment(tab, store, id) {

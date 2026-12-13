@@ -96,6 +96,33 @@ try {
   await nav('Open simulation')
   assert.equal(await button('OPNsense rules').count(), 0)
   assert.equal(await button('Shell and consoles').count(), 0)
+  // A Desktop launch should reveal the release without a manual check and
+  // reuse that response on the update page without starting the installer.
+  await page.goto('about:blank')
+  await page.addInitScript(() => {
+    window.chrome.webview = Object.assign(new EventTarget(), {
+      postMessage(value) {
+        if (value.startsWith('update:')) throw Error('Unexpected install')
+      },
+    })
+  })
+  let checks = 0
+  page.on('request', (req) => {
+    if (req.url() === f.base + '/api/updates') checks++
+  })
+  await page.goto(f.base + '/#home?ssh=' + f.headers['x-pivert-ssh'])
+  const badge = page.locator('aside .update-version')
+  await badge.waitFor()
+  assert.equal(await badge.textContent(), 'v3.1.0')
+  await nav('Updates')
+  await main.getByText(/New release available/).waitFor()
+  assert.equal(checks, 1)
+  await page.route('**/api/updates', (route) =>
+    route.fulfill({ json: { latest: null, available: false } }),
+  )
+  await click('Check for updates')
+  await badge.waitFor({ state: 'detached' })
+  assert.equal(checks, 2)
   assert.deepEqual(errors, [])
   console.log(
     'Desktop · création OPNsense simulée, profils, consoles et versions validés en français et anglais.',

@@ -14,63 +14,14 @@ import type { Board } from './exploration.ts'
 import type { Host } from './useHost.tsx'
 import { Heading, Notice, pages, useUI } from './ui.tsx'
 import { l } from './locale.ts'
-import { launched, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
+import { launched, sshMessage, sshRequest } from './ssh-client.ts'
+import type { UpdatesState } from './useUpdates.ts'
 import { address, proxmoxOrigin, adminURL } from './ProxmoxLink.tsx'
 
 const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 
-type Release = {
-  latest: string | null
-  installed?: boolean
-  available?: boolean
-  desktop?: boolean
-  installer?: boolean
-  sha256?: string
-}
 const releases = 'https://github.com/tomasgosselin/pivert/releases'
-type UpdateBridge = {
-  postMessage: (message: string) => void
-  addEventListener: (type: 'message', handler: (e: MessageEvent) => void) => void
-  removeEventListener: (type: 'message', handler: (e: MessageEvent) => void) => void
-}
-function Updates() {
-  const bridge = (window as Window & { chrome?: { webview?: UpdateBridge } }).chrome?.webview
-  const [busy, work] = useState(false)
-  const [error, warn] = useState(false)
-  const [release, set] = useState<Release>()
-  const [stage, report] = useState('')
-  const integrated = !!bridge && !!release?.installed
-  const installing = stage === 'installing' || /^\d+$/.test(stage)
-  const automatic = integrated && release?.installer && release?.sha256
-  useEffect(() => {
-    const progress = (event: MessageEvent) => {
-      if (typeof event.data === 'string' && event.data.startsWith('update:')) report(event.data.slice(7))
-    }
-    bridge?.addEventListener('message', progress)
-    return () => bridge?.removeEventListener('message', progress)
-  }, [bridge])
-  function install() {
-    if (!bridge || !automatic || installing || busy) return
-    report('0')
-    try {
-      bridge.postMessage('update:' + release.latest + ':' + release.sha256)
-    } catch {
-      report('failed')
-    }
-  }
-  async function check() {
-    work(true)
-    report('')
-    warn(false)
-    set(undefined)
-    try {
-      set(await privateRequest<Release>('updates', {}))
-    } catch {
-      warn(true)
-    } finally {
-      work(false)
-    }
-  }
+function Updates({ busy, error, release, stage, installing, automatic, install, check }: UpdatesState) {
   return (
     <>
       <Heading
@@ -241,13 +192,14 @@ function Updates() {
 
 type Props = {
   page: 'terminal' | 'updates'
+  updates: UpdatesState
   board: Board
   host: Host
   guestId?: number
   project?: string
 }
 export default function Administration(props: Props) {
-  return props.page === 'updates' ? <Updates /> : <Terminal {...props} />
+  return props.page === 'updates' ? <Updates {...props.updates} /> : <Terminal {...props} />
 }
 function Terminal({ board, host, guestId, project }: Props) {
   const { go } = useUI()

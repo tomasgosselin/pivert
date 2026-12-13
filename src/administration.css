@@ -269,6 +269,27 @@ dialog:has(.svc-plan) .modal-foot button {
 .guest-actions .split {
   flex-wrap: wrap;
 }
+.guest-actions .guest-agent {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-low);
+}
+.guest-agent .split .adm-stack {
+  gap: 5px;
+}
+.guest-agent .agent-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-text);
+}
+.guest-agent .adm-grid {
+  align-items: end;
+}
+.guest-agent .adm-grid > button {
+  white-space: normal;
+}
 .guest-actions .actions {
   flex-wrap: wrap;
   min-width: 0;

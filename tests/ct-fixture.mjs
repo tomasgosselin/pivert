@@ -72,6 +72,7 @@ export async function ctFixture(options) {
     if (cmd === '/usr/sbin/pct status 121') return ['status: ' + state.power + '\n']
     if (cmd === '/usr/sbin/pct status 122') return ['status: stopped\n']
     if (cmd === '/usr/sbin/qm status 150') return ['status: ' + state.vm + '\n']
+    if (cmd === '/usr/sbin/qm guest cmd 150 ping') return ['', state.qga ? 0 : 1]
     if (/^\/usr\/sbin\/qm (start|shutdown|reboot) 150$/.test(cmd)) {
       state.vm = cmd.includes('shutdown') ? 'stopped' : 'running'
       return ['']

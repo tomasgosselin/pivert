@@ -136,7 +136,14 @@ export function sshConnector({
         ),
         'changed',
       )
-      return await guestAction(client, node, target, body, key)
+      const reply = await guestAction(client, node, target, body, key, (cfg, verify) =>
+        firewall.guest(tab, store, body.router, cfg, key, async () => {
+          await verify()
+          checkAccess()
+        }),
+      )
+      if (reply.qga) reply.vault = await firewall.handle('profiles', tab, {}, store)
+      return reply
     } finally {
       client.destroy()
     }

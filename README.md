@@ -6,6 +6,8 @@
 
 ## Démarrage rapide sur Windows x64
 
+Depuis la 2.5.3, PiVErt Desktop affiche le numéro d’une nouvelle version Windows à côté de **Mises à jour**. Dans le menu réduit, un point signale sa disponibilité. Clique sur l’entrée pour ouvrir la mise à jour.
+
 Déjà installé ? Dans **Administration → Mises à jour**, clique sur **Vérifier les mises à jour** puis **Mettre à jour et relancer PiVErt**. Depuis la 2.5.0 ou une version antérieure, lance encore une fois le nouveau MSI et laisse cochée l’option **Fermer l’ancienne version et ouvrir PiVErt** au dernier écran. [Le guide d’installation](docs/distribution.md#pivert-desktop) explique où se trouvent tes projets, tes profils et ton coffre.
 
 1. Télécharge [le MSI pour Windows](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), installe-le et ouvre **Démarrer → PiVErt**. Tu peux aussi lancer [l’exécutable portable](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.exe). Voir les [autres plateformes](docs/distribution.md).
@@ -258,6 +260,11 @@ python3 -B tests/collector_test.py
 - [server/ssh.mjs](server/ssh.mjs) utilise l’agent, le [coffre local](server/ssh-vault.mjs) ou une clé à usage unique.
 - [server/app.mjs](server/app.mjs) expose le serveur local et son API.
 - [scripts/standalone.mjs](scripts/standalone.mjs) produit la démo autonome après compilation.
+
+## Contributeurs
+
+- [@tomasgosselin](https://github.com/tomasgosselin) pilote le projet, définit les usages et vérifie PiVErt sur son infrastructure.
+- **Codex**, assistant IA d’OpenAI, contribue au code, aux vérifications ciblées et à la documentation.
 
 ## Licence
 

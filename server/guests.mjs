@@ -1,3 +1,4 @@
+import { step } from './activity.mjs'
 import { isIPv4 } from 'node:net'
 import { execute, quote } from './ssh-session.mjs'
 import { requireValue as check, SshError } from './ssh-keys.mjs'
@@ -197,6 +198,19 @@ function changePort(body, guest, cfg) {
 export const ipv4 = (s) => typeof s === 'string' && isIPv4(s)
 export const cidr = (s) => matches(s, /^[\d.]+\/(?:[1-9]|[12]\d|3[0-2])$/) && ipv4(s.split('/')[0])
 
+// Validate the proposed fields before producing a plan. The actual change
+// is rebuilt from the complete configuration under its original digest.
+export function validateEdit(body, guest, cfg) {
+  if (body.action === 'settings') return settings(body, guest, cfg)
+  check(typeof body.create === 'boolean' || body.create === undefined)
+  if (guest.kind === 'VM') check(body.ip === undefined && body.gw === undefined)
+  return changePort(
+    body,
+    guest,
+    Object.fromEntries(cfg.ports.map((port) => [port.nic, 'bridge=' + port.bridge])),
+  )
+}
+
 export async function guestAction(client, node, guest, body, key, opnGuest) {
   const { action } = body
   const prefix = binary(guest) + ' '
@@ -205,7 +219,8 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
   if (power.includes(action)) {
     check(state === (action === 'start' ? 'stopped' : 'running'), 'state')
     await execute(client, prefix + action + ' ' + guest.id, 'power', { timeout: 180000 })
-    const after = await powerState(client, guest)
+    step('verify')
+    const after = await powerState(client, guest).catch(() => null)
     check(after === (action === 'shutdown' ? 'stopped' : 'running'), 'unverified')
     return { state: after }
   }
@@ -222,6 +237,20 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
       'clone',
       { timeout: 900000 },
     )
+    step('verify')
+    const rows = await getPve(client, '/cluster/resources')
+    check(
+      Array.isArray(rows) &&
+        rows.some(
+          (r) =>
+            r.node === node &&
+            r.vmid === body.newId &&
+            r.name === body.name &&
+            r.type === (guest.kind === 'CT' ? 'lxc' : 'qemu') &&
+            !enabled(r.template),
+        ),
+      'unverified',
+    )
     return { id: body.newId }
   }
   if (action === 'snapshot' || action === 'snapshots') {
@@ -229,6 +258,7 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
       await execute(client, prefix + 'snapshot ' + guest.id + ' ' + quote(body.name), 'snapshot', {
         timeout: 600000,
       })
+    if (action === 'snapshot') step('verify')
     const list = await getPve(client, path + '/snapshot')
     check(Array.isArray(list), 'snapshot')
     const snapshots = list
@@ -264,6 +294,7 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
       'edit',
       { timeout: 120000 },
     )
+    step('verify')
     return load().catch(() => {
       throw new SshError('unverified')
     })
@@ -297,7 +328,8 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
   if (action === 'config') return summary(cfg, guest, state)
   check(body.digest === cfg.digest, 'stale')
   const args = action === 'settings' ? settings(body, guest, cfg) : changePort(body, guest, cfg)
-  const after = summary(await save(args), guest, state)
+  const saved = await save(args)
+  const after = summary(saved, guest, state)
   if (action === 'settings')
     check(
       Object.keys(body.changes).every((k) => after[k] === body.changes[k]),
@@ -313,6 +345,17 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
         (body.ip === undefined || (port.ip === body.ip && (port.gw ?? '') === body.gw)),
       'unverified',
     )
+  }
+  if (guest.kind === 'VM') {
+    const active = await load(true).catch(() => null)
+    if (active) {
+      const running = summary(active, guest, state)
+      const pending =
+        action === 'settings'
+          ? Object.keys(body.changes).some((k) => running[k] !== after[k])
+          : active[body.nic] !== saved[body.nic]
+      if (pending) after.pending = true
+    } else after.pending = true
   }
   return after
 }

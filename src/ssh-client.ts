@@ -2,12 +2,20 @@ import { l } from './locale.ts'
 import { normalizeReport, type Guest, type Report } from './exploration.ts'
 
 type Usage = { cpu: number | null; mem: number | null; maxmem: number | null }
+type LivePort = { addresses: string[] | null; configured?: string; gateway?: string }
+export type Live = {
+  scope?: string
+  stale?: number[]
+  bridges: string[] | null
+  ports: Record<number, Record<string, LivePort>>
+}
 export type Inventory = Omit<Report, 'guests'> &
   Usage & {
     requestedVmid?: number | null
+    live?: Live
     guests: (Guest & Usage & { firewall: boolean; active: boolean; status: string })[]
   }
-export type ReadProfile = Profile & { detailed: boolean; access?: string }
+export type ReadProfile = Profile & { detailed: boolean; access?: string; live?: Live }
 export type ReceiveInventory = (data?: Inventory, profile?: ReadProfile) => void
 export function sshReport(data: Inventory): Report {
   const { metrics, storage, firewall, collectedAt } = data
@@ -49,17 +57,38 @@ if (launch) history.replaceState(null, '', '#' + launch[1])
 window.addEventListener('hashchange', () => {
   if (launcher()) location.reload()
 })
-export const launched = !!launch
+// This opaque tab id is paired with an HttpOnly cookie on the local server.
+// A fresh navigation never inherits a previous tab's SSH access.
+const tab = (() => {
+  const id = launch ? crypto.randomUUID() : ''
+  try {
+    const key = 'pivert.session.tab'
+    if (launch) sessionStorage.setItem(key, id)
+    else if (
+      (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type === 'reload'
+    )
+      return sessionStorage.getItem(key) ?? ''
+    else sessionStorage.removeItem(key)
+  } catch {
+    /* Reload requires tab storage. Initial access remains available. */
+  }
+  return id
+})()
+export const launched = !!tab
+export const reloaded = launched && !launch
 export function launchHeaders(): Record<string, string> {
-  return launch ? { 'X-Pivert-SSH': launch[2] } : {}
+  if (!tab) return {}
+  return {
+    'X-Pivert-Tab': tab,
+    ...(launch ? { 'X-Pivert-SSH': launch[2] } : { 'X-Pivert-Resume': '1' }),
+  }
 }
-const tab = launch ? crypto.randomUUID() : ''
 
 export async function sshRequest(action: string, body: object): Promise<Reply> {
   return privateRequest('ssh/' + action, body)
 }
 export async function privateResponse(path: string, body: object, signal?: AbortSignal) {
-  if (!launch) throw new Error('launch')
+  if (!launched) throw new Error('launch')
   const response = await fetch('/api/' + path, {
     signal,
     method: 'POST',
@@ -67,8 +96,7 @@ export async function privateResponse(path: string, body: object, signal?: Abort
     redirect: 'error',
     headers: {
       'X-PVE-Request': 'local',
-      'X-Pivert-SSH': launch[2],
-      'X-Pivert-Tab': tab,
+      ...launchHeaders(),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -77,11 +105,78 @@ export async function privateResponse(path: string, body: object, signal?: Abort
   if (!response.ok) throw new Error((await response.json()).error)
   return response
 }
+export type Field = {
+  field: string
+  before: string | number | boolean | null
+  after: string | number | boolean | null
+}
+export type Plan = {
+  token: string
+  expires: number
+  node: string
+  guest: number
+  kind: 'CT' | 'VM'
+  name: string
+  action: string
+  stages: string[]
+  changes: Field[]
+  nic?: string
+}
+export type Review = { plan: Plan; decide: (ok: boolean) => void }
+export const operations = new EventTarget()
+export async function approve(family: 'guest' | 'ct' | 'provision', input: object) {
+  const plan = await privateRequest<Plan>('ssh/plan', { family, input })
+  const approved = await new Promise<boolean>((resolve) => {
+    const event = new CustomEvent<Review>('review', {
+      detail: { plan, decide: resolve },
+      cancelable: true,
+    })
+    if (operations.dispatchEvent(event)) resolve(false)
+  })
+  if (!approved) {
+    await privateRequest('ssh/cancel', { token: plan.token }).catch(() => {})
+    throw Error('cancelled')
+  }
+  return plan.token
+}
 export async function privateRequest<T>(path: string, body: object): Promise<T> {
-  return (await privateResponse(path, body)).json()
+  const input = body as { action?: string; confirmed?: boolean; access?: string }
+  const family = path.slice(4)
+  if (
+    path.startsWith('ssh/') &&
+    input.confirmed &&
+    (family === 'ct' || family === 'guest' || family === 'provision')
+  ) {
+    const token = await approve(family, body)
+    return privateRequest<T>('ssh/apply', { token })
+  }
+  const write =
+    path === 'ssh/apply' ||
+    path === 'opnsense/create' ||
+    path === 'opnsense/applyChange' ||
+    (path === 'ssh/service' && (input.action === 'apply' || input.action === 'retry'))
+  if (write) operations.dispatchEvent(new Event('started'))
+  try {
+    return await (await privateResponse(path, body)).json()
+  } finally {
+    if (write) operations.dispatchEvent(new Event('finished'))
+  }
 }
 export function sshMessage(code: string) {
   const messages: Record<string, string> = {
+    cancelled: '',
+    plan: l(
+      'Plan expiré ou déjà utilisé. Prépare un nouveau plan.',
+      'Plan expired or already used. Prepare a new plan.',
+    ),
+    stale: l(
+      'La configuration a changé. Vérifie les nouvelles valeurs avant de recommencer.',
+      'Configuration changed. Review the current values first.',
+    ),
+    management: l(
+      'État Proxmox indisponible. Vérifie les permissions du compte.',
+      'Cannot read Proxmox state. Check permissions.',
+    ),
     launch: l(
       'Relance PiVErt Desktop ou rouvre le lien privé de Start.cmd ou pnpm start pour utiliser cette fonction.',
       'Restart PiVErt Desktop or reopen the private link from Start.cmd or pnpm start to use this feature.',

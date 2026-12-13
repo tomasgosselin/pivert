@@ -1,3 +1,4 @@
+import { step } from './activity.mjs'
 import { randomUUID, X509Certificate } from 'node:crypto'
 import { isIPv4 } from 'node:net'
 import { isDeepStrictEqual } from 'node:util'
@@ -150,6 +151,21 @@ export function opnsense(send = request) {
   }
   return {
     close,
+    operation(tab, id, action) {
+      check(session && session.tab === tab && session.id === id, 'expired')
+      const change = action === 'applyChange' ? session.change : undefined
+      return {
+        node: session.origin,
+        ruleId: change?.uuid,
+        changes: change ? [{ field: 'rule', before: !change.enabled, after: change.enabled }] : [],
+        action:
+          action === 'create' ? 'rule-create' : session.change?.enabled ? 'rule-enable' : 'rule-disable',
+        stages:
+          action === 'create'
+            ? ['checks', 'execute', 'verify']
+            : ['checks', 'execute', 'verify', 'reload'],
+      }
+    },
     async guest(tab, store, id, cfg, key, verify) {
       const profile = credentials(store.firewall(tab, id))
       const request = client(profile, '')
@@ -288,7 +304,9 @@ export function opnsense(send = request) {
         check(active === session && Date.now() < plan.expires, 'plan')
         if (active.saved) store.check(tab)
         try {
+          step('execute')
           await call('toggleRule/' + uuid + '/' + Number(enabled), {})
+          step('verify')
           const after = await call('getRule/' + uuid)
           check(
             after?.rule?.description === rule.description &&
@@ -296,6 +314,7 @@ export function opnsense(send = request) {
               isDeepStrictEqual(details(after.rule), details(rule)),
             'apply',
           )
+          step('reload')
           const response = await call('apply', {})
           check(/^(ok|done|success)$/i.test(String(response?.status).trim()), 'apply')
           return { uuid, enabled, description: rule.description }
@@ -330,11 +349,13 @@ export function opnsense(send = request) {
       )
       check(active === session && Date.now() < plan.expires, 'plan')
       if (active.saved) store.check(tab)
+      step('execute')
       const response = await call('addRule', { rule })
       if (response?.result === 'failed') throw new SshError('rejected')
       const uuid = response?.uuid
       check(response?.result === 'saved' && validId(uuid), 'uncertain')
       try {
+        step('verify')
         const checkBack = await call('getRule/' + uuid)
         check(
           checkBack?.rule?.description === rule.description && String(checkBack?.rule?.enabled) === '0',

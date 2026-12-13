@@ -1,5 +1,5 @@
 export const inventoryCommand = '/usr/bin/pvesh get /cluster/resources --output-format json'
-export const reportCommand = '/usr/bin/python3 -I -B -'
+export const reportCommand = '/usr/bin/python3 -I -B - --live'
 export const isTemplate = (value: unknown) => value === 1 || value === '1' || value === true
 
 export type Disk = { slot: string; storage: string }

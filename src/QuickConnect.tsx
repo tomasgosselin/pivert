@@ -38,7 +38,7 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
     try {
       if (locked) update(await sshRequest('unlock', { password }))
       if (pending.current !== request) return
-      const detailed = !!profile.detailed || library.board.report.guests.some((g) => g.ports !== null)
+      const detailed = true
       const { data, access } = await sshRequest('inventory', { ...profile, detailed })
       if (pending.current !== request) return
       if (!access || !data) throw Error('changed')
@@ -48,7 +48,7 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
       host.activate(
         {
           report,
-          profile: { ...profile, detailed, access },
+          profile: { ...profile, detailed, access, live: data.live },
           gateway: data.guests.find((g) => g.firewall)?.id,
         },
         !library.empty,

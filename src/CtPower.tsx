@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, CheckCircle2, CircleAlert, LoaderCircle, X } from 'lucide-react'
-import { ct, ctError } from './containers-client.ts'
+import { CheckCircle2, CircleAlert, LoaderCircle, X } from 'lucide-react'
+import { ctError } from './containers-client.ts'
 import type { Guest } from './exploration.ts'
-import type { ReadProfile } from './ssh-client.ts'
-import { l, locale } from './locale.ts'
-import { Shell } from './ui.tsx'
+import { approve, privateRequest, type ReadProfile } from './ssh-client.ts'
+import { l } from './locale.ts'
 import './ct-power.css'
 
 type Action = 'start' | 'reboot' | 'shutdown'
@@ -51,14 +50,16 @@ export function useCtPower(
       action,
       at: Date.now(),
     }
-    setJobs((prev) => [job, ...prev])
     let result: Pick<PowerJob, 'state' | 'error'>
     try {
-      const { state } = await ct<{ state: State }>({ access, id: guest.id }, { action, confirmed: true })
+      const token = await approve('ct', { access, id: guest.id, action })
+      setJobs((prev) => [job, ...prev])
+      const { state } = await privateRequest<{ state: State }>('ssh/apply', { token })
       if (state !== (action === 'shutdown' ? 'stopped' : 'running')) throw Error('unverified')
       result = { state }
       update(guest.id, state)
     } catch (e) {
+      if (e instanceof Error && e.message === 'cancelled') return
       result = {
         error:
           e instanceof Error && !(e instanceof TypeError) ? e.message || 'unverified' : 'unverified',
@@ -136,59 +137,12 @@ function PowerToast({ job }: { job: PowerJob }) {
 }
 
 export function PowerCenter({ power }: { power: ReturnType<typeof useCtPower> }) {
-  const { jobs } = power
-  const [open, show] = useState(false)
-  const [read, mark] = useState(0)
-  const active = jobs.filter(pending).length
-  const unread = jobs.filter((job) => !pending(job) && job.at > read)
-  const title = l('Opérations CT', 'CT operations')
-  const close = () => {
-    mark(Date.now())
-    show(false)
-  }
-  if (!jobs.length) return null
+  const completed = power.jobs.filter((job) => !pending(job))
   return (
-    <>
-      <button
-        className="icon-btn power-bell"
-        title={title}
-        aria-label={title}
-        onClick={() => show(true)}
-      >
-        {active ? <LoaderCircle className="spin" size={18} /> : <Bell size={18} />}
-        {!!(active || unread.length) && <span>{active || unread.length}</span>}
-      </button>
-      {open ? (
-        <Shell
-          title={title}
-          onClose={close}
-          footer={
-            <button
-              className="secondary"
-              disabled={active === jobs.length}
-              onClick={() => {
-                power.clear()
-                close()
-              }}
-            >
-              {l('Effacer les résultats', 'Clear results')}
-            </button>
-          }
-        >
-          {jobs.map((job) => (
-            <div className="power-entry" key={job.key}>
-              <PowerFeedback job={job} full />
-              <small>{new Date(job.at).toLocaleTimeString(locale())}</small>
-            </div>
-          ))}
-        </Shell>
-      ) : (
-        <div className="power-toasts">
-          {unread.slice(0, 4).map((job) => (
-            <PowerToast key={job.key} job={job} />
-          ))}
-        </div>
-      )}
-    </>
+    <div className="power-toasts">
+      {completed.slice(0, 4).map((job) => (
+        <PowerToast key={job.key} job={job} />
+      ))}
+    </div>
   )
 }

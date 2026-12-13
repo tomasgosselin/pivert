@@ -31,7 +31,7 @@ export function VmKey({
   reading?: AgentReading
   operation: string
   refresh: () => void
-  change: (action: string, data: object, description: string) => void
+  change: import('./GuestActions.tsx').Change
 }) {
   const [setup, showSetup] = useState(false)
   const [choice, selectOpn] = useState<boolean>()
@@ -142,16 +142,7 @@ export function VmKey({
               <button
                 type="button"
                 className="primary"
-                onClick={() =>
-                  change(
-                    'enableAgent',
-                    { digest: qga.digest },
-                    l(
-                      'Activer QEMU Guest Agent dans Proxmox. PiVErt ne redémarrera pas la VM.',
-                      'Enable QEMU Guest Agent in Proxmox. PiVErt will not restart the VM.',
-                    ),
-                  )
-                }
+                onClick={() => change('enableAgent', { digest: qga.digest })}
               >
                 <Plug size={15} />
                 {l('Activer dans Proxmox', 'Enable in Proxmox')}
@@ -274,18 +265,7 @@ export function VmKey({
             <button
               type="button"
               className="secondary"
-              onClick={() =>
-                change(
-                  'opnAgent',
-                  { digest: qga.digest, router: profile.id },
-                  profile.origin +
-                    '\n' +
-                    l(
-                      'Installer os-qemu-guest-agent si nécessaire, activer et démarrer son service dans OPNsense. Le pare-feu ne sera pas redémarré.',
-                      'Install os-qemu-guest-agent if needed, enable and start its service in OPNsense. The firewall will not restart.',
-                    ),
-                )
-              }
+              onClick={() => change('opnAgent', { digest: qga.digest, router: profile.id })}
             >
               <Plug size={15} />
               {l('Installer et activer dans OPNsense', 'Install and enable in OPNsense')}
@@ -320,17 +300,11 @@ export function VmKey({
             </button>
           )
         }
-        submit={(account, publicKey, label) => {
+        submit={(account, publicKey) => {
           if (blocked) return
-          change(
-            opn ? 'opnKey' : 'authorize',
-            { account, publicKey, ...(opn ? { router: profile?.id, digest: qga?.digest } : {}) },
-            (opn ? profile?.origin + '\n' : '') +
-              l('Autoriser cette clé SSH pour ', 'Authorize this SSH key for ') +
-              account +
-              '\n' +
-              label,
-          )
+          if (!opn) change('authorize', { account, publicKey })
+          else if (profile && qga)
+            change('opnKey', { account, publicKey, router: profile.id, digest: qga.digest })
         }}
       />
     </>

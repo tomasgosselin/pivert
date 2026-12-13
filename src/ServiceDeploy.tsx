@@ -191,13 +191,12 @@ export function ServiceDeploy({ host, board, apps, reason }: Props) {
     show({ ...current, phase: 'running', finished: [], stage: 'checks', error: undefined })
     try {
       const data = await service<Job>(access, current.phase === 'failed' ? 'retry' : 'apply', {
-        token: current.token,
+        token: current.phase === 'failed' ? current.retryToken : current.token,
         confirmed: true,
       })
       if (!mounted.current) return
       show(data)
       remember(data)
-      if (data.created) await host.refresh(profile, notify, data.plan.id)
     } catch (e) {
       const code = (e as Error).message
       const status = await latest().catch(() => null)
@@ -530,12 +529,12 @@ export function ServiceDeploy({ host, board, apps, reason }: Props) {
               </button>
               {state === 'review' && (
                 <button className="primary" disabled={busy} onClick={() => void run(job)}>
-                  {l('Déployer et appliquer', 'Deploy and apply')}
+                  {l('Appliquer', 'Apply')}
                 </button>
               )}
               {state === 'failed' && job.canRetry && (
                 <button className="primary" disabled={busy} onClick={() => void run(job)}>
-                  {l('Reprendre sur ce CT', 'Resume on this CT')}
+                  {l('Appliquer', 'Apply')}
                 </button>
               )}
               {job.created && hasCT && !running && (
@@ -631,6 +630,14 @@ export function ServiceDeploy({ host, board, apps, reason }: Props) {
                 <Notice error>
                   {names[job.stage ?? 'checks']} · {explain(job.error ?? 'unverified')}
                 </Notice>
+                {job.canRetry && (
+                  <Notice>
+                    {l(
+                      'Reprise sur ce CT · Appliquer vérifie le CT conservé et reprend le déploiement avec les accès affichés.',
+                      'Resume on this CT · Apply verifies the existing CT and resumes deployment with the access shown.',
+                    )}
+                  </Notice>
+                )}
                 {job.created && (
                   <small>
                     {l('CT conservé', 'CT kept')} · {job.plan.id} {job.ip} · Proxmox · {job.pve ?? 0}{' '}

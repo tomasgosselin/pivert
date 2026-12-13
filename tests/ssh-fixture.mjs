@@ -114,16 +114,29 @@ export async function fixture({ idleMs, app = makeServer } = {}) {
     target,
     url: base + '/#explore?ssh=' + sshToken,
     async request(action, body = {}, change = {}) {
-      const reply = await fetch(base + '/api/ssh/' + action, {
-        method: 'POST',
-        headers: { ...headers, ...change },
-        body: JSON.stringify(body),
-      })
-      return { status: reply.status, json: await reply.json() }
+      if (
+        ['ct', 'guest', 'provision'].includes(action) &&
+        body.confirmed === true &&
+        body.action !== 'validate'
+      ) {
+        const review = await thisRequest('plan', { family: action, input: body }, change)
+        if (review.status !== 200) return review
+        return thisRequest('apply', { token: review.json.token }, change)
+      }
+      return thisRequest(action, body, change)
     },
+    rawRequest: thisRequest,
     async close() {
       await Promise.all([server, agent, remote].map((s) => new Promise((ok) => s.close(ok))))
       await rm(directory, { recursive: true, force: true })
     },
+  }
+  async function thisRequest(action, body = {}, change = {}) {
+    const reply = await fetch(base + '/api/ssh/' + action, {
+      method: 'POST',
+      headers: { ...headers, ...change },
+      body: JSON.stringify(body),
+    })
+    return { status: reply.status, json: await reply.json() }
   }
 }

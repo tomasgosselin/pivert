@@ -1,4 +1,7 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { operations, step } from './activity.mjs'
+import { inspect, isMutation, resources, validateInput } from './plans.mjs'
 import { collect, connect } from './ssh-session.mjs'
 import { checkAction, manage, verifyTarget } from './containers.mjs'
 import { checkGuestAction, guestAction } from './guests.mjs'
@@ -49,15 +52,16 @@ export function sshConnector({
 } = {}) {
   const firewall = opnsense(firewallRequest)
   const service = deployments()
+  const actions = operations(directory)
   let store,
-    busy = false
+    inFlight = 0,
+    opening = false
   const consoleSessions = terminals()
   const readings = new Map()
-  // A new inventory or another tab can point at the same CT. Never use the
-  // short-lived reading token as the lock key.
-  const powering = new Set()
+  const active = new Map()
   function revoke(match) {
     for (const [key, reading] of readings) if (match(reading.profile)) readings.delete(key)
+    for (const [tab, value] of active) if (match(value.profile)) active.delete(tab)
     consoleSessions.close(match)
   }
   async function select(tab, body) {
@@ -76,7 +80,7 @@ export function sshConnector({
     requireValue(!pinned || pinned === target.hostKey, 'pin')
     const client = await connect(target, await select(tab, body))
     try {
-      const detailed = body.detailed === true
+      const detailed = body.detailed !== false
       const data = await collect(client, target, detailed)
       const { method, identity } = body
       const profile = { ...target, method, identity, detailed }
@@ -89,10 +93,12 @@ export function sshConnector({
       // Only a live reading in its originating tab can address these guests.
       // Keep neither a signer nor a raw report in the binding.
       const access = randomUUID()
+      const scope = createHash('sha256').update(profile.hostKey).digest('hex')
+      if (data.live) data.live.scope = scope
       const cts = new Map(data.guests.filter((g) => g.kind === 'CT').map((g) => [g.id, g.name]))
-      if (readings.size >= 32) readings.delete(readings.keys().next().value)
+      if (readings.size >= 256) readings.delete(readings.keys().next().value)
       const guests = new Map(data.guests.map(({ id, name, kind }) => [id, { id, name, kind }]))
-      readings.set(access, { tab, profile, node: data.name, cts, guests })
+      readings.set(access, { tab, scope, profile, node: data.name, cts, guests })
       return { data, access }
     } finally {
       client.destroy()
@@ -221,14 +227,106 @@ export function sshConnector({
       if (!streaming) client.destroy()
     }
   }
+  // Inspection and execution each use one authenticated connection. The second
+  // inspection rechecks the approved state on the connection that will write it.
+  async function planned(tab, family, input, plan) {
+    const reading = binding(tab, input)
+    const { profile, node } = reading
+    const body = validateInput(family, input, reading)
+    const keys = resources(reading, body)
+    if (!plan) actions.checkFree(keys)
+    const client = await connect(profile, await select(tab, profile))
+    function authorize() {
+      requireValue(store.matches(profile), 'changed')
+      if (profile.method === 'vault') store.check(tab)
+    }
+    try {
+      authorize()
+      const current = await collect(client, profile)
+      const { view, guard } = await inspect(client, reading, current, family, body)
+      if (body.action === 'opnAgent' || body.action === 'opnKey') {
+        const { origin } = store.firewall(tab, body.router)
+        view.changes.push({ field: 'OPNsense', before: null, after: origin })
+      }
+      authorize()
+      view.scope = reading.scope
+      if (!plan) return actions.review(tab, { family, body }, view, keys, guard)
+      requireValue(isDeepStrictEqual(guard, plan.guard) && isDeepStrictEqual(view, plan.view), 'stale')
+      requireValue(plan.expires > Date.now(), 'plan')
+      if (family === 'provision') return await provision(client, reading, body, authorize)
+      step('execute')
+      if (family === 'ct') return await manage(client, guard.state, body)
+      const key = checkGuestAction(body)
+      const reply = await guestAction(
+        client,
+        node,
+        reading.guests.get(body.id),
+        body,
+        key,
+        (cfg, verify) =>
+          firewall.guest(tab, store, body.router, cfg, key, async () => {
+            await verify()
+            authorize()
+          }),
+      )
+      step('verify')
+      if (reply.qga) reply.vault = await firewall.handle('profiles', tab, {}, store)
+      return reply
+    } finally {
+      client.destroy()
+    }
+  }
+
   async function handle(action, tab, body, res) {
     requireValue(body && typeof body === 'object' && !Array.isArray(body))
     store ??= openSshStore(directory, idleMs, () => consoleSessions.close((p) => p.method === 'vault'))
-    if (action.startsWith('/api/opnsense/'))
-      return firewall.handle(action.slice('/api/opnsense/'.length), tab, body, store)
+    if (action.startsWith('/api/opnsense/')) {
+      const verb = action.slice('/api/opnsense/'.length)
+      const run = () => firewall.handle(verb, tab, body, store)
+      if (verb === 'create' || verb === 'applyChange')
+        return actions.perform(['opnsense'], firewall.operation(tab, body.id, verb), run)
+      return run()
+    }
     action = action.slice('/api/ssh/'.length)
     let added, agents, result
+    // A boolean from the browser cannot authorize a mutation.
+    if (isMutation(action, body.action)) throw new SshError(body.confirmed ? 'plan' : 'invalid')
+    if (action === 'ct')
+      requireValue(['status', 'docker', 'logs', 'edit', 'validate'].includes(body.action))
+    if (action === 'guest')
+      requireValue(['status', 'config', 'refresh', 'agentStatus', 'snapshots'].includes(body.action))
+    if (action === 'provision') requireValue(body.action === 'options')
     switch (action) {
+      case 'plan':
+        requireValue(body.input && typeof body.input === 'object')
+        return planned(tab, body.family, body.input)
+      case 'apply': {
+        const plan = actions.consume(tab, body.token)
+        const { family, body: request } = plan.request
+        return actions.perform(plan.keys, plan.view, () => planned(tab, family, request, plan))
+      }
+      case 'cancel':
+        actions.consume(tab, body.token)
+        return {}
+      case 'activity':
+        return actions.history(body.before)
+      case 'activate': {
+        if (!body.access) {
+          active.delete(tab)
+          return {}
+        }
+        const { profile, node } = binding(tab, body)
+        if (active.size >= 64 && !active.has(tab)) active.delete(active.keys().next().value)
+        active.set(tab, { profile, node })
+        return {}
+      }
+      case 'resume': {
+        const saved = active.get(tab)
+        if (!saved || !store.matches(saved.profile)) return {}
+        const reading = await inventory(tab, { ...saved.profile, detailed: true })
+        requireValue(reading.data.name === saved.node && reading.access, 'changed')
+        return { ...reading, profile: saved.profile }
+      }
       case 'guest-endpoint':
       case 'guest-test':
         return testGuest(tab, body, action === 'guest-endpoint')
@@ -236,8 +334,43 @@ export function sshConnector({
         return guest(tab, body)
       case 'provision':
         return guest(tab, body, true)
-      case 'service':
+      case 'service': {
+        const reading = binding(tab, body)
+        const job = service.status(reading)
+        if (body.action === 'status') return { job }
+        if (body.action === 'apply' || body.action === 'retry') {
+          requireValue(
+            job &&
+              body.confirmed === true &&
+              typeof body.token === 'string' &&
+              (body.action === 'apply' ? job.token : job.retryToken) === body.token,
+            'plan',
+          )
+          const keys = resources(reading, job.plan)
+          if (job.router) keys.push('opnsense')
+          const changes =
+            body.action === 'retry'
+              ? []
+              : ['memory', 'cores', 'disk', 'bridge', 'tag', 'ip', 'gw']
+                  .filter((field) => job.plan[field] != null)
+                  .map((field) => ({ field, before: null, after: job.plan[field] }))
+          return actions.perform(
+            keys,
+            {
+              scope: reading.scope,
+              node: reading.node,
+              guest: job.plan.id,
+              kind: 'CT',
+              name: job.plan.name,
+              changes,
+              action: body.action === 'apply' ? 'deploy' : 'retry',
+            },
+            () => guest(tab, body, 'service'),
+          )
+        }
+        if (body.action === 'review') requireValue(job?.phase !== 'running', 'busy')
         return guest(tab, body, 'service')
+      }
       case 'ct':
         return admin(tab, body)
       case 'terminal/open':
@@ -249,9 +382,16 @@ export function sshConnector({
         break
       case 'create':
       case 'unlock':
-        await store.open(tab, body.password, action === 'create')
+        requireValue(!opening, 'busy')
+        opening = true
+        try {
+          await store.open(tab, body.password, action === 'create')
+        } finally {
+          opening = false
+        }
         break
       case 'lock':
+        requireValue(!opening, 'busy')
         firewall.close()
         store.lock()
         break
@@ -280,13 +420,15 @@ export function sshConnector({
   }
   return {
     get busy() {
-      return busy || powering.size > 0
+      return inFlight > 0
     },
     close() {
       firewall.close()
       consoleSessions.close()
       service.clear()
       readings.clear()
+      actions.close()
+      active.clear()
       store?.close()
     },
     async route(req, json, res) {
@@ -294,39 +436,15 @@ export function sshConnector({
       if (typeof tab !== 'string' || !/^[a-f0-9-]{36}$/.test(tab)) return json(403, {})
       let body
       try {
-        body = await readBody(req, req.url === '/api/ssh/ct' ? 2 * 1024 * 1024 : 65536)
+        body = await readBody(
+          req,
+          ['/api/ssh/ct', '/api/ssh/plan'].includes(req.url) ? 2 * 1024 * 1024 : 65536,
+        )
       } catch {
         return json(400, { error: 'invalid' })
       }
       const input = req.url === '/api/ssh/terminal/input'
-      if (req.url === '/api/ssh/service' && body?.action === 'status') {
-        try {
-          if (!store) return json(422, { error: 'changed' })
-          return json(200, { job: service.status(binding(tab, body)) })
-        } catch {
-          return json(422, { error: 'changed' })
-        }
-      }
-      if (!input && busy) return json(409, { error: 'busy' })
-      const reading = readings.get(body?.access)
-      const target =
-        reading?.tab === tab && Number.isSafeInteger(body.id)
-          ? reading.profile.hostKey + '/' + body.id
-          : null
-      const power =
-        target &&
-        (req.url === '/api/ssh/ct' || (req.url === '/api/ssh/guest' && body.kind === 'CT')) &&
-        ['start', 'shutdown', 'reboot'].includes(body.action)
-      if (
-        !input &&
-        powering.size &&
-        (powering.has(target) ||
-          (power && powering.size >= 6) ||
-          (req.url === '/api/ssh/service' && ['apply', 'retry'].includes(body?.action)))
-      )
-        return json(409, { error: 'busy' })
-      if (power) powering.add(target)
-      else if (!input) busy = true
+      inFlight++
       try {
         if (input) {
           consoleSessions.input(tab, body, store)
@@ -335,10 +453,10 @@ export function sshConnector({
         const result = await handle(req.url, tab, body, res)
         if (!res.headersSent) return json(200, result)
       } catch (error) {
-        return json(422, { error: error instanceof SshError ? error.message : 'unavailable' })
+        const code = error instanceof SshError ? error.message : 'unavailable'
+        return json(code === 'busy' ? 409 : 422, { error: code })
       } finally {
-        if (power) powering.delete(target)
-        else if (!input) busy = false
+        inFlight--
       }
     },
   }

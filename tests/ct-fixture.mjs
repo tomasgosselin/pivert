@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { fixture } from './ssh-fixture.mjs'
+import { reportCommand } from '../src/host.ts'
 import { command } from '../server/inventory.mjs'
 import { fingerprint } from '../server/ssh-keys.mjs'
 
@@ -45,7 +46,9 @@ export async function ctFixture(options) {
     error: 0,
   }
   const reply = (cmd, input) => {
-    if (cmd === command || state.restricted)
+    if (cmd === reportCommand && !state.restricted && state.detailed)
+      return [JSON.stringify(state.detailed)]
+    if (cmd === command || cmd === reportCommand || state.restricted)
       return [
         JSON.stringify([
           { type: 'node', node: state.host },
@@ -113,6 +116,16 @@ export async function ctFixture(options) {
       return ['']
     }
     if (!cmd.startsWith('/usr/sbin/pct exec 121 -- ')) return ['', 1]
+    if (
+      cmd.includes("'docker' 'stop'") ||
+      cmd.includes("'docker' 'start'") ||
+      cmd.includes("'docker' 'restart'")
+    )
+      state.containerState = cmd.includes("'stop'") ? 'exited' : 'running'
+    if (cmd.includes("'compose'") && cmd.includes("'-p'")) {
+      if (cmd.endsWith("'stop'")) state.composeStopped = true
+      if (cmd.endsWith("'restart'") || cmd.endsWith("'up' '-d'")) state.composeStopped = false
+    }
     if (cmd.includes("'docker' 'ps'"))
       return [
         [
@@ -120,7 +133,7 @@ export async function ctFixture(options) {
             container,
             'web-proxy-1',
             'nginx:alpine',
-            'running',
+            state.composeStopped ? 'exited' : (state.containerState ?? 'running'),
             'Up 12 hours',
             '0.0.0.0:8080->80/tcp',
             'web',
@@ -132,7 +145,7 @@ export async function ctFixture(options) {
             'd'.repeat(64),
             'web-cache-1',
             'redis:7',
-            'running',
+            state.composeStopped ? 'exited' : 'running',
             'Up 12 hours',
             '6379/tcp',
             'web',
@@ -157,6 +170,7 @@ export async function ctFixture(options) {
           .join('\n'),
         state.error,
       ]
+    if (cmd.includes("'docker' 'image' 'inspect'")) return ['sha256:' + sha('image')]
     if (cmd.includes("'docker' 'image' 'ls'"))
       return [
         [
@@ -209,9 +223,9 @@ export async function ctFixture(options) {
       stream.once('end', async () => {
         await state.beforeCommand?.(cmd)
         const [output, code = 0] = reply(cmd, Buffer.concat(chunks).toString())
-        if (code) stream.stderr.write('private-setting')
+        if (code) stream.stderr.write(state.stderr ?? 'private-setting')
         stream.write(output)
-        stream.exit(code)
+        if (code !== null) stream.exit(code)
         stream.end()
       })
     })

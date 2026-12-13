@@ -1,4 +1,5 @@
 """Relevé PiVErt pour un seul nœud. Lecture locale, sans écriture ni accès aux invités."""
+import ipaddress
 import json
 import math
 import re
@@ -133,7 +134,62 @@ def adapter(key, spec):
     }
 
 
-def collect():
+def ip4(value):
+    try:
+        addr = ipaddress.IPv4Interface(value)
+        if not (addr.ip.is_loopback or addr.ip.is_link_local or addr.ip.is_unspecified):
+            return str(addr.ip)
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
+def live_ports(cfg, kind, path, running):
+    # Match the actual device, never assign an address based on list order.
+    result = {}
+    devices = {}
+    for key, spec in cfg.items():
+        if not re.fullmatch(r"net\d+", key) or not isinstance(spec, str):
+            continue
+        parts = dict(p.split("=", 1) for p in spec.split(",") if "=" in p)
+        if kind == "lxc":
+            device = parts.get("name")
+        else:
+            device = next((v.lower() for v in parts.values()
+                           if re.fullmatch(r"(?:[\da-fA-F]{2}:){5}[\da-fA-F]{2}", v)), None)
+        if device:
+            devices[device] = key if device not in devices else None
+        entry = {"addresses": None}
+        source = parts if kind == "lxc" else dict(p.split("=", 1) for p in
+                    str(cfg.get("ipconfig" + key[3:], "")).split(",") if "=" in p)
+        ip = source.get("ip")
+        if ip in ("dhcp", "manual") or ip4(ip):
+            entry["configured"] = ip
+        if ip4(source.get("gw")):
+            entry["gateway"] = ip4(source["gw"])
+        result[key] = entry
+    if not running or not devices:
+        return result
+    if kind == "qemu":
+        if not re.search(r"(?:^|,)(?:enabled=)?1(?:,|$)", str(cfg.get("agent", ""))):
+            return result
+        data = optional(get, path + "/agent/network-get-interfaces")
+        rows = data.get("result") if isinstance(data, dict) else data
+    else:
+        rows = optional(get, path + "/interfaces")
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        key = devices.get(str(row.get("hardware-address", "")).lower() if kind == "qemu" else row.get("name"))
+        if not key:
+            continue
+        values = [row.get("inet")] if kind == "lxc" else [
+            v.get("ip-address") for v in (row.get("ip-addresses") or []) if isinstance(v, dict)]
+        result[key]["addresses"] = sorted({addr for addr in map(ip4, values) if addr})
+    return result
+
+
+def collect(live=False):
     resources = get("/cluster/resources")
     collected = int(time.time() * 1000)
     nodes = [r for r in resources if r.get("type") == "node"]
@@ -141,6 +197,7 @@ def collect():
         raise ValueError("Un seul nœud attendu")
     host = nodes[0]["node"]
     guests = []
+    details = {}
     for row in resources:
         kind, vmid = row.get("type"), row.get("vmid")
         if kind not in ("lxc", "qemu") or bit(row.get("template")):
@@ -156,6 +213,9 @@ def collect():
                 raise ValueError("Configuration indisponible")
             guest["ports"] = [adapter(k, v) for k, v in cfg.items() if re.fullmatch(r"net\d+", k)]
             guest["disks"] = disks(cfg, kind)
+            if live:
+                details[str(vmid)] = optional(live_ports, cfg, kind, f"/nodes/{host}/{kind}/{vmid}",
+                                              row.get("status") == "running")
             if kind == "lxc":
                 # Proxmox writes this key for unprivileged CTs only: none in a config that was read is 0.
                 guest["unprivileged"] = bit(cfg.get("unprivileged", 0))
@@ -164,13 +224,19 @@ def collect():
             if "--progress" in sys.argv[1:]:
                 print("Configuration indisponible ·", vmid, file=sys.stderr, flush=True)
         guests.append(guest)
-    return {"format": "pve-manager-inventory-v1", "name": host, "guests": guests, "metrics": metrics(nodes[0]),
+    extra = {}
+    if live:
+        networks = optional(get, f"/nodes/{host}/network")
+        extra = {"live": {"ports": details, "bridges": [
+            item.get("iface") for item in networks if isinstance(item, dict)
+            and item.get("type") in ("bridge", "OVSBridge")] if isinstance(networks, list) else None}}
+    return {**extra, "format": "pve-manager-inventory-v1", "name": host, "guests": guests, "metrics": metrics(nodes[0]),
             "collectedAt": collected,
             "storage": optional(storage, host, resources), "firewall": optional(firewall, host)}
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(collect(), ensure_ascii=True))
+        print(json.dumps(collect(live="--live" in sys.argv[1:]), ensure_ascii=True))
     except (OSError, KeyError, TypeError, ValueError, AttributeError, subprocess.SubprocessError):
         sys.exit("Lecture impossible. Vérifier pvesh, les droits et la présence d’un seul nœud.")

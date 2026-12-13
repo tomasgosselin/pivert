@@ -1,0 +1,495 @@
+import { useState, useEffect, useRef } from 'react'
+import { Activity, Check, ChevronDown, CircleAlert, LoaderCircle, ArrowRight } from 'lucide-react'
+import {
+  type Field,
+  type Plan,
+  type Review,
+  operations,
+  privateRequest,
+  launched,
+} from './ssh-client.ts'
+import { ctError } from './containers-client.ts'
+import { stepNames, problem } from './service.ts'
+import { l, locale } from './locale.ts'
+import { Shell, Notice } from './ui.tsx'
+import './activity.css'
+
+export type Entry = Partial<Plan> & {
+  scope?: string
+  ruleId?: string
+  id: string
+  node: string
+  action: string
+  started: number
+  finished?: number
+  state: string
+  steps: { name: string; state: string; at: number }[]
+  error?: string
+  detail?: string
+  pending?: boolean
+  failedAt?: string
+  cleanup?: boolean
+  stopFailed?: boolean
+}
+type Page = { items: Entry[]; before?: number }
+
+function label(key: string) {
+  const values: Record<string, string> = {
+    settings: l('Modifier les ressources', 'Change resources'),
+    network: l('Configurer la carte', 'Configure adapter'),
+    snapshot: l('Créer un snapshot', 'Create snapshot'),
+    clone: l('Créer un clone complet', 'Create full clone'),
+    start: l('Démarrer', 'Start'),
+    shutdown: l('Éteindre', 'Shut down'),
+    reboot: l('Redémarrer', 'Reboot'),
+    enableAgent: l('Activer l’agent QEMU', 'Enable QEMU agent'),
+    opnAgent: l('Installer et activer QEMU sur OPNsense', 'Install and enable QEMU on OPNsense'),
+    authorize: l('Ajouter une clé SSH', 'Add SSH key'),
+    opnKey: l('Ajouter une clé sur OPNsense', 'Add key on OPNsense'),
+    pull: l('Télécharger une image', 'Pull an image'),
+    save: l('Enregistrer le fichier Compose', 'Save Compose file'),
+    'container-start': l('Démarrer le conteneur', 'Start container'),
+    'container-stop': l('Arrêter le conteneur', 'Stop container'),
+    'container-restart': l('Redémarrer le conteneur', 'Restart container'),
+    'compose-up': 'Compose · Up',
+    'compose-stop': 'Compose · Stop',
+    'compose-restart': 'Compose · Restart',
+    'compose-pull': 'Compose · Pull',
+    create: l('Créer l’instance', 'Create guest'),
+    install: l('Installer l’application', 'Install application'),
+    deploy: l('Déployer l’application', 'Deploy app'),
+    retry: l('Reprendre le déploiement', 'Retry deployment'),
+    'rule-create': l('Créer une règle désactivée', 'Create disabled rule'),
+    'rule-enable': l('Activer la règle', 'Enable rule'),
+    'rule-disable': l('Désactiver la règle', 'Disable rule'),
+    checks: l('Contrôler la configuration', 'Check configuration'),
+    verify: l('Vérifier le résultat', 'Verify outcome'),
+    reload: l('Recharger le filtre', 'Reload filter'),
+    running: l('En cours', 'Running'),
+    done: l('Terminé', 'Completed'),
+    unverified: l('Non confirmé', 'Unconfirmed'),
+    failed: l('Échec', 'Failed'),
+    partial: l('Partiel', 'Partial'),
+    state: l('État', 'State'),
+    memory: 'RAM',
+    cores: l('Cœurs', 'Cores'),
+    onboot: l('Démarrage automatique', 'Start at boot'),
+    swap: 'Swap',
+    agent: 'QEMU',
+    ip: 'IP',
+    gw: l('Passerelle', 'Gateway'),
+    tag: 'VLAN',
+    bridge: 'Bridge',
+    firewall: l('Filtrage', 'Firewall'),
+    account: l('Compte', 'Account'),
+    key: l('Empreinte', 'Fingerprint'),
+    file: l('Version du fichier', 'File version'),
+    media: l('Support', 'Media'),
+    storage: l('Stockage', 'Storage'),
+    disk: l('Disque', 'Disk'),
+    service: 'Service',
+    image: 'Image',
+    port: 'Port',
+    docker: l('Installer Docker si nécessaire', 'Install Docker if required'),
+    path: l('Fichier', 'File'),
+    project: l('Projet', 'Project'),
+    container: l('Conteneur', 'Container'),
+    target: l('Instance', 'Guest'),
+    services: l('Services en marche', 'Running services'),
+    copy: l('Copie', 'Copy'),
+    rule: l('Règle active', 'Rule enabled'),
+  }
+  return values[key] ?? key
+}
+function stage(action: string, key: string) {
+  if (action === 'deploy' || action === 'retry') return stepNames()[key] ?? key
+  return label(key === 'execute' ? action : key)
+}
+function describe(plan: Partial<Plan>) {
+  return [plan.node, plan.kind && plan.kind + ' ' + plan.guest, plan.name, plan.nic]
+    .filter(Boolean)
+    .join(' · ')
+}
+function format(field: string, value: Field['after']) {
+  if (value === null || value === '') return '—'
+  if (typeof value === 'boolean') return value ? l('Oui', 'Yes') : l('Non', 'No')
+  if (field === 'state' || field === 'services')
+    return value === 'running'
+      ? l('En marche', 'Running')
+      : value === 'stopped'
+        ? l('Arrêté', 'Stopped')
+        : value
+  return String(value) + (['memory', 'swap'].includes(field) ? ' MiB' : field === 'disk' ? ' GiB' : '')
+}
+function Changes({ items }: { items: Field[] }) {
+  if (!items.length) return null
+  return (
+    <div className="op-changes">
+      <div>
+        <b>{l('Paramètre', 'Setting')}</b>
+        <b>{l('Avant', 'Before')}</b>
+        <span />
+        <b>{l('Après', 'After')}</b>
+      </div>
+      {items.map(({ field, before, after }) => (
+        <div key={field}>
+          <span>{label(field === 'clone' ? 'copy' : field)}</span>
+          <span>{format(field, before)}</span>
+          <ArrowRight size={14} />
+          <strong>{format(field, after)}</strong>
+        </div>
+      ))}
+    </div>
+  )
+}
+function warning(action: string) {
+  if (action === 'opnAgent')
+    return l(
+      'PiVErt installe os-qemu-guest-agent si nécessaire, active et démarre son service dans OPNsense. Le pare-feu reste en marche.',
+      'PiVErt installs os-qemu-guest-agent if needed, enables and starts its service in OPNsense. The firewall stays up.',
+    )
+  if (action === 'enableAgent')
+    return l(
+      'PiVErt active l’option dans Proxmox. La VM reste en marche si elle était démarrée. Vérifie le service dans la VM.',
+      'PiVErt enables the Proxmox option without restarting the VM. Check the service inside the VM.',
+    )
+  if (action === 'authorize' || action === 'opnKey')
+    return l(
+      'Vérifie le compte et l’empreinte. Cette clé donne un accès SSH au compte si le service SSH l’autorise.',
+      'Check the account and fingerprint. The key grants access to the account if allowed by the SSH service.',
+    )
+  if (action === 'snapshot')
+    return l(
+      'Vérifie l’espace libre et la prise en charge des snapshots par le stockage.',
+      'Check free space and storage snapshot support.',
+    )
+  if (action === 'network')
+    return l(
+      'La connexion de l’instance peut être interrompue. Vérifie le bridge, le VLAN et l’accès à la console.',
+      'The guest may lose connectivity. Check bridge, VLAN and console access.',
+    )
+  if (action === 'save')
+    return l(
+      'Le fichier sera validé et sauvegardé avant remplacement. Les services resteront inchangés.',
+      'The file will be checked and backed up before replacement. Services remain unchanged.',
+    )
+  if (action === 'clone')
+    return l(
+      'Le clone occupera du stockage. Vérifie ses adresses avant de le démarrer.',
+      'Cloning consumes storage. Check addresses before starting it.',
+    )
+  if (action === 'create' || action === 'install')
+    return l(
+      'En cas d’erreur, PiVErt conserve l’instance créée. Un port publié peut être immédiatement accessible.',
+      'A partially created guest is kept. Published ports may be immediately accessible.',
+    )
+  if (action === 'pull' || action === 'compose-pull')
+    return l(
+      'Les services en cours gardent leur image jusqu’à leur recréation.',
+      'Running services keep their image until recreated.',
+    )
+  if (
+    [
+      'shutdown',
+      'reboot',
+      'container-stop',
+      'container-restart',
+      'compose-stop',
+      'compose-restart',
+      'compose-up',
+    ].includes(action)
+  )
+    return l(
+      'Cette opération peut interrompre les services concernés.',
+      'This operation can interrupt the affected services.',
+    )
+  if (action === 'start' || action === 'container-start')
+    return l(
+      'Les services au démarrage pourront devenir accessibles.',
+      'Services may become reachable at startup.',
+    )
+  return l(
+    'Les changements ne sont pas annulés automatiquement.',
+    'Changes are not automatically reverted.',
+  )
+}
+function reason(e: Entry) {
+  const messages: Record<string, string> = {
+    denied: l(
+      'Accès refusé. Vérifie les droits du compte.',
+      'Permission denied. Check account permissions.',
+    ),
+    space: l('Espace libre insuffisant.', 'Not enough free space.'),
+    command: l(
+      'Une commande requise est indisponible sur ce système.',
+      'Required command unavailable on this system.',
+    ),
+    interrupted: l(
+      'PiVErt a été interrompu. Consulte les tâches distantes avant de recommencer.',
+      'PiVErt was interrupted. Check remote tasks before retrying.',
+    ),
+    edit: l(
+      'Modification refusée par Proxmox. Vérifie les options et les droits.',
+      'Proxmox rejected the change. Check options and permissions.',
+    ),
+    config: l('Configuration illisible sur ce nœud.', 'Unable to read the configuration.'),
+    snapshot: l(
+      'Vérifie les snapshots et les capacités du stockage.',
+      'Check snapshots and storage support.',
+    ),
+    clone: l('Vérifie le VMID et les tâches de clonage.', 'Check VMID and cloning tasks.'),
+    taken: l('VMID déjà utilisé.', 'VMID already taken.'),
+    uncertain: l(
+      'Réponse interrompue. Vérifie les règles dans OPNsense avant de recommencer.',
+      'Response interrupted. Check OPNsense before retrying.',
+    ),
+  }
+  const code = e.detail || e.error || 'unverified'
+  return messages[code] ?? problem(code, (c) => ctError(Error(c)))
+}
+function RecordView({ entry: e }: { entry: Entry }) {
+  const date = new Date(e.started)
+  return (
+    <details className={'op-entry op-' + e.state}>
+      <summary>
+        <span className="op-icon">
+          {e.state === 'running' ? (
+            <LoaderCircle className="spin" />
+          ) : e.state === 'done' ? (
+            <Check />
+          ) : (
+            <CircleAlert />
+          )}
+        </span>
+        <span>
+          <b>{label(e.action)}</b>
+          <small>{describe(e)}</small>
+        </span>
+        <span>
+          <strong>{label(e.state)}</strong>
+          <small>{date.toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'medium' })}</small>
+        </span>
+        <ChevronDown size={16} />
+      </summary>
+      {e.ruleId && <small>UUID · {e.ruleId}</small>}
+      {e.changes && <Changes items={e.changes} />}
+      <ol>
+        {e.steps.map((s, i) => (
+          <li key={i}>
+            <time>{new Date(s.at).toLocaleTimeString(locale())}</time> · {stage(e.action, s.name)} ·{' '}
+            {label(s.state)}
+          </li>
+        ))}
+      </ol>
+      {e.finished && (
+        <small>
+          {l('Fin', 'Ended')} · {new Date(e.finished).toLocaleTimeString(locale())}
+        </small>
+      )}
+      {e.error && (
+        <Notice error>
+          {reason(e)} ({e.error})
+        </Notice>
+      )}
+      {e.pending && (
+        <Notice>
+          {l(
+            'Configuration enregistrée. Vérifie les modifications en attente dans Proxmox.',
+            'Saved. Check pending changes in Proxmox.',
+          )}
+        </Notice>
+      )}
+      {(e.cleanup === false || e.stopFailed) && (
+        <Notice error>
+          {l(
+            'Retour arrière incomplet. Vérifie les règles et le service.',
+            'Incomplete rollback. Check rules and service.',
+          )}
+        </Notice>
+      )}
+    </details>
+  )
+}
+export function ActivityCenter({ recent }: { recent: (items: Entry[]) => void }) {
+  const [open, show] = useState(false)
+  const [review, setReview] = useState<Review>()
+  const pending = useRef<Review | undefined>(undefined)
+  const [page, set] = useState<Page>()
+  const [error, warn] = useState('')
+  const [before, more] = useState<number>()
+  const history = useRef<number[]>([])
+  const [tick, refresh] = useState(0)
+  const active = page?.items.filter((e) => e.state === 'running') ?? []
+  const tracking = useRef(new Set<string>())
+  const working = useRef(0)
+  const [now, clock] = useState(Date.now)
+  useEffect(() => {
+    function ask(raw: Event) {
+      if (pending.current) return
+      raw.preventDefault()
+      const request = (raw as CustomEvent<Review>).detail
+      pending.current = request
+      clock(Date.now())
+      setReview(request)
+    }
+    function change(e: Event) {
+      if (e.type === 'started') working.current++
+      else working.current = Math.max(0, working.current - 1)
+      refresh((n) => n + 1)
+    }
+    operations.addEventListener('review', ask)
+    operations.addEventListener('started', change)
+    operations.addEventListener('finished', change)
+    return () => {
+      operations.removeEventListener('review', ask)
+      operations.removeEventListener('started', change)
+      operations.removeEventListener('finished', change)
+      pending.current?.decide(false)
+    }
+  }, [])
+  useEffect(() => {
+    if (!review) return
+    const id = setInterval(() => clock(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [review])
+  useEffect(() => {
+    if (!launched) return
+    let cancelled = false,
+      timer: ReturnType<typeof setTimeout>
+    async function read() {
+      try {
+        const result = await privateRequest<Page>('ssh/activity', { before })
+        if (cancelled) return
+        warn('')
+        set(result)
+        if (!before) {
+          recent(result.items)
+          const running = new Set(result.items.filter((e) => e.state === 'running').map((e) => e.id))
+          if ([...tracking.current].some((id) => !running.has(id)))
+            operations.dispatchEvent(new Event('settled'))
+          tracking.current = running
+        }
+      } catch {
+        if (cancelled) return
+        warn(l('Journal local indisponible.', 'Local history unavailable.'))
+      }
+      if (open || working.current || tracking.current.size) timer = setTimeout(read, 1000)
+    }
+    void read()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [open, before, tick, recent])
+  function decide(ok: boolean) {
+    const req = pending.current
+    pending.current = undefined
+    setReview(undefined)
+    req?.decide(ok)
+  }
+  if (!launched) return null
+  const p = review?.plan
+  return (
+    <>
+      <button
+        className="secondary op-button"
+        onClick={() => {
+          more(undefined)
+          history.current = []
+          show(true)
+        }}
+        title={l('Activité', 'Activity')}
+        aria-label={l('Activité', 'Activity')}
+      >
+        <Activity size={17} />
+        <span>{l('Activité', 'Activity')}</span>
+        {active.length > 0 && <b>{active.length}</b>}
+      </button>
+      {p && (
+        <Shell
+          title={label(p.action)}
+          kicker={describe(p)}
+          onClose={() => decide(false)}
+          footer={
+            <>
+              <button className="secondary" onClick={() => decide(false)}>
+                {l('Annuler', 'Cancel')}
+              </button>
+              <button className="primary" disabled={p.expires <= now} onClick={() => decide(true)}>
+                {l('Appliquer', 'Apply')}
+              </button>
+            </>
+          }
+        >
+          <Changes items={p.changes} />
+          <ol className="plan-list">
+            {p.stages.map((key) => (
+              <li key={key}>{stage(p.action, key)}</li>
+            ))}
+          </ol>
+          <Notice>{warning(p.action)}</Notice>
+          {p.expires <= now && (
+            <Notice error>
+              {l('Plan expiré. Recommence la préparation.', 'Plan expired. Prepare another plan.')}
+            </Notice>
+          )}
+        </Shell>
+      )}
+      {open && (
+        <Shell
+          wide
+          title={l('Activité', 'Activity')}
+          kicker={l('Journal local', 'Local history')}
+          onClose={() => {
+            show(false)
+            more(undefined)
+          }}
+          footer={
+            <>
+              {before && (
+                <button className="secondary" onClick={() => more(history.current.pop())}>
+                  {l('Plus récentes', 'Newer')}
+                </button>
+              )}
+              {page?.before && (
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    if (before) history.current.push(before)
+                    more(page.before)
+                  }}
+                >
+                  {l('Plus anciennes', 'Older')}
+                </button>
+              )}
+              <button className="secondary" onClick={() => refresh((n) => n + 1)}>
+                {l('Actualiser', 'Refresh')}
+              </button>
+            </>
+          }
+        >
+          {error && <Notice error>{error}</Notice>}
+          {page && !page.items.length && (
+            <p>
+              {l('Aucune opération enregistrée sur ce poste.', 'No operations recorded on this device.')}
+            </p>
+          )}
+          {active.length > 0 && (
+            <>
+              <h3>{l('En cours', 'In progress')}</h3>
+              {active.map((e) => (
+                <RecordView key={e.id} entry={e} />
+              ))}
+            </>
+          )}
+          {page?.items.some((e) => e.state !== 'running') && <h3>{l('Historique', 'History')}</h3>}
+          {page?.items
+            .filter((e) => e.state !== 'running')
+            .map((e) => (
+              <RecordView key={e.id} entry={e} />
+            ))}
+        </Shell>
+      )}
+    </>
+  )
+}

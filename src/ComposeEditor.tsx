@@ -65,20 +65,6 @@ export function ComposeEditor({
   }
   async function check(save: boolean) {
     if (busy) return
-    if (
-      save &&
-      !confirm(
-        l(
-          'Valider puis remplacer ce fichier dans le CT ? Une copie de sauvegarde sera créée. Les services resteront inchangés.',
-          'Validate and replace this file in the CT? A backup will be created. Running services will stay unchanged.',
-        ) +
-          '\nCT ' +
-          target.id +
-          ' · ' +
-          file.path,
-      )
-    )
-      return
     work(true)
     fail('')
     report('')
@@ -106,6 +92,7 @@ export function ComposeEditor({
           l('Configuration validée par Docker Compose.', 'Docker Compose validated the configuration.'),
         )
     } catch (e) {
+      if ((e as Error).message === 'cancelled') return
       let message = ctError(e)
       if ((e as Error).message === 'locked') lock(true)
       if ((e as Error).message === 'composeInvalid') {

@@ -80,6 +80,9 @@ const reasons = [
   'busy',
   'docker',
 ] as const
+export function activityAction(value: unknown) {
+  return actions.find((action) => action === value)
+}
 export function activityReason(value: unknown): ActivityEvent['reason'] {
   return reasons.find((reason) => reason === value)
 }

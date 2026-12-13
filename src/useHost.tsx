@@ -2,12 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { type Board, type Report, type Guest, withReport } from './exploration.ts'
 import { mergeReport } from './projects.ts'
-import { sshMessage, sshRequest, sshReport, type ReadProfile } from './ssh-client.ts'
+import {
+  sshMessage,
+  sshRequest,
+  sshReport,
+  privateRequest,
+  reloaded,
+  operations,
+  type Reply,
+  type ReadProfile,
+} from './ssh-client.ts'
 import type { Library } from './useLibrary.tsx'
 import { l } from './locale.ts'
 import { useUI } from './ui.tsx'
 import { useCtPower } from './CtPower.tsx'
-import { useHostActivity } from './assistant-activity.ts'
+import type { Entry } from './Activity.tsx'
 
 export type Reading = { report: Report; profile?: ReadProfile; gateway?: number }
 
@@ -33,6 +42,10 @@ export function useHost(library: Library) {
     if (merge) refreshBoard(nextBoard)
     else if (!update(nextBoard)) return false
     remember({ report, profile: next.profile })
+    if (next.profile?.access || reading?.profile?.access)
+      void sshRequest('activate', { access: next.profile?.access }).catch((e) =>
+        fail(sshMessage(e.message)),
+      )
     return true
   }
   const [busy, setBusy] = useState(false)
@@ -46,12 +59,43 @@ export function useHost(library: Library) {
     }
   }, [board, library.active, library.busy])
   useEffect(() => {
-    if (reading && reading.report !== board.report) remember(undefined)
+    if (reading && reading.report !== board.report) {
+      remember(undefined)
+      if (reading.profile?.access) void sshRequest('activate', {}).catch(() => {})
+    }
   }, [board.report, reading])
   const profile = reading?.report === board.report ? reading.profile : undefined
-  async function refresh(p: ReadProfile, notify: (message: string) => void, createdId?: number) {
+  const restored = useRef(false)
+  useEffect(() => {
+    if (!reloaded || restored.current || library.restoring || library.busy) return
+    restored.current = true
+    // A project (including an imported one) must never silently acquire SSH access.
+    if (!library.empty) return
     const id = ++current.current
     setBusy(true)
+    void privateRequest<Reply & { profile?: ReadProfile }>('ssh/resume', {})
+      .then(({ data, profile, access }) => {
+        if (!data || !profile || !access || id !== current.current) return
+        activate({
+          report: sshReport(data),
+          profile: { ...profile, access, detailed: true, live: data.live },
+          gateway: data.guests.find((g) => g.firewall)?.id,
+        })
+      })
+      .catch((e) => {
+        if (id === current.current) fail(sshMessage(e.message))
+      })
+      .finally(() => {
+        if (id === current.current) setBusy(false)
+      })
+  }, [library.restoring, library.busy])
+  async function refresh(
+    p: ReadProfile,
+    notify: (message: string) => void,
+    createdId?: number | 'auto',
+  ) {
+    const id = ++current.current
+    if (createdId !== 'auto') setBusy(true)
     fail('')
     try {
       const { profiles } = await sshRequest('status', {})
@@ -65,11 +109,12 @@ export function useHost(library: Library) {
         saved.identity !== p.identity
       )
         throw new Error('changed')
-      const { data, access } = await sshRequest('inventory', p)
+      const { live: _live, ...profile } = p
+      const { data, access } = await sshRequest('inventory', profile)
       if (!data || current.current !== id) return
       const report = sshReport(data)
       if (report.name !== library.board.report.name) throw new Error('changed')
-      if (createdId !== undefined && !p.detailed) {
+      if (createdId !== undefined && (!p.detailed || losesNetwork(board.report, report))) {
         // A short inventory knows about new guests but omits previously verified NICs.
         // Retain those only for unchanged guest identities on this same live node.
         const previous = new Map(board.report.guests.map((g) => [g.id, g]))
@@ -82,13 +127,18 @@ export function useHost(library: Library) {
             before.name === g.name &&
             g.ports === null
           ) {
+            if (before.ports) {
+              data.live ??= { bridges: null, ports: {} }
+              data.live.stale ??= []
+              data.live.stale.push(g.id)
+            }
             g.ports = before.ports
             g.disks = before.disks
           }
         }
       }
       if (losesNetwork(library.board.report, report)) throw new Error('report')
-      activate({ report, profile: { ...p, access } }, true)
+      activate({ report, profile: { ...p, access, live: data.live } }, true)
       notify(l('Relevé SSH actualisé', 'SSH inventory refreshed'))
     } catch (e) {
       if (current.current === id) fail(sshMessage((e as Error).message))
@@ -101,6 +151,27 @@ export function useHost(library: Library) {
   const project = library.active?.id
   const active = useRef({ board, profile, project })
   active.current = { board, profile, project }
+  // Read once after bursts of concurrent changes. A delayed request reads the
+  // latest active profile and can never replace a different project.
+  const reload = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const refreshLatest = useRef(() => {})
+  refreshLatest.current = () => {
+    if (profile?.access && !library.busy) void refresh({ ...profile, detailed: true }, () => {}, 'auto')
+    else if (profile?.access) reload.current = setTimeout(() => refreshLatest.current(), 300)
+  }
+  useEffect(() => {
+    const schedule = () => {
+      clearTimeout(reload.current)
+      reload.current = setTimeout(() => refreshLatest.current(), 180)
+    }
+    operations.addEventListener('settled', schedule)
+    operations.addEventListener('finished', schedule)
+    return () => {
+      clearTimeout(reload.current)
+      operations.removeEventListener('finished', schedule)
+      operations.removeEventListener('settled', schedule)
+    }
+  }, [])
   function updateGuest(
     id: number,
     changes: Partial<Pick<Guest, 'metrics' | 'ports' | 'disks'>>,
@@ -137,7 +208,7 @@ export function useHost(library: Library) {
   const power = useCtPower(profile, board.report.name, (id, status) =>
     updateGuest(id, { metrics: { status } }, true),
   )
-  const activity = useHostActivity(profile?.hostKey)
+  const [activity, setActivity] = useState<Entry[]>([])
   return {
     activate,
     profile,
@@ -147,6 +218,7 @@ export function useHost(library: Library) {
     updateGuest,
     power,
     activity,
+    setActivity,
     project,
   }
 }

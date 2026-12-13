@@ -45,8 +45,8 @@ try {
   await click('Gérer services-web')
   const finish = Promise.withResolvers()
   f.state.beforeCommand = (cmd) => (cmd.includes('pct shutdown 121') ? finish.promise : undefined)
-  page.once('dialog', (dialog) => dialog.accept())
   await click('Éteindre')
+  await click('Appliquer')
   try {
     await page.getByRole('dialog').getByText('Arrêt en arrière-plan…').waitFor()
     await click('Fermer')
@@ -56,7 +56,7 @@ try {
     finish.resolve()
   }
   await button('Démarrer le CT').waitFor()
-  await click('Opérations CT')
+  await click('Activité')
   await click('Fermer')
   await click('Assistant')
   const persist = page.getByLabel(/Garder ma connexion/)

@@ -1,7 +1,15 @@
 import { tr } from './messages.ts'
 import type { RuleSeed } from './Opnsense.tsx'
 import { l } from './locale.ts'
-import { createContext, useContext, useEffect, useRef, type ReactNode, type CSSProperties } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useId,
+  type ReactNode,
+  type CSSProperties,
+} from 'react'
 import { Box, Cloud, Database, Globe, House, Layers, Shield, X } from 'lucide-react'
 import {
   siOpnsense,
@@ -217,6 +225,7 @@ export function Shell({
 }) {
   const { open } = useUI()
   const close = onClose ?? (() => open(null))
+  const heading = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const pressed = useRef(false)
   useEffect(() => {
@@ -235,7 +244,7 @@ export function Shell({
         close()
       }}
       onClose={() => ref.current?.isConnected && !ref.current.open && ref.current.showModal()}
-      aria-labelledby="modal-heading"
+      aria-labelledby={heading}
       // A text selection released over the backdrop is not a click on the backdrop.
       onMouseDown={(e) => {
         pressed.current = e.target === ref.current
@@ -248,7 +257,7 @@ export function Shell({
         <header className="modal-head">
           <div>
             {kicker && <div className="eyebrow">{kicker}</div>}
-            <h2 id="modal-heading">{title}</h2>
+            <h2 id={heading}>{title}</h2>
           </div>
           <button className="icon-btn" aria-label={tr('Fermer')} onClick={close}>
             <X />

@@ -110,11 +110,11 @@ test('Docker · inventaire filtré, logs sur demande, images et commandes ciblé
     assert.equal((await ct(action, { container })).error, 'invalid')
     assert.equal((await ct(action, { container: 'abc', confirmed: true })).error, 'changed')
     assert.deepEqual(await ct(action, { container, confirmed: true }), {})
-    assert.ok(events.commands.at(-1).endsWith("'docker' '" + action.slice(10) + "' '" + container + "'"))
+    assert.ok(events.commands.at(-2).endsWith("'docker' '" + action.slice(10) + "' '" + container + "'"))
   }
   assert.equal((await ct('pull', { image: '--bad', confirmed: true })).error, 'image')
   assert.deepEqual(await ct('pull', { image: 'registry.lan:5000/web/site:v1', confirmed: true }), {})
-  assert.ok(events.commands.at(-1).endsWith("'docker' 'pull' '--quiet' 'registry.lan:5000/web/site:v1'"))
+  assert.ok(events.commands.at(-2).endsWith("'docker' 'pull' '--quiet' 'registry.lan:5000/web/site:v1'"))
   state.plugin = false
   assert.equal((await ct('docker')).compose, '')
   state.error = 1
@@ -155,7 +155,7 @@ test('Compose · projet redécouvert, fichiers ordonnés, écriture séparée du
     assert.deepEqual(await ct('compose-' + op, { project, confirmed: true }), {})
     assert.ok(
       events.commands
-        .at(-1)
+        .at(-2)
         .includes(
           "'-p' 'web' '-f' '/opt/web/compose.yaml' '-f' '/opt/web/production.yaml' '" + op + "'",
         ),

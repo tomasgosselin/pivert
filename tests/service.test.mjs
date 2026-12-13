@@ -206,7 +206,10 @@ test('Service · rollback after partial OPNsense failure, retry on same CT with 
   assert.equal(fw.rules.size, 0)
   assert.equal(fw.start, 0)
   fw.rejectAt = 0
-  const done = await service('retry', { confirmed: true, token: v.token })
+  assert.notEqual(failure.retryToken, v.token)
+  assert.equal((await service('retry', { confirmed: true, token: v.token })).error, 'plan')
+  const done = await service('retry', { confirmed: true, token: failure.retryToken })
+  assert.equal((await service('retry', { confirmed: true, token: failure.retryToken })).error, 'plan')
   assert.equal(done.phase, 'done', JSON.stringify(done))
   assert.equal(fw.events.filter((x) => x === 'ct').length, 1)
   assert.equal(fw.events.filter((x) => x === 'docker-create').length, 1)
@@ -222,6 +225,9 @@ test('Service · health check failure stops only the new container and withdraws
   assert.equal(fw.container, 'exited')
   assert.equal(fw.rules.size, 0)
   fw.marker = 'someone else'
-  assert.equal((await service('retry', { confirmed: true, token: v.token })).error, 'targetChanged')
+  assert.equal(
+    (await service('retry', { confirmed: true, token: failure.retryToken })).error,
+    'targetChanged',
+  )
   assert.equal(fw.start, 1)
 })

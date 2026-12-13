@@ -32,44 +32,6 @@ const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 type Question = { operation: Operation; label: string; resource: string }
 type State = { state: 'running' | 'stopped' }
 
-function effect(action: Operation['action']) {
-  switch (action) {
-    case 'pull':
-    case 'compose-pull':
-      return l(
-        'Le pull télécharge les images dans le CT. Les conteneurs en cours gardent leur image jusqu’à leur recréation.',
-        'Pull downloads images into this CT. Existing containers keep their image until recreated.',
-      )
-    case 'compose-up':
-      return l(
-        'Compose va créer ou recréer les services concernés à partir des fichiers enregistrés dans le CT. Une interruption est possible.',
-        'Compose will create or recreate affected services from the saved files in this CT. Service may be interrupted.',
-      )
-    case 'compose-restart':
-      return l(
-        'Les services seront interrompus. Pour appliquer un nouveau fichier ou une nouvelle image, utilise « Up ».',
-        'Services will be interrupted. Use “Up” to apply a new file or image.',
-      )
-    case 'start':
-    case 'container-start':
-      return l(
-        'Les services configurés pour démarrer automatiquement pourront devenir accessibles.',
-        'Services configured to start automatically may become available.',
-      )
-    case 'shutdown':
-    case 'reboot':
-      return l(
-        'Tous les services de ce CT seront interrompus, y compris les conteneurs Docker.',
-        'All services in this CT will be interrupted, including Docker containers.',
-      )
-    default:
-      return l(
-        'Cette opération interrompt les services sélectionnés.',
-        'This operation interrupts the selected services.',
-      )
-  }
-}
-
 export default function Containers({
   board,
   host,
@@ -181,7 +143,6 @@ function Management({
   const [consoleOpen, connect] = useState(false)
   const [error, fail] = useState('')
   const [result, report] = useState('')
-  const [question, ask] = useState<Question>()
   const [logs, display] = useState<{ name: string; logs: string }>()
   const [file, edit] = useState<EditorFile>()
   const job = host.power.latest(guest)
@@ -193,9 +154,8 @@ function Management({
   }, [job?.key])
   const running = state === 'running'
   const title = 'CT ' + guest.id + ' · ' + guest.name
-  const address = profile.user + '@' + profile.host + ':' + profile.port
   function confirm(operation: Operation, label: string, resource = '') {
-    ask({ operation, label, resource })
+    apply({ operation, label, resource })
   }
   async function run(label: string, fn: () => Promise<void>) {
     if (busy || powering) return
@@ -218,16 +178,12 @@ function Management({
     if (state.state !== 'running') show(undefined)
   }
   async function detect() {
-    const data = await ct<Docker>(target, { action: 'docker' }).catch((e) => {
-      host.activity.record(guest, 'docker', 'failed')
-      throw e
-    })
+    const data = await ct<Docker>(target, { action: 'docker' })
     update({ state: 'running' })
     show(data)
     stamp(Date.now())
   }
   function apply({ operation, label, resource }: Question) {
-    ask(undefined)
     const { action } = operation
     if (action === 'start' || action === 'shutdown' || action === 'reboot') {
       fail('')
@@ -236,13 +192,7 @@ function Management({
       return
     }
     void run(label, async () => {
-      try {
-        await ct(target, { ...operation, confirmed: true })
-        host.activity.record(guest, action, 'succeeded')
-      } catch (e) {
-        host.activity.record(guest, action, (e as Error).message === 'timeout' ? 'unverified' : 'failed')
-        throw e
-      }
+      await ct(target, { ...operation, confirmed: true })
       report([label, resource, l('Terminé', 'Done')].filter(Boolean).join(' · '))
       work(l('Actualisation de Docker…', 'Refreshing Docker…'))
       await detect()
@@ -417,29 +367,6 @@ function Management({
           )}
         </section>
       </fieldset>
-      {question && (
-        <Shell
-          title={question.label}
-          kicker={address}
-          onClose={() => ask(undefined)}
-          footer={
-            <>
-              <button className="secondary" onClick={() => ask(undefined)}>
-                {l('Annuler', 'Cancel')}
-              </button>
-              <button className="primary" onClick={() => apply(question)}>
-                {l('Confirmer', 'Confirm')}
-              </button>
-            </>
-          }
-        >
-          <div className="adm-result">
-            <b>{title}</b>
-            {question.resource && <code>{question.resource}</code>}
-          </div>
-          <p>{effect(question.operation.action)}</p>
-        </Shell>
-      )}
       {logs && (
         <Shell
           wide

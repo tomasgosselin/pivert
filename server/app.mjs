@@ -62,6 +62,9 @@ export function makeServer({
   const ssh = !users && !publicOrigin && sshToken ? sshConnector(sshOptions) : null
   // Separate, process-lifetime browser access from the launch tab's SSH capability.
   const personal = ssh ? randomBytes(32).toString('base64url') : null
+  // A reload can present the same random tab id along with the HttpOnly
+  // process cookie. Neither value alone can bootstrap a private SSH session.
+  const launchedTabs = new Set()
   assistant ??= makeAssistant({
     storage: personal && !localAI ? assistantStore(sshOptions?.directory) : undefined,
   })
@@ -146,9 +149,19 @@ export function makeServer({
         req.url.startsWith('/api/ssh/') ||
         req.url.startsWith('/api/opnsense/') ||
         req.url === '/api/updates'
-      if (launcher && session && req.headers['x-pve-request'] === 'local')
+      const tab = req.headers['x-pivert-tab']
+      const local = req.headers['x-pve-request'] === 'local'
+      const paired = req.headers.cookie?.split(/;\s*/).includes(cookie)
+      if (launcher && session && local) {
         res.setHeader('Set-Cookie', cookie + '; Path=/api/; HttpOnly; SameSite=Strict')
-      if (!launcher && (sshOnly || !req.headers.cookie?.split(/;\s*/).includes(cookie))) {
+        if (typeof tab === 'string' && /^[a-f0-9-]{36}$/.test(tab)) {
+          if (launchedTabs.size >= 64 && !launchedTabs.has(tab))
+            launchedTabs.delete(launchedTabs.values().next().value)
+          launchedTabs.add(tab)
+        }
+      }
+      const resumed = local && paired && launchedTabs.has(tab) && req.headers['x-pivert-resume'] === '1'
+      if (!launcher && !resumed && (sshOnly || !paired)) {
         if (session && req.headers['x-pve-request'] === 'local')
           return json(200, { server: false, locked: true, user: null })
         return json(403, {})

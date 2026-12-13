@@ -1,0 +1,168 @@
+import { randomUUID } from 'node:crypto'
+import { openSync, closeSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { requireValue, SshError } from './ssh-keys.mjs'
+
+// Only fixed stage names and classified errors enter the journal. Never serialize
+// a request, a terminal, a command line, its output or the contents of a file.
+const context = new AsyncLocalStorage()
+export function step(name) {
+  context.getStore()?.advance(name)
+}
+export function cause(code) {
+  const operation = context.getStore()
+  if (operation) operation.detail = code
+}
+const uncertain = new Set(['unverified', 'uncertain', 'timeout', 'apply', 'interrupted'])
+
+function journal(directory) {
+  const file = join(directory, 'activity.sqlite')
+  closeSync(openSync(file, 'a', 0o600))
+  const db = new DatabaseSync(file)
+  db.exec(
+    'PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS activity (id TEXT PRIMARY KEY, entry TEXT NOT NULL)',
+  )
+  const save = db.prepare(
+    'INSERT INTO activity(id,entry) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET entry=excluded.entry',
+  )
+  const page = db.prepare(
+    'SELECT rowid,entry FROM activity WHERE rowid < ? ORDER BY rowid DESC LIMIT 51',
+  )
+  return {
+    save: (entry) => save.run(entry.id, JSON.stringify(entry)),
+    page: (before) => page.all(before),
+    close: () => db.close(),
+  }
+}
+
+export function operations(directory) {
+  const plans = new Map()
+  const locks = new Set()
+  const running = new Map()
+  let db
+  const log = () => (db ??= journal(directory))
+  function checkFree(keys) {
+    requireValue(!keys.some((key) => locks.has(key)), 'busy')
+  }
+  return {
+    checkFree,
+    review(tab, request, view, keys, guard) {
+      const token = randomUUID()
+      const expires = Date.now() + 120000
+      for (const [id, p] of plans) if (p.expires <= Date.now()) plans.delete(id)
+      requireValue(plans.size < 64, 'busy')
+      plans.set(token, { tab, expires, request, view, keys, guard })
+      const timer = setTimeout(() => plans.delete(token), 120000)
+      timer.unref()
+      return { token, expires, ...view }
+    },
+    consume(tab, token) {
+      const plan = plans.get(token)
+      requireValue(plan?.tab === tab && plan.expires > Date.now(), 'plan')
+      plans.delete(token)
+      return plan
+    },
+    async perform(keys, view, execute) {
+      checkFree(keys)
+      const entry = { ...view, id: randomUUID(), started: Date.now(), state: 'running', steps: [] }
+      // The confirmation may include an account, path, key fingerprint, or
+      // image reference. Persist only bounded, non-secret change fields.
+      if (view.changes)
+        entry.changes = view.changes.filter(({ field }) =>
+          [
+            'state',
+            'memory',
+            'cores',
+            'onboot',
+            'swap',
+            'bridge',
+            'tag',
+            'firewall',
+            'agent',
+            'disk',
+            'start',
+            'ip',
+            'gw',
+            'snapshot',
+            'clone',
+            'rule',
+          ].includes(field),
+        )
+      const save = () => log().save(entry)
+      const ctx = {
+        advance(name) {
+          const prior = entry.steps.at(-1)
+          if (prior?.name === name) return
+          if (prior) prior.state = name === 'rollback' ? 'failed' : 'done'
+          entry.steps.push({ name, at: Date.now(), state: 'running' })
+          save()
+        },
+      }
+      for (const key of keys) locks.add(key)
+      running.set(entry.id, entry)
+      try {
+        ctx.advance('checks')
+        const result = await context.run(ctx, execute)
+        entry.error = result.partial || result.error
+        if (view.action === 'rule-create' && result.uuid) {
+          entry.ruleId = result.uuid
+          entry.changes = [{ field: 'rule', before: null, after: false }]
+        }
+        if (result.phase === 'failed') {
+          entry.failedAt = result.failedAt
+          entry.cleanup = result.cleanup
+          entry.stopFailed = !!result.stopFailed
+        }
+        if (result.partial) entry.state = 'partial'
+        if (result.pending) entry.pending = true
+        return result
+      } catch (error) {
+        entry.error = error instanceof SshError ? error.message : 'unverified'
+        throw error
+      } finally {
+        for (const key of keys) locks.delete(key)
+        running.delete(entry.id)
+        entry.finished = Date.now()
+        const last = entry.steps.at(-1)
+        if (entry.state === 'running')
+          entry.state = !entry.error
+            ? 'done'
+            : uncertain.has(entry.error) || last?.name === 'verify'
+              ? 'unverified'
+              : 'failed'
+        if (last)
+          last.state =
+            last.name === 'rollback'
+              ? entry.cleanup === false || entry.stopFailed
+                ? 'unverified'
+                : 'done'
+              : entry.state
+        if (entry.error && ctx.detail) entry.detail = ctx.detail
+        save()
+      }
+    },
+    history(before = Number.MAX_SAFE_INTEGER) {
+      requireValue(Number.isSafeInteger(before) && before > 0)
+      const rows = log().page(before)
+      const items = rows.slice(0, 50).map(({ entry }) => {
+        const item = JSON.parse(entry)
+        if (item.state === 'running' && !running.has(item.id)) {
+          item.state = 'unverified'
+          item.error = 'interrupted'
+          for (const s of item.steps) if (s.state === 'running') s.state = 'unverified'
+        }
+        return item
+      })
+      if (before === Number.MAX_SAFE_INTEGER)
+        for (const entry of running.values())
+          if (!items.some((i) => i.id === entry.id)) items.unshift(structuredClone(entry))
+      return { items, before: rows.length > 50 ? rows[49].rowid : undefined }
+    },
+    close() {
+      plans.clear()
+      db?.close()
+    },
+  }
+}

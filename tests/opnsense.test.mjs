@@ -136,3 +136,66 @@ test('OPNsense · coffre persistant, destination liée et indépendance des clé
   assert.equal((await f.api('forget', { id: saved[0].id })).status, 200)
   assert.deepEqual((await f.api('profiles')).saved, [])
 })
+
+test('OPNsense · enregistrement hors ligne, réouverture et rotation atomique à adresse fixe', async (t) => {
+  const f = await appliance()
+  t.after(() => f.close())
+  const password = randomUUID()
+  assert.equal((await f.api('save', login)).error, 'locked')
+  await f.request('create', { password })
+  f.state.offline = true
+  const { id } = await f.api('save', login)
+  assert.ok(id)
+  assert.equal(f.calls.length, 0)
+  assert.equal((await f.api('connect', { id })).error, 'remote')
+  await f.request('lock')
+  const locked = await f.api('profiles')
+  assert.equal(locked.count, 1)
+  assert.deepEqual(locked.saved, [])
+  const other = openSshStore(f.directory)
+  try {
+    await other.open('test', password, false)
+    assert.equal(other.firewall('test', id).secret, login.secret)
+  } finally {
+    other.close()
+  }
+  await f.request('unlock', { password })
+  const change = { ...login, secret: randomUUID(), replace: id }
+  assert.equal((await f.api('save', login)).error, 'duplicate')
+  assert.equal((await f.api('save', { ...change, origin: 'https://other.invalid' })).error, 'changed')
+  assert.equal((await f.api('save', { ...change, key: '' })).error, 'credentials')
+  f.state.offline = false
+  const old = await f.api('connect', { id })
+  const next = await f.api('save', change)
+  assert.ok(next.id && next.id !== id)
+  assert.equal((await f.api('preview', { ...rule, id: old.id })).error, 'expired')
+  assert.equal((await f.api('save', change)).error, 'changed')
+  assert.equal((await f.api('connect', { id: next.id })).saved, true)
+  assert.equal((await f.api('profiles')).count, 1)
+  assert.ok(!JSON.stringify(next).includes(change.secret))
+  assert.ok(!(await readFile(join(f.directory, 'ssh.sqlite'))).includes(change.secret))
+})
+
+test('OPNsense · only reviewed, unchanged PiVErt rules can trigger an explicit apply', async (t) => {
+  const f = await appliance()
+  t.after(() => f.close())
+  const { id } = await f.api('connect', login)
+  const prepared = await f.api('preview', { id, ...rule })
+  const { uuid, description } = await f.api('create', { id, token: prepared.token, confirm: true })
+  assert.deepEqual((await f.api('rules', { id })).rules, [{ uuid, description, enabled: false }])
+  const review = () => f.api('reviewChange', { id, uuid, description })
+  const apply = (token, reload = true) => f.api('applyChange', { id, token, reload, confirm: true })
+  assert.equal((await apply((await review()).token, false)).error, 'plan')
+  const first = await review()
+  f.state.writes[0].destination_port = '8080'
+  assert.equal((await apply(first.token)).error, 'ruleChanged')
+  assert.ok(!f.calls.some((c) => c.url.includes('toggleRule')))
+  const next = await review()
+  assert.equal(next.fields.destination_port, '8080')
+  assert.equal((await apply(next.token)).enabled, true)
+  assert.equal((await apply(next.token)).error, 'plan')
+  assert.equal(f.calls.filter((c) => c.url.endsWith('/apply')).length, 1)
+  f.state.reloadError = true
+  assert.equal((await apply((await review()).token)).error, 'apply')
+  assert.equal(f.state.writes[0].enabled, '0')
+})

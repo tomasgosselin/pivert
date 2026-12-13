@@ -93,8 +93,18 @@ function Authorization({
   return (
     <details open={expanded}>
       <summary>
-        {l('Autoriser une clé dédiée sur Proxmox', 'Authorize a dedicated key on Proxmox')}
+        {l('Installer la clé sur le nœud Proxmox', 'Install the key on your Proxmox node')}
       </summary>
+      <small>
+        {l(
+          'Pour administrer cet hôte, utilise une clé autorisée à lancer pct, qm et pvesh. La ligne restreinte ci-dessous est réservée à la collecte.',
+          'For management, use a key allowed to run pct, qm and pvesh. The restricted line below is for inventory only.',
+        )}
+      </small>
+      <div>
+        <small>{l('Clé publique seule', 'Public key only')}</small>
+        <CopyValue value={identity.publicKey} label={l('Copier la clé publique', 'Copy public key')} />
+      </div>
       {account ? (
         <>
           <small>
@@ -122,10 +132,6 @@ function Authorization({
           )}
         </small>
       )}
-      <details>
-        <summary>{l('Clé publique seule', 'Public key only')}</summary>
-        <CopyValue value={identity.publicKey} label={l('Copier la clé publique', 'Copy public key')} />
-      </details>
     </details>
   )
 }
@@ -244,7 +250,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
   const [error, setError] = useState('')
   const [profile, setProfile] = useState<Profile>()
   const [account, setAccount] = useState('')
-  const [detailed, detail] = useState(false)
+  const [detailed, detail] = useState(true)
   const [method, setMethod] = useState<Method>('agent')
   const [agents, setAgents] = useState<Identity[]>()
   const [identity, select] = useState('')
@@ -262,7 +268,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
     onRead()
   }
   function choose(saved?: Profile) {
-    detail(saved?.detailed === true)
+    detail(!saved || saved.detailed === true)
     setProfile(saved)
     setAccount(saved?.user ?? '')
     change(saved?.method ?? 'agent', saved)
@@ -304,9 +310,10 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
           Profile,
           'host' | 'port' | 'opnsenseVmid'
         > & { remember: boolean }
-        const saved = remember
-          ? profiles.find((p) => p.host === host.toLowerCase().replace(/\.$/, '') && p.port === port)
-          : undefined
+        const saved =
+          remember || result.access
+            ? profiles.find((p) => p.host === host.toLowerCase().replace(/\.$/, '') && p.port === port)
+            : undefined
         if (saved) setProfile(saved)
         onRead(
           { ...data, requestedVmid: opnsenseVmid },
@@ -452,10 +459,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
             {method !== 'once' && (
               <label className="ssh-check">
                 <input type="checkbox" name="remember" defaultChecked />
-                {l(
-                  'Mémoriser ce profil après une lecture réussie',
-                  'Remember this profile after a successful read',
-                )}
+                {l('Mémoriser ce profil pour gérer le nœud', 'Save this profile to manage the node')}
               </label>
             )}
           </form>
@@ -707,13 +711,17 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
         <div>
           <small className="actions">
             <ShieldCheck size={16} />
-            {l('Commande unique en lecture seule', 'Single read-only command')}
+            {l('Commande de connexion', 'Connection command')}
           </small>
           <code>{detailed ? reportCommand : inventoryCommand}</code>
         </div>
         <button form="ssh-connect" className="primary" type="submit" disabled={!ready || !!adding}>
           {busy ? <RefreshCw size={16} /> : <Check size={16} />}
-          {busy ? l('Vérification…', 'Checking…') : l('Lire l’inventaire', 'Read inventory')}
+          {busy
+            ? l('Vérification…', 'Checking…')
+            : method === 'once'
+              ? l('Lire l’inventaire', 'Read inventory')
+              : l('Connecter le nœud', 'Connect node')}
         </button>
       </div>
     </fieldset>

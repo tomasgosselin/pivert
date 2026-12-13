@@ -176,20 +176,37 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
         ? appliances(tab).map(({ id, profile }) => ({ id, origin: profile.origin }))
         : []
     },
+    firewallCount() {
+      return db.prepare('SELECT count(*) AS n FROM appliances').get().n
+    },
     firewall(tab, id) {
       const saved = appliances(tab).find((item) => item.id === id)
       requireValue(saved, 'missing')
       touch()
       return saved.profile
     },
-    rememberFirewall(tab, profile) {
-      const items = appliances(tab)
-      requireValue(items.length < 16, 'full')
-      requireValue(!items.some((x) => x.profile.origin === profile.origin), 'duplicate')
-      const id = randomBytes(16).toString('hex')
-      db.prepare('INSERT INTO appliances VALUES (?,1,?)').run(id, seal(key, [profile], scope(id)))
-      touch()
-      return id
+    rememberFirewall(tab, profile, replace) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const items = appliances(tab)
+        const previous = items.find((x) => x.profile.origin === profile.origin)
+        if (replace !== undefined) {
+          requireValue(previous && previous.id === replace, 'changed')
+          db.prepare('DELETE FROM appliances WHERE id=?').run(replace)
+        } else {
+          requireValue(!previous, 'duplicate')
+          requireValue(items.length < 16, 'full')
+        }
+        // Rotation invalidates old sessions. Never substitute credentials under a live plan.
+        const id = randomBytes(16).toString('hex')
+        db.prepare('INSERT INTO appliances VALUES (?,1,?)').run(id, seal(key, [profile], scope(id)))
+        db.exec('COMMIT')
+        touch()
+        return id
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
     },
     forgetFirewall(tab, id) {
       requireValue(

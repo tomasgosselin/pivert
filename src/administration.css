@@ -1,3 +1,178 @@
+.pve-link {
+  text-decoration: none;
+}
+.inv-overview .panel-head h2 {
+  flex-wrap: wrap;
+}
+.inv-overview .panel-head .secondary {
+  min-height: 31px;
+  height: 31px;
+  padding-inline: 9px;
+}
+.provision {
+  padding: clamp(16px, 2.1vw, 30px);
+  gap: 20px;
+}
+.provision .adm-tabs button,
+.app-options button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+.provision .adm-tabs {
+  flex-wrap: wrap;
+}
+.provision .adm-tabs button {
+  min-width: 120px;
+  padding: 11px 6px;
+}
+.app-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+  gap: 8px;
+}
+.app-options button {
+  justify-content: flex-start;
+  border-radius: 8px;
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 550;
+  min-height: 44px;
+  padding: 10px 12px;
+}
+.app-options button:hover,
+.app-options button[aria-pressed='true'] {
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.provision input,
+.provision select {
+  min-width: 0;
+  max-width: 100%;
+}
+.provision label {
+  min-width: 0;
+}
+.quick-connect .actions {
+  align-items: flex-end;
+  gap: 14px;
+}
+.quick-connect .actions label {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 190px;
+}
+.quick-connect .actions button.link {
+  min-height: 38px;
+}
+.guest-actions .guest-summary-state {
+  display: none;
+}
+.adm-panel summary svg {
+  display: inline;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.guest-foot,
+.guest-actions .adm-tabs,
+.guest-row {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.guest-foot {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+}
+.guest-row {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.guest-row .secondary {
+  min-height: 31px;
+  height: 31px;
+  padding-inline: 9px;
+}
+.guest-actions .adm-tabs button {
+  flex: 1 0 auto;
+  padding-inline: 10px;
+}
+.guest-actions .adm-result,
+.guest-actions .adm-stack,
+.guest-actions .adm-form {
+  max-width: 100%;
+}
+.guest-actions .split {
+  flex-wrap: wrap;
+}
+.guest-actions .actions {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.guest-actions .actions > * {
+  max-width: 100%;
+  white-space: normal;
+}
+.guest-actions input,
+.guest-actions select {
+  min-width: 0;
+  max-width: 100%;
+}
+.guest-actions summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  margin-block: 8px;
+}
+dialog.wide:has(.guest-actions) {
+  width: min(780px, calc(100% - 28px));
+}
+@media (max-width: 590px) {
+  .modal-foot:has(.guest-foot) {
+    max-height: 23dvh;
+    overflow: auto;
+  }
+  .guest-foot {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .guest-foot .primary,
+  .guest-foot .secondary {
+    white-space: normal;
+    height: auto;
+    min-height: 36px;
+    font-size: 12px;
+    padding: 5px;
+  }
+  .guest-foot .primary {
+    order: -1;
+  }
+  .guest-foot svg {
+    display: none;
+  }
+  .guest-foot button {
+    flex: 1 0 auto;
+    white-space: normal;
+    max-width: 100%;
+  }
+  .guest-actions .adm-tabs button {
+    font-size: 12px;
+  }
+}
+.adm-feedback:empty {
+  display: none;
+}
+.adm-feedback [role='status'] {
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
 .adm-form,
 .adm-panel,
 .adm-stack,
@@ -149,7 +324,7 @@
     max-width: 100%;
   }
 }
-@media (max-height: 920px) and (min-width: 800px) {
+@media (max-height: 1020px) and (min-width: 800px) {
   .nav-group {
     margin-top: 17px;
   }

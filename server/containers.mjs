@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { requireValue, SshError } from './ssh-keys.mjs'
-import { collect, execute } from './ssh-session.mjs'
+import { collect, execute, quote } from './ssh-session.mjs'
 
 const pct = '/usr/sbin/pct'
 const digest = (value) => createHash('sha256').update(value).digest('hex')
-const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'"
 const fileLimit = 256 * 1024
 const long = { timeout: 600000 }
 const changes = [
@@ -23,7 +22,7 @@ const changes = [
   'save',
 ]
 const reads = ['status', 'docker', 'logs', 'edit', 'validate']
-const isImage = (value) =>
+export const isImage = (value) =>
   typeof value === 'string' &&
   value.length <= 512 &&
   /^(?:[a-zA-Z0-9.-]+(?::\d{1,5})?\/)?[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*(?::[\w][\w.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/.test(

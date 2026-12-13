@@ -4,6 +4,8 @@ import { reportCommand } from '../src/host.ts'
 import { command, normalize } from './inventory.mjs'
 import { SshError, fingerprint } from './ssh-keys.mjs'
 
+export const quote = (value) => "'" + String(value).replaceAll("'", "'\\''") + "'"
+
 // Inventory, management and PTYs share one host check and one selected signer.
 export function connect(target, signer) {
   return new Promise((resolve, reject) => {

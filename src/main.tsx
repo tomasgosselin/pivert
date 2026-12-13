@@ -2,7 +2,8 @@ import { useLibrary } from './useLibrary.tsx'
 import { tr } from './messages.ts'
 import { Gate, UserContext, RuntimeContext } from './Gate.tsx'
 import { GuestDetails, InventoryView, sourceName } from './Inventory.tsx'
-import { useHost } from './useHost.tsx'
+import { useHost, type Host } from './useHost.tsx'
+import type { RuleSeed } from './Opnsense.tsx'
 import { HostPicker } from './HostPicker.tsx'
 import type { Library } from './useLibrary.tsx'
 import { lazy, Suspense, useContext, useState, useEffect, useRef, useLayoutEffect } from 'react'
@@ -78,12 +79,13 @@ const SSH = lazy(() => import('./ssh.tsx'))
 const Opnsense = lazy(() => import('./Opnsense.tsx'))
 const Administration = lazy(() => import('./Administration.tsx'))
 const Containers = lazy(() => import('./Containers.tsx'))
+const Provision = lazy(() => import('./Provision.tsx'))
 const personal = (page: Page) => ['containers', 'terminal', 'opnsense', 'updates'].includes(page)
 const storageKey = 'pve-manager.demo.v1'
 const groups: [string, Page[]][] = [
-  ['Infrastructure', ['home', 'projects', 'explore', 'instances', 'storage']],
-  ['Réseau', ['map', 'zones', 'firewall', 'opnsense']],
-  ['Administration', ['ssh', 'containers', 'terminal', 'updates']],
+  ['Infrastructure', ['home', 'instances', 'catalog', 'containers', 'terminal', 'storage']],
+  ['Réseau', ['map', 'zones', 'explore', 'firewall', 'opnsense']],
+  ['Administration', ['projects', 'ssh', 'updates']],
 ]
 const demoGroups: [string, Page[]][] = [
   ['Simulation', ['home', 'instances', 'catalog']],
@@ -185,36 +187,37 @@ function Sidebar({
         <ChevronsUpDown size={15} />
       </button>
       <nav>
-        {(demo ? demoGroups : groups)
-          .filter(([, items]) => !team || !items.includes('ssh'))
-          .map(([group, items]) => (
-            <div className="nav-group" key={group}>
-              <div className="nav-title">{tr(group)}</div>
-              {items
-                .filter((key) => ssh || !personal(key))
-                .map((key) => {
-                  const Icon = icons[key]
-                  return (
-                    <button
-                      key={key}
-                      title={pages[key]}
-                      aria-label={pages[key]}
-                      aria-current={page === key ? 'page' : undefined}
-                      onClick={() => {
-                        focus('')
-                        go(key)
-                      }}
-                    >
-                      <Icon size={18} />
-                      <span>{pages[key]}</span>
-                      {key === 'instances' && (demo || map) && (
-                        <small>{demo ? lab.instances.length : map?.report.guests.length}</small>
-                      )}
-                    </button>
-                  )
-                })}
-            </div>
-          ))}
+        {(demo ? demoGroups : groups).map(([group, items]) => (
+          <div className="nav-group" key={group}>
+            <div className="nav-title">{tr(group)}</div>
+            {items
+              .filter(
+                (key) =>
+                  (!team || key !== 'ssh') && (ssh || (!personal(key) && (demo || key !== 'catalog'))),
+              )
+              .map((key) => {
+                const Icon = icons[key]
+                return (
+                  <button
+                    key={key}
+                    title={pages[key]}
+                    aria-label={pages[key]}
+                    aria-current={page === key ? 'page' : undefined}
+                    onClick={() => {
+                      focus('')
+                      go(key)
+                    }}
+                  >
+                    <Icon size={18} />
+                    <span>{pages[key]}</span>
+                    {key === 'instances' && (demo || map) && (
+                      <small>{demo ? lab.instances.length : map?.report.guests.length}</small>
+                    )}
+                  </button>
+                )
+              })}
+          </div>
+        ))}
       </nav>
       <div className="sidebar-bottom">
         <button
@@ -298,7 +301,7 @@ function SearchDialog({ demo, board }: { demo: boolean; board: Board }) {
     ...items,
     ...(demo ? demoGroups : groups)
       .flatMap(([, keys]) => keys)
-      .filter((id) => (!team || id !== 'ssh') && (ssh || !personal(id)))
+      .filter((id) => (!team || id !== 'ssh') && (ssh || (!personal(id) && (demo || id !== 'catalog'))))
       .map((id) => ({
         title: pages[id],
         detail: 'Page',
@@ -349,11 +352,13 @@ function ArrowIcon() {
 }
 function Dialogs({
   popup: p,
+  host,
   library,
   demo,
   switchMode,
 }: {
   popup: Popup
+  host: Host
   library: Library
   demo: boolean
   switchMode: (demo: boolean, page?: Page) => void
@@ -374,7 +379,7 @@ function Dialogs({
     case 'search':
       return <SearchDialog demo={demo} board={board} />
     case 'guest':
-      return <GuestDetails board={board} id={p.id} />
+      return <GuestDetails key={p.id} board={board} id={p.id} host={host} keys={p.keys} nic={p.nic} />
     case 'event':
       return (
         <Shell title={lab.events[p.index].title} kicker={tr('Historique · Simulation')}>
@@ -388,8 +393,8 @@ function Dialogs({
         <Shell title={tr('Prendre en main PiVErt')}>
           <Notice>
             {l(
-              'Ouvre un projet dans Mon parc, importe un relevé ou lis ton hôte en SSH. Enregistre la carte pour retrouver cet inventaire au prochain démarrage.',
-              'Open a project in My fleet, import a report or read a host over SSH. Save your map to keep this inventory for next time.',
+              'Connecte ton nœud en SSH. Dans Instances, ouvre Gérer pour changer les ressources ou le réseau, ajouter une clé et ouvrir la console. Le Catalogue crée une VM, un CT ou installe une application.',
+              'Connect your node over SSH. Under Instances, use Manage to edit resources or networking, authorize a key or open a console. Use the catalog to create a VM, a CT or install an app.',
             )}
           </Notice>
           <button className="option" onClick={() => switchMode(false, 'explore')}>
@@ -468,6 +473,7 @@ function App() {
   const user = useContext(UserContext)
   const { ssh } = useContext(RuntimeContext)
   const [adminGuest, selectGuest] = useState<number>()
+  const [seed, preFill] = useState<RuleSeed>()
   const [lang, changeLang] = useState(language)
   useLayoutEffect(() => {
     setLanguage(lang)
@@ -518,8 +524,9 @@ function App() {
     if (location.hash !== hash) location.hash = hash
     window.scrollTo(0, 0)
   }
-  const go = (next: Page, guestId?: number) => {
-    selectGuest(next === 'terminal' || next === 'containers' ? guestId : undefined)
+  const go = (next: Page, guestId?: number, rule?: RuleSeed) => {
+    preFill(next === 'opnsense' ? rule : undefined)
+    selectGuest(next === 'terminal' || next === 'containers' || next === 'catalog' ? guestId : undefined)
     navigate(next, demo)
   }
   const switchMode = (simulation: boolean, next: Page = 'home') => {
@@ -660,7 +667,11 @@ function App() {
             ) : (
               <button className="mode ssh-mode" onClick={() => open({ type: 'host' })}>
                 <ShieldCheck size={15} />
-                {page === 'ssh' || board.origin === 'ssh' ? tr('Lecture seule') : tr('Carte locale')}
+                {activeHost.profile?.access
+                  ? l('Hôte connecté', 'Connected host')
+                  : page === 'ssh'
+                    ? 'SSH'
+                    : tr('Carte locale')}
               </button>
             )}
             {!user && (
@@ -724,9 +735,20 @@ function App() {
               {page === 'projects' ? (
                 <Projects library={library} />
               ) : diagnostic ? (
-                <Diagnostics storage={page === 'storage'} board={board} update={setBoard} />
+                <Diagnostics
+                  storage={page === 'storage'}
+                  board={board}
+                  update={setBoard}
+                  host={activeHost}
+                  library={library}
+                />
               ) : page === 'explore' ? (
-                <Exploration board={board} update={setBoard} library={library} />
+                <Exploration
+                  board={board}
+                  update={setBoard}
+                  library={library}
+                  live={!!activeHost.profile?.access}
+                />
               ) : page === 'ssh' ? (
                 <SSH host={activeHost} library={library} />
               ) : personal(page) && !ssh ? (
@@ -737,7 +759,9 @@ function App() {
                   )}
                 </Notice>
               ) : page === 'opnsense' ? (
-                <Opnsense />
+                <Opnsense seed={seed} />
+              ) : page === 'catalog' && !demo && ssh ? (
+                <Provision key={adminGuest} guestId={adminGuest} board={board} host={activeHost} />
               ) : page === 'containers' ? (
                 <Containers
                   key={(activeHost.profile?.access ?? '') + '-' + adminGuest}
@@ -780,7 +804,17 @@ function App() {
             update={setBoard}
           />
         )}
-        {popup && <Dialogs popup={popup} library={library} demo={demo} switchMode={switchMode} />}
+        {popup && (
+          <Suspense fallback={null}>
+            <Dialogs
+              popup={popup}
+              library={library}
+              host={activeHost}
+              demo={demo}
+              switchMode={switchMode}
+            />
+          </Suspense>
+        )}
         {message && (
           <div className="toast" role="status">
             <Check size={16} />

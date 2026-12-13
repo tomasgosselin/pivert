@@ -1,4 +1,5 @@
 import { tr } from './messages.ts'
+import type { RuleSeed } from './Opnsense.tsx'
 import { l } from './locale.ts'
 import { createContext, useContext, useEffect, useRef, type ReactNode, type CSSProperties } from 'react'
 import { Box, Cloud, Database, Globe, House, Layers, Shield, X } from 'lucide-react'
@@ -79,7 +80,7 @@ export const pages = {
 } as const
 export type Page = keyof typeof pages
 export type Popup =
-  | { type: 'guest'; id: number }
+  | { type: 'guest'; id: number; keys?: boolean; nic?: string }
   | { type: 'deploy'; app?: string; zone?: string; edit?: Instance }
   | { type: 'zone'; zone?: Zone }
   | { type: 'instance'; item: Instance }
@@ -91,7 +92,7 @@ export type UI = {
   lab: Lab
   open: (popup: Popup | null) => void
   save: (lab: Lab, message?: string) => void
-  go: (page: Page, guestId?: number) => void
+  go: (page: Page, guestId?: number, rule?: RuleSeed) => void
   deploy: (app?: string, zone?: string) => void
   inspect: (item: Instance) => void
   notify: (message: string) => void

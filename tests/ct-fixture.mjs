@@ -19,6 +19,20 @@ export async function ctFixture() {
     host: 'pve-lab',
     name: 'services-web',
     power: 'running',
+    vm: 'running',
+    qga: true,
+    keys: [],
+    cfg: {
+      cores: 2,
+      memory: 2048,
+      onboot: 0,
+      swap: 512,
+      digest: 'a'.repeat(40),
+      net0: 'name=eth0,bridge=vmbr0,ip=10.1.1.2/24,gw=10.1.1.1,hwaddr=AA:BB:CC:DD:EE:FF,ip6=auto,rate=10,tag=10',
+      rootfs: 'local-lvm:vm-121-disk-0,size=32G',
+      cipassword: 'private-setting',
+    },
+    snapshots: [],
     pty: [],
     input: '',
     closed: 0,
@@ -46,12 +60,49 @@ export async function ctFixture() {
             maxdisk: 32 * 2 ** 30,
           },
           { type: 'lxc', node: state.host, vmid: 122, name: 'archive', status: 'stopped' },
-          { type: 'qemu', node: state.host, vmid: 150, name: 'vm-lab', status: 'running' },
+          { type: 'qemu', node: state.host, vmid: 150, name: 'vm-lab', status: state.vm },
+          ...(state.extra ?? []),
           { type: 'lxc', node: state.host, vmid: 170, name: 'template', template: 1 },
         ]),
       ]
     if (cmd === '/usr/sbin/pct status 121') return ['status: ' + state.power + '\n']
     if (cmd === '/usr/sbin/pct status 122') return ['status: stopped\n']
+    if (cmd === '/usr/sbin/qm status 150') return ['status: ' + state.vm + '\n']
+    if (/^\/usr\/sbin\/qm (start|shutdown|reboot) 150$/.test(cmd)) {
+      state.vm = cmd.includes('shutdown') ? 'stopped' : 'running'
+      return ['']
+    }
+    if (
+      cmd.startsWith('/usr/sbin/qm guest exec 150 ') ||
+      (cmd.startsWith('/usr/sbin/pct exec 121 -- ') && input.startsWith('account='))
+    ) {
+      const vm = cmd.includes('qm guest')
+      if (vm && !state.qga) return ['', 1]
+      const outcome = state.keys.includes(input) ? 'already' : 'added'
+      if (outcome === 'added') state.keys.push(input)
+      return [vm ? JSON.stringify({ exited: 1, exitcode: 0, 'out-data': outcome }) : outcome]
+    }
+    if (cmd.startsWith('/usr/bin/pvesh get ') && cmd.includes('/config'))
+      return [JSON.stringify(state.cfg)]
+    if (cmd.startsWith('/usr/bin/pvesh get ') && cmd.includes('/snapshot'))
+      return [JSON.stringify(state.snapshots)]
+    if (cmd.includes(' snapshot ')) {
+      state.snapshots.push({ name: cmd.split("'")[1] })
+      return ['']
+    }
+    if (cmd.includes(' set ') && cmd.includes('--digest ' + state.cfg.digest)) {
+      for (const [, key, value] of cmd.matchAll(
+        /--(cores|swap|memory|onboot|net\d+|agent) '?([^' ]+)'?/g,
+      )) {
+        state.cfg[key] = /^\d+$/.test(value) ? Number(value) : value
+      }
+      state.cfg.digest = sha(JSON.stringify(state.cfg)).slice(0, 40)
+      return ['']
+    }
+    if (state.custom) {
+      const reply = state.custom(cmd, input)
+      if (reply) return reply
+    }
     if (/^\/usr\/sbin\/pct (start|shutdown|reboot) 121$/.test(cmd)) {
       state.power = cmd.includes('shutdown') ? 'stopped' : 'running'
       return ['']

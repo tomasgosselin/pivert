@@ -146,6 +146,7 @@ export default function Containers({
           guest={guest}
           profile={profile}
           access={access}
+          host={host}
           busy={busy}
           work={work}
         />
@@ -155,12 +156,14 @@ export default function Containers({
 }
 
 function Management({
+  host,
   guest,
   profile,
   access,
   busy,
   work,
 }: {
+  host: Host
   guest: Guest
   profile: ReadProfile
   access: string
@@ -168,6 +171,7 @@ function Management({
   work: (message: string) => void
 }) {
   const target = { access, id: guest.id }
+  const { open, go } = useUI()
   const [live, setLive] = useState<State>()
   const [docker, show] = useState<Docker>()
   const [readAt, stamp] = useState<number>()
@@ -199,6 +203,8 @@ function Management({
   }
   function update(state: State) {
     setLive(state)
+    if (state.state !== guest.metrics?.status)
+      host.updateGuest(guest.id, { metrics: { status: state.state } })
     if (state.state !== 'running') show(undefined)
   }
   async function detect() {
@@ -242,6 +248,19 @@ function Management({
             <div className="adm-stack">
               <h2>
                 {guest.name} <span className="tag neutral">LXC · {guest.id}</span>
+                <button className="link" onClick={() => open({ type: 'guest', id: guest.id })}>
+                  {l('Gérer', 'Manage')}
+                </button>
+                <button
+                  className="link"
+                  onClick={() => open({ type: 'guest', id: guest.id, keys: true })}
+                >
+                  <KeyRound size={15} />
+                  {l('Clé SSH', 'SSH key')}
+                </button>
+                <button className="link" onClick={() => go('catalog', guest.id)}>
+                  {l('Installer une application', 'Install an app')}
+                </button>
               </h2>
               <div className="actions">
                 {state === 'stopped' || running ? (

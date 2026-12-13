@@ -1,4 +1,4 @@
-import { useState, useContext } from 'react'
+import { useState, useContext, lazy } from 'react'
 import {
   ArrowRight,
   Box,
@@ -19,6 +19,8 @@ import {
   Shield,
   SquareTerminal,
   Upload,
+  SlidersHorizontal,
+  Plus,
 } from 'lucide-react'
 import { l, locale } from './locale.ts'
 import { tr } from './messages.ts'
@@ -39,6 +41,9 @@ import { size } from './FleetStats.tsx'
 import { ImportReport } from './explore.tsx'
 import type { Library } from './useLibrary.tsx'
 import { RefreshHost, type Host } from './useHost.tsx'
+import { QuickConnect } from './QuickConnect.tsx'
+import { ProxmoxLink } from './ProxmoxLink.tsx'
+const GuestActions = lazy(() => import('./GuestActions.tsx'))
 
 const percent = (v?: number) =>
   v == null ? '—' : v.toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 1 })
@@ -85,21 +90,38 @@ function GuestButton({ guest, detail }: { guest: Guest; detail?: string }) {
   )
 }
 
-export function GuestDetails({ board, id }: { board: Board; id: number }) {
+export function GuestDetails({
+  board,
+  id,
+  host,
+  keys,
+  nic,
+}: {
+  board: Board
+  id: number
+  host: Host
+  keys?: boolean
+  nic?: string
+}) {
   const { ssh } = useContext(RuntimeContext)
   const guest = board.report.guests.find((g) => g.id === id)
-  const { go } = useUI()
+  const { go, open } = useUI()
+  const [busy, work] = useState(false)
+  const live = ssh && host.profile?.access && board.origin === 'ssh' && !board.report.sample
   if (!guest) return null
-  const m = guest.metrics
   const ports = placements({ ...board, report: { ...board.report, guests: [guest] }, gateway: null })
   return (
     <Shell
       title={guest.name}
       kicker={board.report.name + ' · ' + guest.kind + ' ' + id}
       wide
+      onClose={() => {
+        if (!busy) open(null)
+      }}
       footer={
-        <>
-          {ssh && guest.kind === 'CT' && board.origin === 'ssh' && !board.report.sample && (
+        <fieldset className="guest-foot" disabled={busy}>
+          {live && !busy && <ProxmoxLink host={host} guest={guest} node={board.report.name} />}
+          {live && guest.kind === 'CT' && (
             <button className="primary" onClick={() => go('containers', id)}>
               <Container size={15} />
               {l('Gérer le CT et Docker', 'Manage CT and Docker')}
@@ -115,11 +137,43 @@ export function GuestDetails({ board, id }: { board: Board; id: number }) {
             <Network size={15} />
             {pages.map}
           </button>
-        </>
+        </fieldset>
       }
     >
+      {live ? (
+        <GuestActions
+          host={host}
+          guest={guest}
+          board={board}
+          keys={keys}
+          nic={nic}
+          busy={busy}
+          work={work}
+        >
+          <GuestSummary guest={guest} board={board} ports={ports} />
+        </GuestActions>
+      ) : (
+        <>
+          {ssh && !board.report.sample && board.origin !== 'drawing' && board.origin !== 'example' && (
+            <button className="primary" onClick={() => go('ssh')}>
+              <KeyRound size={15} />
+              {l('Connecter le nœud pour gérer cette instance', 'Connect the node to manage this guest')}
+            </button>
+          )}
+          <GuestSummary guest={guest} board={board} ports={ports} />
+        </>
+      )}
+    </Shell>
+  )
+}
+function GuestSummary({ guest, board, ports }: { guest: Guest; board: Board; ports: Placement[] }) {
+  const { id, metrics: m } = guest
+  return (
+    <>
       <div className="split">
-        <State guest={guest} />
+        <span className="guest-summary-state">
+          <State guest={guest} />
+        </span>
         {id === board.gateway && <span className="tag blue">OPNsense</span>}
         <span>
           CPU · {percent(m?.cpu)}
@@ -156,7 +210,7 @@ export function GuestDetails({ board, id }: { board: Board; id: number }) {
             : tr('Configuration non lue')}
         </p>
       )}
-    </Shell>
+    </>
   )
 }
 
@@ -171,8 +225,8 @@ function Start({ library }: { library: Library }) {
             icon: KeyRound,
             title: pages.ssh,
             text: l(
-              'Lire les ressources de ton nœud Proxmox et ses interfaces.',
-              'Read resources and interfaces from your Proxmox node.',
+              'Administrer les CT, VM, clés et services Docker de ton nœud.',
+              'Manage your node’s CTs, VMs, keys and Docker services.',
             ),
             start: () => go('ssh'),
           },
@@ -230,7 +284,7 @@ function Start({ library }: { library: Library }) {
   )
 }
 
-function Overview({ board }: { board: Board }) {
+function Overview({ board, host }: { board: Board; host: Host }) {
   const { go } = useUI()
   const { report } = board
   const { guests, metrics: m, storage, firewall } = report
@@ -275,6 +329,13 @@ function Overview({ board }: { board: Board }) {
           <h2>
             <Server size={18} />
             {report.name}
+            <ProxmoxLink host={host} node={report.name} />
+            {host.profile?.access && (
+              <button className="secondary" onClick={() => go('terminal')}>
+                <SquareTerminal size={14} />
+                {l('Shell du nœud', 'Node shell')}
+              </button>
+            )}
           </h2>
           <div className="actions">
             {m?.status && (
@@ -334,8 +395,8 @@ function Overview({ board }: { board: Board }) {
   )
 }
 
-function Instances({ board, compact }: { board: Board; compact: boolean }) {
-  const { go } = useUI()
+function Instances({ board, compact, live }: { board: Board; compact: boolean; live: boolean }) {
+  const { go, open } = useUI()
   const [query, search] = useState('')
   const [kind, filter] = useState('')
   const [status, choose] = useState('')
@@ -407,6 +468,7 @@ function Instances({ board, compact }: { board: Board; compact: boolean }) {
                 <th>CPU</th>
                 <th>{tr('Mémoire')}</th>
                 <th>{l('Interfaces observées', 'Observed interfaces')}</th>
+                {live && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -437,6 +499,28 @@ function Instances({ board, compact }: { board: Board; compact: boolean }) {
                         ? tr('Aucune carte déclarée')
                         : tr('Configuration non lue')}
                   </td>
+                  {live && (
+                    <td>
+                      <div className="actions guest-row">
+                        <button
+                          className="secondary"
+                          onClick={() => open({ type: 'guest', id: g.id })}
+                          aria-label={l('Gérer ', 'Manage ') + g.name}
+                        >
+                          <SlidersHorizontal size={14} />
+                          {l('Gérer', 'Manage')}
+                        </button>
+                        <button
+                          className="icon-btn"
+                          title={l('Ajouter une clé publique', 'Add public key')}
+                          aria-label={l('Clé SSH de ', 'SSH key for ') + g.name}
+                          onClick={() => open({ type: 'guest', id: g.id, keys: true })}
+                        >
+                          <KeyRound size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -621,18 +705,31 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
                 {library.dirty && active ? ' *' : ''}
               </button>
             )}
-            <button className="primary" onClick={() => go('explore')}>
-              <Network size={15} />
-              {l('Explorer la carte', 'Explore map')}
-            </button>
+            {host.profile?.access && ['home', 'instances'].includes(page) ? (
+              <button className="primary" onClick={() => go('catalog')}>
+                <Plus size={16} />
+                {l('Créer ou installer', 'Create or install')}
+              </button>
+            ) : (
+              <button className="primary" onClick={() => go('explore')}>
+                <Network size={15} />
+                {l('Explorer la carte', 'Explore map')}
+              </button>
+            )}
           </>
         )}
       </Heading>
+      {ssh &&
+        !host.profile &&
+        !report.sample &&
+        (library.empty || board.origin === 'ssh' || board.origin === 'report') && (
+          <QuickConnect host={host} library={library} />
+        )}
       {library.empty ? (
         <Start library={library} />
       ) : (
         <>
-          {page === 'home' && <Overview board={board} />}
+          {page === 'home' && <Overview board={board} host={host} />}
           {host.error && (
             <Notice error>
               {host.error}{' '}
@@ -642,11 +739,22 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
           {missing > 0 && (
             <Notice>
               {missing}/{report.guests.length} ·{' '}
-              {l(
-                'Configurations non lues. Pour identifier les réseaux manquants, importe un relevé détaillé dans Exploration.',
-                'Unread configurations. Import a detailed report in Discovery to identify missing networks.',
+              {host.profile?.access ? (
+                <button
+                  className="link"
+                  disabled={host.busy}
+                  onClick={() => void host.refresh({ ...host.profile!, detailed: true }, () => {})}
+                >
+                  {l('Charger les cartes réseau et les disques', 'Load network adapters and disks')}
+                  <ChevronRight size={14} />
+                </button>
+              ) : (
+                l(
+                  'Configurations non lues. Importe un relevé détaillé ou connecte le nœud.',
+                  'Unread configurations. Import a detailed report or connect the node.',
+                )
               )}
-              {board.origin === 'ssh' && (
+              {!host.profile && board.origin === 'ssh' && (
                 <button className="link" onClick={() => go('ssh')}>
                   {l('Relevé détaillé par SSH', 'Detailed inventory over SSH')}
                   <ChevronRight size={14} />
@@ -655,7 +763,12 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
             </Notice>
           )}
           {page === 'home' || page === 'instances' ? (
-            <Instances key={page} board={board} compact={page === 'home'} />
+            <Instances
+              key={page}
+              board={board}
+              compact={page === 'home'}
+              live={!!host.profile?.access && board.origin === 'ssh' && !report.sample}
+            />
           ) : (
             <Networks board={board} zones={page === 'zones'} />
           )}

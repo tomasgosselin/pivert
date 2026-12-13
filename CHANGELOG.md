@@ -1,5 +1,14 @@
 # Journal des versions de PiVErt
 
+## 2.4.0
+
+- **Vue d’ensemble → Connecter et gérer** réutilise un profil SSH enregistré. La liste des instances, la carte et la recherche ouvrent la même fiche d’administration pour les CT et les VM.
+- Dans **Instances → Gérer**, démarre, éteins ou redémarre la machine. Modifie les ressources, le démarrage automatique, les interfaces et le VLAN. Crée un snapshot ou un clone complet. Depuis un écart sur le dessin, reprends la cible dans l’éditeur réseau avant de l’appliquer. **Proxmox VE** ouvre l’interface complète dans une fenêtre Desktop dédiée.
+- **Clé SSH** accepte une clé publique de l’agent du poste, du coffre ou d’un fichier. PiVErt l’ajoute au compte Linux choisi dans un CT ou dans une VM équipée de QEMU Guest Agent. Les autorisations existantes sont conservées.
+- **Catalogue** crée un CT depuis un modèle ou une VM depuis un ISO du nœud. Il peut aussi installer une application Docker dans un CT neuf ou existant et préparer les champs d’une règle OPNsense.
+- **Règles OPNsense** enregistre par défaut les accès dans le coffre chiffré, avant le test de connexion. Il est possible de les sauvegarder hors ligne, de les renouveler et de les retrouver après redémarrage. L’activation ou désactivation d’une règle PiVErt et le rechargement du filtrage font l’objet d’une confirmation explicite.
+- Les parcours d’administration ont été vérifiés avec des serveurs SSH, Proxmox, Docker et OPNsense de test. L’ajout de clé a aussi été testé sur un fichier temporaire. La validation sur un hyperviseur et un pare-feu physiques reste à faire.
+
 ## 2.3.0
 
 - **Administration → Mises à jour** recherche la dernière version stable publiée sur GitHub. Une version candidate comme la 2.3.0-rc.4 peut passer à la 2.3.0 depuis ce menu. Le téléchargement donne la priorité au MSI s’il est disponible.

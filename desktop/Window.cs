@@ -86,9 +86,16 @@ internal sealed class Desktop : Form
 
     static bool ConsoleLink(Uri dest)
     {
+        if (AdminLink(dest)) return true;
         return dest.Scheme == "https" && dest.UserInfo.Length == 0 && dest.AbsolutePath == "/"
             && dest.Fragment == "#pivert-console"
             && Regex.IsMatch(dest.Query, @"^\?console=(shell&xtermjs=1&node=[A-Za-z0-9._-]{1,100}|(lxc&xtermjs|kvm&novnc)=1&node=[A-Za-z0-9._-]{1,100}&vmid=[1-9]\d{2,8})$");
+    }
+
+    static bool AdminLink(Uri dest)
+    {
+        return dest.Scheme == "https" && dest.UserInfo.Length == 0 && dest.AbsolutePath == "/" && dest.Query.Length == 0
+            && Regex.IsMatch(dest.Fragment, @"^#pivert-admin-(node-[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}|(lxc|qemu)-[1-9][0-9]{2,8})$");
     }
 
     // The remote UI gets an InPrivate profile, separate from PiVErt's local
@@ -97,6 +104,11 @@ internal sealed class Desktop : Form
     {
         var authority = dest.GetLeftPart(UriPartial.Authority);
         var url = dest.GetLeftPart(UriPartial.Query);
+        bool admin = AdminLink(dest);
+        if (admin) {
+            string[] resource = dest.Fragment.Substring("#pivert-admin-".Length).Split(new char[] {'-'}, 2);
+            url = authority + "/#v1:0:=" + resource[0] + "%2F" + resource[1] + ":4:::::::";
+        }
         var window = new Form {
             Text = "PiVErt · Proxmox VE · " + authority, Icon = Icon,
             StartPosition = FormStartPosition.CenterParent, Size = Size, MinimumSize = new Size(640, 440)
@@ -132,7 +144,8 @@ internal sealed class Desktop : Form
             web.FrameNavigationStarting += restrict;
             bar.Items.Add(new ToolStripSeparator());
             bar.Items.Add("Proxmox VE", null, (s, e) => web.Navigate(authority + "/"));
-            bar.Items.Add("Console", null, (s, e) => web.Navigate(url));
+            bar.Items.Add(admin ? "PiVErt · " + dest.Fragment.Substring("#pivert-admin-".Length) : "Console", null, (s, e) => web.Navigate(url));
+            bar.Items.Add("↻", null, (s, e) => web.Reload());
             if (test) {
                 if (!web.Profile.IsInPrivateModeEnabled) throw new InvalidOperationException();
                 window.Close();
@@ -215,6 +228,9 @@ internal sealed class Desktop : Form
                 result = 22;
                 var mock = new Uri("https://pve.example.invalid:8006/?console=kvm&novnc=1&node=lab&vmid=150#pivert-console");
                 if (!ConsoleLink(mock)) throw new InvalidDataException();
+                if (!ConsoleLink(new Uri("https://pve.example.invalid:8006/#pivert-admin-node-pve-lab")) ||
+                    !AdminLink(new Uri("https://pve.example.invalid:8006/#pivert-admin-lxc-121")) ||
+                    AdminLink(new Uri("https://pve.example.invalid:8006/?bad#pivert-admin-qemu-150"))) throw new InvalidDataException();
                 await OpenConsole(mock, env);
                 for (int i = 0; i < 120; i++)
                 {

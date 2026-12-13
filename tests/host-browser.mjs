@@ -72,8 +72,8 @@ try {
     })),
   }
   f.auth.output = JSON.stringify(inventory)
-  await click('Lire l’inventaire')
-  await page.getByText('Hôte actif', { exact: true }).waitFor()
+  await click('Connecter le nœud')
+  await button('Gérer atlas-lab').waitFor()
   assert.deepEqual(f.events.commands, [reportCommand])
   await nav('Vue d’ensemble')
   await button('atlas-lab').waitFor()
@@ -149,7 +149,7 @@ try {
   await main.getByText(/Atelier 16 · r1/).waitFor()
   await nav('Connexion SSH')
   assert.ok(await page.getByLabel('Relevé détaillé par SSH').isChecked())
-  await click('Lire l’inventaire')
+  await click('Connecter le nœud')
   await main.getByText(/La carte détaillée reste active/).waitFor()
   assert.equal(await button('Actualiser la carte active').count(), 0)
   await nav('Vue d’ensemble')

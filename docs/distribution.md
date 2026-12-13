@@ -31,10 +31,41 @@ Pour désinstaller la version MSI, ouvre **Paramètres Windows → Applications 
 
 L’application décompresse chaque version une seule fois sous `%LOCALAPPDATA%\PiVErt\versions`. Le profil d’interface WebView2 est conservé séparément sous `%LOCALAPPDATA%\PiVErt\WebView2`. Le serveur local ne reçoit aucune instruction de mise à jour automatique. Le MSI et les exécutables compilés localement ne sont pas signés par un éditeur.
 
+## Administrer un nœud
+
+Depuis **Vue d’ensemble → Connexion SSH**, renseigne le nœud et [vérifie son empreinte](../README.md#inventaire-ssh-facultatif). Sélectionne une identité de l’agent SSH du poste ou du coffre, coche **Mémoriser ce profil pour gérer le nœud** et clique sur **Connecter le nœud**. Un accès limité à la collecte ne permet pas de lancer les commandes d’administration. Utilise un compte autorisé à exécuter `pvesh`, `pct` et `qm` sur ce nœud. Les commandes personnelles par SSH concernent un hôte indépendant à la fois.
+
+Pour reprendre après une fermeture, choisis ton profil dans **Vue d’ensemble** et clique sur **Connecter et gérer**. Le coffre peut demander sa phrase secrète. Si tu as ouvert une carte d’un autre hôte, utilise **Autre connexion** pour choisir où ouvrir le nouvel inventaire. Une carte restaurée ou importée ne détient aucun accès à la machine.
+
+Dans **Instances**, clique sur **Gérer**. Tu peux aussi partir du nom sur la carte ou de la recherche. Vérifie le nœud, le VMID et le nom de la cible à la confirmation.
+
+- **Résumé** donne accès aux commandes de démarrage, d’arrêt propre et de redémarrage, à la console et aux outils du CT. L’icône d’actualisation relit l’état.
+- **Ressources** permet de régler les cœurs, la RAM et le démarrage automatique, ainsi que le swap d’un CT ou l’agent invité d’une VM. Certains changements nécessitent un arrêt complet puis un démarrage.
+- **Réseau** permet d’ajouter ou de modifier une interface, de choisir une zone, un bridge, un VLAN et le filtrage Proxmox. Pour un CT, on peut aussi régler l’IPv4 et la passerelle. Depuis un écart dans **Exploration**, clique sur **Vérifier et appliquer**, puis **Utiliser la cible**. Vérifie le port avant de confirmer le changement. Un déplacement sur le dessin seul reste local. Un changement de réseau peut interrompre les connexions.
+- **Snapshots et clone** liste les instantanés, en crée un ou fait un clone complet vers un VMID libre. Vérifie les capacités du stockage et les adresses du clone avant de le démarrer.
+- **Proxmox VE** ouvre l’administration officielle sur le nœud ou l’instance pour les autres opérations. Desktop utilise une fenêtre séparée. Connecte-toi avec ton compte Proxmox. L’adresse par défaut est `https://hôte:8006`. Pour la personnaliser, utilise **Shell et consoles**. Les identifiants SSH ne sont pas transmis à cette fenêtre.
+
+PiVErt compare la version de configuration avant d’écrire les ressources ou le réseau, puis relit le résultat. Si une tâche expire ou si le résultat reste incertain, vérifie la tâche côté Proxmox et actualise l’inventaire avant toute nouvelle tentative.
+
+### Ajouter une clé SSH
+
+1. Sur la ligne de l’instance en marche, choisis l’icône de clé ou **Gérer → Clé SSH**. Indique le compte Linux existant dans l’instance.
+2. Choisis une clé publique de l’**Agent SSH** du poste ou du **Coffre**. Tu peux aussi importer un fichier `.pub` ou coller une clé publique OpenSSH sur une ligne.
+3. Vérifie le compte, la clé et la cible puis clique sur **Ajouter la clé publique**. PiVErt ajoute la clé à `~/.ssh/authorized_keys` du compte. Il préserve les lignes existantes et signale une clé déjà présente, y compris si elle est soumise à des restrictions.
+
+Dans un CT, l’opération passe par [pct exec](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm) sur le nœud, sans connexion SSH préalable au CT. Dans une VM Linux, elle passe par [qm guest exec](https://github.com/proxmox/qemu-server/blob/master/src/PVE/CLI/qm.pm). Active QEMU Guest Agent dans les ressources de la VM et installe et démarre son service dans l’OS invité. L’ajout de clé n’installe pas le serveur SSH et ne change ni son port, ni sa politique d’accès.
+
+### Créer un CT ou une VM et installer une application
+
+1. Ouvre **Infrastructure → Catalogue**. Choisis **Nouveau CT**, **Nouvelle VM** ou **CT existant**. Pour une création, choisis un modèle LXC ou une image ISO déjà disponible sur le nœud et un stockage de destination. Règle le VMID, le nom, les ressources et le réseau. L’installation du système d’une nouvelle VM se poursuit dans sa console.
+2. Pour installer une application Docker, choisis son image et les ports. Les nouveaux CT sont non privilégiés. Avec une application, PiVErt active `nesting` et `keyctl` à la création. Sur un CT existant, vérifie la compatibilité Docker au préalable. L’option d’installation de `docker.io` nécessite Debian ou Ubuntu, APT et l’accès aux dépôts. Configure les volumes, comptes et secrets requis par l’application selon son image.
+3. Par défaut, le port TCP écoute sur `127.0.0.1` dans le CT. Publier sur toutes ses interfaces IPv4 peut rendre le service joignable immédiatement selon le filtrage existant. Vérifie les accès avant de le faire. Après l’installation, **Créer la règle OPNsense** reprend les paramètres renseignés pour préparer une règle distincte.
+4. Clique sur **Vérifier le plan** et confirme. Si seule une partie a réussi, l’instance créée reste en place. Vérifie son état, puis reprends depuis **CT existant** si nécessaire.
+
 ## CT et Docker
 
 1. En mode personnel, ouvre **Connexion SSH** avec ton accès d’administration habituel au nœud. Utilise l’agent ou le coffre, coche **Mémoriser ce profil** et ouvre le relevé lu dans cette fenêtre. Une carte restaurée, une clé à usage unique et `host.local.json` restent réservés à l’inventaire. Conserve les restrictions des clés dédiées à la collecte.
-2. Ouvre **Administration → CT et Docker** ou **Instances → nom du CT → Gérer le CT et Docker**. Vérifie le nœud, le nom et le VMID. L’icône d’actualisation relit l’état du CT. Les boutons de démarrage, de redémarrage et d’arrêt propre utilisent [pct](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm). L’état affiché sur la carte reste celui du dernier inventaire.
+2. Ouvre **Infrastructure → CT et Docker** ou **Instances → nom du CT → Gérer le CT et Docker**. Vérifie le nœud, le nom et le VMID. L’icône d’actualisation relit l’état du CT. Les boutons de démarrage, de redémarrage et d’arrêt propre utilisent [pct](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm). L’état affiché sur la carte reste celui du dernier inventaire.
 3. Sur un CT en marche, choisis **Détecter Docker**. PiVErt utilise `pct exec` avec le client Docker du CT. Vérifie que le client cible bien son moteur local. Les conteneurs arrêtés et les images sans tag apparaissent aussi. **Logs** lit les 100 dernières lignes sur demande. Elles peuvent contenir des informations confidentielles.
 4. **Images → Pull** télécharge une image. Pour un projet Compose, utilise **Compose → Pull** puis **Up** pour [appliquer les nouvelles images](https://docs.docker.com/reference/cli/docker/compose/up/). Chaque étape demande confirmation. **Redémarrer** relance les conteneurs existants. **Arrêter** conserve le projet et les volumes.
 
@@ -48,7 +79,7 @@ Les connexions utilisent l’empreinte du nœud et l’identité SSH du profil a
 
 ## Shell et consoles
 
-Dans **Administration → Shell et consoles**, sélectionne le nœud ou un CT, puis **Ouvrir la console intégrée**. Le [terminal interactif](https://xtermjs.org/docs/guides/using-addons/) utilise le profil SSH du relevé actif. Il faut un terminal autorisé sur le nœud et, pour un CT, les droits sur `pct enter`. Les commandes s’exécutent directement avec les droits de la session. Ferme la console pour te déconnecter. Le serveur ferme aussi la session après dix minutes sans saisie ou au verrouillage du coffre pour une clé du coffre.
+Dans **Infrastructure → Shell et consoles**, sélectionne le nœud ou un CT, puis **Ouvrir la console intégrée**. Le [terminal interactif](https://xtermjs.org/docs/guides/using-addons/) utilise le profil SSH du relevé actif. Il faut un terminal autorisé sur le nœud et, pour un CT, les droits sur `pct enter`. Les commandes s’exécutent directement avec les droits de la session. Ferme la console pour te déconnecter. Le serveur ferme aussi la session après dix minutes sans saisie ou au verrouillage du coffre pour une clé du coffre.
 
 Pour les [consoles officielles Proxmox](https://github.com/proxmox/pve-manager/blob/master/www/manager6/Utils.js), dont noVNC pour les VM, vérifie l’adresse HTTPS et le nom du nœud. **Ouvrir dans PiVErt** utilise une fenêtre Desktop avec un profil WebView2 privé distinct. Utilise **Proxmox VE** dans cette fenêtre pour te connecter puis **Console** pour revenir à l’instance. Les redirections vers une autre origine sont bloquées. Si ton fournisseur de connexion en a besoin, utilise **Dans le navigateur**. La console officielle utilise uniquement tes droits Proxmox. Depuis **Instances**, clique sur le nom puis **Console Proxmox** pour présélectionner un invité.
 
@@ -58,12 +89,12 @@ L’identifiant de la VM dans PiVErt sert à situer le routeur sur le schéma. L
 
 1. Dans **Système → Accès → Utilisateurs** sur OPNsense, choisis un compte dédié disposant des droits nécessaires au filtrage. Dans **Clés API**, crée une paire propre à PiVErt et garde le fichier téléchargé confidentiel. Le [guide officiel de création des clés](https://docs.opnsense.org/development/how-tos/api.html#creating-keys) détaille la procédure.
 2. Dans **Réseau → Règles OPNsense**, vérifie l’adresse HTTPS du pare-feu et importe le fichier `apikey.txt` ou remplis les deux champs manuellement. Pour une autorité privée, sélectionne son certificat public PEM de confiance. Pour un certificat autosigné, utilise le certificat public vérifié de l’appareil. Le nom du serveur doit correspondre. La validation TLS reste active.
-3. Pour conserver cet accès, déverrouille le coffre PiVErt ou crée-le, puis coche **Enregistrer cet accès dans le coffre chiffré** avant de te connecter. Sinon l’accès est temporaire. Chaque profil lie l’adresse, la clé API, le secret et le certificat éventuel. Le coffre est commun avec SSH et se verrouille après dix minutes d’inactivité. Les profils de pare-feu sont chiffrés séparément des clés SSH. Les projets et leurs exports ne contiennent pas ces accès.
+3. L’enregistrement dans le coffre est sélectionné par défaut. Saisis la phrase du coffre ou crée-le, puis clique sur **Enregistrer**. Avec **Tester et se connecter**, la sauvegarde précède le test réseau. Une erreur de connexion n’efface donc pas l’accès enregistré. Pour une session temporaire, décoche l’enregistrement. Après réouverture, déverrouille le coffre puis sélectionne l’adresse enregistrée. Pour renouveler la clé, saisis la même adresse et confirme son remplacement. Si une ancienne clé n’avait jamais été enregistrée, réimporte le fichier API. Le coffre commun avec SSH se verrouille après dix minutes d’inactivité. Les profils OPNsense y sont chiffrés séparément. Les projets et leurs exports ne contiennent pas ces accès.
 4. Choisis l’interface d’entrée, l’action, les IPv4 ou réseaux CIDR source et destination, le protocole TCP ou UDP et un port de destination. Vérifie les paramètres et le pare-feu cible dans l’aperçu. Il expire après deux minutes.
 5. **Créer la règle désactivée** ajoute une règle réelle via [l’API de filtrage](https://docs.opnsense.org/development/api/core/firewall.html). PiVErt vérifie le nom, envoie une seule création et relit le statut désactivé. En cas de réponse interrompue, vérifie la présence de la règle dans OPNsense avant toute nouvelle tentative.
-6. Dans OPNsense, vérifie la position de la règle, son interface et les autres modifications en attente avant d’activer la règle puis d’appliquer les changements. PiVErt ne recharge pas le pare-feu et ne modifie aucune règle existante.
+6. Pour activer ou désactiver une règle, ouvre **Règles PiVErt** et vérifie la cible. Après une création, tu peux aussi choisir directement **Activer la règle**. Vérifie l’ordre des règles, les changements en attente et ton accès d’administration avant de confirmer **Appliquer et recharger**. Le rechargement applique aussi les autres changements de filtrage en attente sur ce pare-feu.
 
-Le connecteur requiert les règles modernes de l’API de filtrage avec les actions `getRule`, `searchRule` et `addRule`. Les règles historiques et le NAT restent gérés dans OPNsense. Les consoles et ce connecteur sont réservés au mode personnel. La simulation et le fichier HTML autonome ne déclenchent aucune écriture.
+Le connecteur requiert les règles modernes de l’API de filtrage avec les actions `getRule`, `searchRule` et `addRule`, ainsi que `toggleRule` et `apply` pour le changement d’état. Les règles historiques et le NAT restent gérés dans OPNsense. Les consoles et ce connecteur sont réservés au mode personnel. La simulation et le fichier HTML autonome ne déclenchent aucune écriture.
 
 ### Passage à la graphie PiVErt
 

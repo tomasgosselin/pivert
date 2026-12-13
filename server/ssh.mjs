@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { collect, connect } from './ssh-session.mjs'
 import { checkAction, manage, verifyTarget } from './containers.mjs'
+import { checkGuestAction, guestAction } from './guests.mjs'
+import { checkProvision, provision } from './provision.mjs'
 import { terminals } from './terminal.mjs'
 import { parseEndpoint } from './inventory.mjs'
 import { dataDir, readBody } from './projects.mjs'
@@ -74,13 +76,43 @@ export function sshConnector({
         revoke((p) => !store.matches(p))
       }
       if (!store.matches(profile)) return { data }
-      // Only a live reading in its originating tab can address these CTs.
+      // Only a live reading in its originating tab can address these guests.
       // Keep neither a signer nor a raw report in the binding.
       const access = randomUUID()
       const cts = new Map(data.guests.filter((g) => g.kind === 'CT').map((g) => [g.id, g.name]))
       if (readings.size >= 32) readings.delete(readings.keys().next().value)
-      readings.set(access, { tab, profile, node: data.name, cts })
+      const guests = new Map(data.guests.map(({ id, name, kind }) => [id, { id, name, kind }]))
+      readings.set(access, { tab, profile, node: data.name, cts, guests })
       return { data, access }
+    } finally {
+      client.destroy()
+    }
+  }
+  async function guest(tab, body, deploy = false) {
+    const reading = readings.get(body.access)
+    requireValue(reading && reading.tab === tab && store.matches(reading.profile), 'changed')
+    const { profile, node } = reading
+    const target = reading.guests.get(body.id)
+    if (deploy) checkProvision(body)
+    else requireValue(target && target.kind === body.kind, 'changed')
+    const key = deploy ? undefined : checkGuestAction(body)
+    const client = await connect(profile, await select(tab, profile))
+    try {
+      const current = await collect(client, profile)
+      requireValue(current.name === node, 'changed')
+      function checkAccess() {
+        requireValue(store.matches(profile), 'changed')
+        if (profile.method === 'vault') store.check(tab)
+      }
+      checkAccess()
+      if (deploy) return await provision(client, reading, body, checkAccess)
+      requireValue(
+        current.guests.some(
+          (g) => g.id === target.id && g.kind === target.kind && g.name === target.name,
+        ),
+        'changed',
+      )
+      return await guestAction(client, node, target, body, key)
     } finally {
       client.destroy()
     }
@@ -113,6 +145,10 @@ export function sshConnector({
     action = action.slice('/api/ssh/'.length)
     let added, agents, result
     switch (action) {
+      case 'guest':
+        return guest(tab, body)
+      case 'provision':
+        return guest(tab, body, true)
       case 'ct':
         return admin(tab, body)
       case 'terminal/open':

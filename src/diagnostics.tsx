@@ -5,6 +5,9 @@ import { ImportReport } from './explore.tsx'
 import { type Board, type Report } from './exploration.ts'
 import { gib, capacity, freeSpace, type Firewall } from './host.ts'
 import { l, locale } from './locale.ts'
+import { ProxmoxLink } from './ProxmoxLink.tsx'
+import { RefreshHost, type Host } from './useHost.tsx'
+import type { Library } from './useLibrary.tsx'
 
 const space = (v: number | null) =>
   v == null ? '—' : (v / gib).toLocaleString(locale(), { maximumFractionDigits: 1 }) + l(' Gio', ' GiB')
@@ -294,10 +297,14 @@ function Filtering({ fw }: { fw?: Firewall }) {
   )
 }
 export function Diagnostics({
+  host,
+  library,
   board,
   update,
   storage,
 }: {
+  host: Host
+  library: Library
   board: Board
   update: (b: Board) => void
   storage: boolean
@@ -315,17 +322,21 @@ export function Diagnostics({
                 'Capacités et affectations du relevé d’Exploration.',
                 'Capacity and disk assignments from Discovery.',
               )
-            : l(
-                'Options Proxmox, iptables et nftables en lecture seule.',
-                'Read-only Proxmox, iptables and nftables summary.',
-              )
+            : l('Filtrage du nœud, iptables et nftables.', 'Node filtering, iptables and nftables.')
         }
       >
-        <button className="primary" onClick={() => toggle(true)}>
+        {host.profile?.access && (
+          <>
+            <RefreshHost host={host} library={library} />
+            <ProxmoxLink host={host} node={report.name} />
+          </>
+        )}
+        <button className={host.profile?.access ? 'secondary' : 'primary'} onClick={() => toggle(true)}>
           <Upload size={16} />
           {l('Importer un relevé', 'Import report')}
         </button>
       </Heading>
+      {host.error && <Notice error>{host.error}</Notice>}
       <div className="panel panel-head">
         <div className="actions">
           <Server size={17} />

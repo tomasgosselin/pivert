@@ -1,5 +1,6 @@
 import { randomUUID, X509Certificate } from 'node:crypto'
 import { isIPv4 } from 'node:net'
+import { isDeepStrictEqual } from 'node:util'
 import { request } from './pve.mjs'
 import { requireValue as check, SshError } from './ssh-keys.mjs'
 
@@ -60,7 +61,7 @@ function ruleFrom(input, interfaces) {
       /^[\p{L}\p{N}][\p{L}\p{N} ._()/+-]{0,89}$/u.test(description.trim()),
     'description',
   )
-  // Only additive, disabled rules. No activation, deletion or global reload.
+  // Always stage first. Activation and reload require a separate, one-use review.
   return {
     enabled: '0',
     interface: iface,
@@ -74,6 +75,30 @@ function ruleFrom(input, interfaces) {
     destination_port: String(port),
     description: 'PiVErt - ' + description.trim(),
   }
+}
+const validId = (id) => typeof id === 'string' && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id)
+const managed = (r) =>
+  typeof r?.description === 'string' &&
+  r.description.startsWith('PiVErt - ') &&
+  ['0', '1'].includes(String(r.enabled))
+function ruleField(raw) {
+  if (typeof raw === 'string' || typeof raw === 'number') return String(raw)
+  return Object.entries(raw ?? {})
+    .filter(([, v]) => Number(v?.selected) === 1)
+    .map(([id]) => id)
+    .join(', ')
+}
+function details(rule) {
+  const fields = [
+    'interface',
+    'action',
+    'direction',
+    'protocol',
+    'source_net',
+    'destination_net',
+    'destination_port',
+  ]
+  return Object.fromEntries(fields.map((k) => [k, ruleField(rule[k])]))
 }
 async function available(call) {
   const { rule } = await call('getRule')
@@ -127,7 +152,13 @@ export function opnsense(send = request) {
     async handle(action, tab, body, store) {
       if (action === 'profiles') {
         const { exists, expires } = store.status(tab)
-        return { exists, expires, saved: store.firewalls(tab) }
+        return { exists, expires, count: store.firewallCount(), saved: store.firewalls(tab) }
+      }
+      if (action === 'save') {
+        const profile = credentials(body)
+        const id = store.rememberFirewall(tab, profile, body.replace)
+        if (body.replace && session?.saved === body.replace) close()
+        return { id, origin: profile.origin }
       }
       if (action === 'forget') {
         store.forgetFirewall(tab, body.id)
@@ -150,7 +181,7 @@ export function opnsense(send = request) {
           origin: profile.origin,
         }
         touch()
-        return { id: session.id, origin: profile.origin, interfaces }
+        return { id: session.id, origin: profile.origin, interfaces, saved: !!saved }
       }
       check(session && session.tab === tab && session.id === body.id, 'expired')
       if (action === 'disconnect') {
@@ -162,6 +193,71 @@ export function opnsense(send = request) {
       const profile = active.saved ? store.firewall(tab, active.saved) : active.profile
       check(profile.origin === active.origin, 'expired')
       const call = client(profile)
+      if (action === 'rules') {
+        const reply = await call('searchRule?current=1&rowCount=100&searchPhrase=PiVErt')
+        check(Array.isArray(reply?.rows), 'search')
+        return {
+          rules: reply.rows
+            .filter((r) => managed(r) && validId(r.uuid))
+            .slice(0, 100)
+            .map((r) => ({
+              uuid: r.uuid,
+              description: r.description,
+              enabled: String(r.enabled) === '1',
+            })),
+          more: Number(reply.total) > reply.rows.length,
+        }
+      }
+      if (action === 'reviewChange') {
+        active.change = undefined
+        check(validId(body.uuid))
+        const { rule } = await call('getRule/' + body.uuid)
+        check(managed(rule) && rule.description === body.description, 'ruleChanged')
+        const fields = details(rule)
+        check(Object.values(fields).every(Boolean), 'ruleChanged')
+        const enabled = String(rule.enabled) !== '1'
+        const token = randomUUID()
+        active.change = {
+          token,
+          uuid: body.uuid,
+          rule: structuredClone(rule),
+          enabled,
+          expires: Date.now() + 120000,
+        }
+        return { token, uuid: body.uuid, enabled, description: rule.description, fields }
+      }
+      if (action === 'applyChange') {
+        const plan = active.change
+        active.change = undefined
+        check(
+          plan &&
+            plan.token === body.token &&
+            body.confirm === true &&
+            body.reload === true &&
+            Date.now() < plan.expires,
+          'plan',
+        )
+        const { uuid, rule, enabled } = plan
+        const live = await call('getRule/' + uuid)
+        check(isDeepStrictEqual(live?.rule, rule), 'ruleChanged')
+        check(active === session && Date.now() < plan.expires, 'plan')
+        if (active.saved) store.check(tab)
+        try {
+          await call('toggleRule/' + uuid + '/' + Number(enabled), {})
+          const after = await call('getRule/' + uuid)
+          check(
+            after?.rule?.description === rule.description &&
+              String(after.rule.enabled) === String(Number(enabled)) &&
+              isDeepStrictEqual(details(after.rule), details(rule)),
+            'apply',
+          )
+          const response = await call('apply', {})
+          check(/^(ok|done|success)$/i.test(String(response?.status).trim()), 'apply')
+          return { uuid, enabled, description: rule.description }
+        } catch {
+          throw new SshError('apply')
+        }
+      }
       if (action === 'preview') {
         active.plan = undefined
         const rule = ruleFrom(body, active.interfaces)
@@ -192,12 +288,7 @@ export function opnsense(send = request) {
       const response = await call('addRule', { rule })
       if (response?.result === 'failed') throw new SshError('rejected')
       const uuid = response?.uuid
-      check(
-        response?.result === 'saved' &&
-          typeof uuid === 'string' &&
-          /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(uuid),
-        'uncertain',
-      )
+      check(response?.result === 'saved' && validId(uuid), 'uncertain')
       try {
         const checkBack = await call('getRule/' + uuid)
         check(

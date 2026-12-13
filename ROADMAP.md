@@ -22,6 +22,7 @@ Les cases indiquent les fonctionnalités livrées sur cette branche. Un connecte
 | v2.3 | Distribution multiplateforme et signatures |
 | v2.3.0-rc.2 | Carte inter-hôtes, mesures en direct, contrôles de compatibilité et accès d’équipe |
 | v2.3.0 | PiVErt Desktop, gestion des CT, Docker et Compose, consoles intégrées |
+| v2.4.0 | Administration des CT et VM, clés SSH, ressources, réseau, catalogue sur l’hôte et gestion des accès OPNsense |
 
 ## Comment lire cette liste
 
@@ -200,7 +201,7 @@ Les connecteurs sont validés avec des réponses de test. L’IPAM est déclarat
 
 ## 🐳 Distribution et installation
 
-- [ ] Image Docker officielle du projet
+- [x] Image Docker officielle du projet sur GHCR pour chaque publication
 - [x] Installation Docker Compose
 - [x] Installation dans un conteneur LXC
 - [x] Version portable Linux

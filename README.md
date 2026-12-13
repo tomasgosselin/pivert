@@ -1,8 +1,34 @@
 # ![PiVErt — Your Proxmox VE network, mapped.](docs/brand/banner.png)
 
-**PiVErt cartographie les réseaux de tes hôtes Proxmox VE.** Sélectionne un VLAN pour voir quelles VM et quels conteneurs LXC le partagent, même sur des hôtes différents. Compare deux inventaires pour retrouver l’interface qui a changé de réseau.
+**PiVErt te permet d’administrer un nœud Proxmox VE depuis ton poste.** Connecte le nœud, choisis un CT ou une VM et ouvre **Gérer**. Tu peux modifier ses ressources et son réseau, ajouter une clé SSH, ouvrir une console, prendre un snapshot ou créer un clone. Le **Catalogue** crée de nouvelles instances et installe des applications Docker.
 
-[Essayer hors ligne](#essayer-hors-ligne) · [Installer PiVErt](docs/distribution.md) · [English quick start](#english-quick-start) · [Compiler les sources](#fichier-autonome-et-lancement-depuis-les-sources)
+[**Installer la version stable**](https://github.com/tomasgosselin/pivert/releases/latest) · [Guide de gestion](docs/distribution.md#administrer-un-nœud) · [Essayer hors ligne](#essayer-hors-ligne) · [English quick start](#english-quick-start) · [Compiler les sources](#fichier-autonome-et-lancement-depuis-les-sources)
+
+## Démarrage rapide sur Windows x64
+
+Déjà installé ? Ouvre **Administration → Mises à jour** et vérifie la dernière version stable. Enregistre ton travail, sauvegarde tes données et ferme PiVErt avant de lancer le nouveau MSI. [Le guide d’installation](docs/distribution.md#pivert-desktop) explique où se trouvent tes projets, tes profils et ton coffre.
+
+1. Télécharge [le MSI pour Windows](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), installe-le et ouvre **Démarrer → PiVErt**. Tu peux aussi lancer [l’exécutable portable](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.exe). Voir les [autres plateformes](docs/distribution.md).
+2. Dans **Vue d’ensemble**, choisis **Connexion SSH**. Vérifie l’empreinte du nœud et utilise une clé d’administration de ton agent ou du coffre. Garde **Mémoriser ce profil pour gérer le nœud** et clique sur **Connecter le nœud**. Les prochaines fois, choisis le profil enregistré puis **Connecter et gérer**.
+3. Dans **Instances**, clique sur **Gérer** ou directement sur l’icône de clé. Tu peux aussi ouvrir la fiche depuis la carte ou la recherche. Les changements confirmés sont exécutés avec les droits de ton compte. Le bouton **Proxmox VE** ouvre l’interface complète du nœud ou de l’instance dans une fenêtre Desktop distincte.
+4. Dans **Catalogue**, crée un CT depuis un modèle, une VM depuis un ISO ou installe une application dans un CT existant. Retrouve ensuite les conteneurs, images, journaux et projets Compose dans [CT et Docker](docs/distribution.md#ct-et-docker).
+5. Dans [Règles OPNsense](docs/distribution.md#règles-opnsense), importe le fichier API et clique sur **Enregistrer**. Le coffre conserve l’accès même si le pare-feu est indisponible. La création d’une règle, son activation et le rechargement du filtrage nécessitent une vérification.
+
+**Enregistrer** sur la carte crée un projet. **Actualiser par SSH** relit le nœud et conserve les zones et affectations compatibles. Une carte restaurée ne déclenche aucune connexion. Pour y retrouver les commandes, reconnecte le profil du nœud. Avec **Start.cmd**, utilise le lien privé du lanceur. Le serveur personnel écoute en local, par défaut sur `127.0.0.1:4310` pour Start.cmd et `127.0.0.1:4312` pour Desktop.
+
+[Journal des versions](CHANGELOG.md) · [Feuille de route](ROADMAP.md) · [CLI et API](docs/integrations.md) · [Licence AGPL-3.0-only](#licence)
+
+## Cartographier ton parc
+
+| Ce que tu veux faire | Par où commencer |
+| --- | --- |
+| Examiner un hôte | [Importe un relevé JSON](#explorer-ton-propre-hôte) dans le fichier autonome ou configure une [collecte SSH locale](#inventaire-ssh-facultatif). |
+| Préparer un changement réseau | Dans **Exploration**, déplace une interface sur le schéma pour [comparer le VLAN observé au VLAN souhaité](#interpréter-la-carte). |
+| Suivre plusieurs sites | [Organise les projets par client et par site](docs/parc.md), planifie les relevés et configure les notifications. |
+| Documenter une intervention | [Exporte les cartes et les inventaires](docs/parc.md#dossier-technique) en HTML, Excel, CSV ou Draw.io. |
+| Partager les projets | [Héberge PiVErt en équipe](docs/serveur.md) et attribue les accès par client ou par projet. |
+
+Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons physiques et les trunks sur tes équipements. Les [opérations via API en équipe](docs/operations.md) sont expérimentales et désactivées par défaut. Elles exigent une activation explicite, un administrateur en mode serveur, un profil autorisé et un jeton distinct.
 
 ![Dans la démo, cinq instances réparties sur deux hôtes utilisent le VLAN 20 sur vmbr0.](docs/interconnexions.png)
 
@@ -21,44 +47,9 @@ L’interface `net0` du conteneur est passée du VLAN 20 au VLAN 10. Dans **Mon 
 
 </details>
 
-## Cartographier ton parc
-
-| Ce que tu veux faire | Par où commencer |
-| --- | --- |
-| Examiner un hôte | [Importe un relevé JSON](#explorer-ton-propre-hôte) dans le fichier autonome ou configure une [collecte SSH locale](#inventaire-ssh-facultatif). |
-| Préparer un changement réseau | Dans **Exploration**, déplace une interface sur le schéma pour [comparer le VLAN observé au VLAN souhaité](#interpréter-la-carte). |
-| Suivre plusieurs sites | [Organise les projets par client et par site](docs/parc.md), planifie les relevés et configure les notifications. |
-| Documenter une intervention | [Exporte les cartes et les inventaires](docs/parc.md#dossier-technique) en HTML, Excel, CSV ou Draw.io. |
-| Partager les projets | [Héberge PiVErt en équipe](docs/serveur.md) et attribue les accès par client ou par projet. |
-
-Les cartes s’appuient sur les bridges et VLAN observés. Confirme les liaisons physiques et les trunks sur tes équipements. Les collecteurs lisent l’infrastructure et les simulations restent locales. Les [opérations Proxmox en équipe](docs/operations.md) sont expérimentales et désactivées par défaut. Elles exigent une activation explicite, un administrateur en mode serveur, un profil autorisé et un jeton distinct. En mode personnel, [CT et Docker](docs/distribution.md#ct-et-docker) agit par SSH avec les droits du compte sélectionné. Le [connecteur OPNsense](docs/distribution.md#règles-opnsense) accepte des identifiants API distincts pour créer des règles désactivées après confirmation.
-
-[**Version stable 2.3.0**](https://github.com/tomasgosselin/pivert/releases/tag/v2.3.0) · [Journal des versions](CHANGELOG.md) · [Feuille de route](ROADMAP.md) · [CLI et API](docs/integrations.md) · [Licence AGPL-3.0-only](#licence)
-
-## Démarrage rapide sur Windows x64
-
-Télécharge [le MSI pour Windows](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi) ou [l’exécutable portable](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.exe). Si tu utilises déjà PiVErt, enregistre ta carte et ferme l’ancienne version avant l’installation. Voir aussi les [autres plateformes](docs/distribution.md) et la [compilation depuis les sources](#développement).
-
-1. Double-clique sur **PiVErt-Windows-x64.msi**, lis la licence et accepte-la si tu es d’accord. Clique sur **Installer**, puis ouvre **Démarrer → PiVErt**. L’installation concerne ton compte Windows. Le serveur local démarre avec la fenêtre et s’arrête à sa fermeture. Pour un usage portable, ouvre **PiVErt-Windows-x64.exe**. L’archive ZIP contient aussi **Start.cmd** pour le navigateur. Node.js est inclus.
-2. Dans **Vue d’ensemble**, choisis **Connexion SSH**, **Importer un relevé** ou **Mon parc**. Si tu as déjà configuré un profil SSH, sélectionne-le et déverrouille le coffre si nécessaire. Pour lire les interfaces et les VLAN avec un accès administrateur existant, coche **Relevé détaillé par SSH** et examine le script avant de cliquer sur **Lire l’inventaire**.
-3. La première lecture active l’hôte. Si tu as déjà une carte, choisis **Actualiser la carte active** pour le même nœud ou **Ouvrir séparément**. Vérifie le nom et la date du relevé. **Instances**, **Topologie**, **Zones réseau**, **Stockages**, **Pare-feu hôte**, **Exploration** et la recherche rapide utilisent le même inventaire. **Topologie** montre les interfaces observées. Les déplacements dans **Exploration** modifient seulement la cible du dessin.
-4. Clique sur **Enregistrer** pour créer un projet. En mode personnel et hors ligne, PiVErt mémorise son identifiant dans ce navigateur et rouvre sa dernière version à la même adresse. Une carte non enregistrée reste en mémoire. Pour changer de projet, clique sur le sélecteur d’hôte ou ouvre **Mon parc → Inventaires**.
-
-**Actualiser par SSH** relit l’hôte avec le profil mémorisé dans l’onglet de la lecture. Cette action conserve les zones et les affectations compatibles. Si l’enregistrement automatique est actif, elle enregistre la nouvelle version du projet. Après un rechargement, rouvre le lien privé du lanceur pour une nouvelle lecture SSH. La réouverture d’un projet ne déclenche aucune connexion au nœud.
-
-Pour travailler sans donner de clé au gestionnaire, choisis **Importer un relevé → Dans le terminal Proxmox** ou utilise **Inventory.cmd** avec ton alias OpenSSH déjà vérifié. Voir [Obtenir un relevé ponctuel](#obtenir-un-relevé-ponctuel).
-
-Pour lire régulièrement les instances d’un nœud, ouvre **Administration → [Connexion SSH](#inventaire-ssh-facultatif)** dans l’onglet du lanceur. Tu peux choisir une clé de l’agent Windows, en générer une dans un coffre chiffré ou en utiliser une seule fois.
-
-Après une lecture avec un profil SSH d’administration mémorisé, ouvre **Administration → CT et Docker**. Sélectionne le CT, puis **Détecter Docker**. Tu peux aussi partir de sa fiche dans **Instances**. La page affiche les conteneurs, les images et les projets Compose. Les actions et l’enregistrement du YAML demandent confirmation. **Shell et consoles** ouvre un terminal SSH dans PiVErt pour le nœud ou un CT. Sous Windows, **Ouvrir dans PiVErt** affiche aussi les consoles officielles Proxmox, dont noVNC pour les VM. Voir le [guide de gestion](docs/distribution.md#ct-et-docker).
-
-Dans **Règles OPNsense**, importe la clé API du pare-feu, vérifie la règle et confirme sa création désactivée. Dans **Mises à jour**, vérifie les versions stables. La bibliothèque et le coffre restent dans `%USERPROFILE%\.pivert` par défaut. Consulte le [guide de migration](docs/distribution.md#pivert-desktop).
-
-Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310` pour Start.cmd et `127.0.0.1:4312` pour Desktop. Le lanceur choisit un port local libre si ce port est occupé. Rien à installer sur Proxmox. Le site ne s’ouvre pas aux autres appareils du LAN.
-
 ## English quick start
 
-**PiVErt maps your Proxmox VE networks.** Pick a VLAN to see which VMs and LXC containers share it across hosts. Compare two inventories to find out which interface moved, then export a diagram or a report for your team.
+**Manage a Proxmox VE node from your desktop.** Install the [latest Windows MSI](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), open PiVErt and select **EN**. Connect over SSH with a saved admin profile. Open **Instances → Manage** to edit resources and network settings, authorize a public key, control power, take a snapshot or clone a guest. Use **Catalog** to create a CT or VM and deploy Docker apps. The **Proxmox VE** link opens the full management interface.
 
 ### Try it offline
 
@@ -70,13 +61,13 @@ Le site écoute sur l’interface locale du PC, par défaut sur `127.0.0.1:4310`
 
 The standalone file accepts JSON imports and stores projects in your browser. The self-hosted server keeps projects in SQLite and supports scheduled collection, notifications and [team access](docs/serveur.md).
 
-On Windows x64, run **PiVErt-Windows-x64.msi** and open **PiVErt** from the Start menu, or launch **PiVErt-Windows-x64.exe** directly for portable use. Select **EN**. Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. **OPNsense rules** uses separate API credentials and creates disabled rules after review. Enable and apply them in OPNsense. **Updates** checks for stable releases. Save your changes and close Desktop before running a newer MSI or replacing the portable executable.
+Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. In **OPNsense rules**, save the API credentials in the encrypted vault, even offline. Connect to review, create and enable rules. Applying changes also reloads other pending firewall changes. **Updates** checks for stable releases. Save your changes and close Desktop before running a newer MSI or replacing the portable executable.
 
 Read and open an inventory with a saved SSH admin profile, then select **CTs and Docker → Detect Docker**. Start, reboot or shut down an LXC container, manage Docker containers and images, or validate and edit a detected Compose file. Saving creates a backup inside the CT. Select **Up** separately to apply changes. **Shell and consoles** opens an interactive SSH terminal inside PiVErt for nodes and CTs. On Windows, **Open in PiVErt** also supports Proxmox web consoles, including noVNC for VMs. These actions run with your actual account permissions.
 
 If using **Start.cmd** from the ZIP, use the private link printed by the launcher. In **Overview**, select **SSH connection**, **Import report** or **My fleet**. **Detailed inventory over SSH** sends the bundled read-only script to Python 3 in an existing admin session. A key restricted to the resource list still returns a limited inventory. Save the map to reopen the latest revision in the same browser. Use the host selector to switch projects. **Open simulation** takes you to the separate deployment demo. The [installation guide](docs/distribution.md) also covers Linux, macOS and Docker.
 
-Network maps show observed bridges and VLANs. Verify physical links and trunk settings separately. The simulator makes no changes to Proxmox. [Live Proxmox operations](docs/operations.md) are experimental, disabled by default and require an authenticated administrator, a separate token and explicit confirmation.
+Network maps show observed bridges and VLANs. Verify physical links and trunk settings separately. The simulator makes no changes to Proxmox. [Team operations through the Proxmox API](docs/operations.md) are experimental, disabled by default and require an authenticated administrator, a separate token and explicit confirmation.
 
 ## Fichier autonome et lancement depuis les sources
 
@@ -152,7 +143,7 @@ Les règles brutes, adresses et commentaires du pare-feu restent sur le nœud. L
 ### Interpréter la carte
 
 - **Affectations.** Confirme le rôle de la VM OPNsense. PiVErt traite chaque carte séparément. Les trunks et les configurations non lues restent à qualifier. On peut déplacer les cartes à la souris ou en ouvrant leur fiche.
-- **Comparaison.** Le relevé initial reste intact. Un écart signifie que le couple bridge et tag souhaité diffère du couple observé. Sans dessin préalable, les zones sont initialisées à partir du relevé. La concordance initiale n’atteste aucune conformité de sécurité.
+- **Comparaison.** Déplacer une interface prépare une cible locale. Depuis un nœud connecté, **Vérifier et appliquer** ouvre la fiche réseau. Choisis **Utiliser la cible**, vérifie les valeurs puis confirme pour modifier Proxmox. Un écart signifie que le couple bridge et tag souhaité diffère du couple observé. Sans dessin préalable, les zones sont initialisées à partir du relevé. La concordance initiale n’atteste aucune conformité de sécurité.
 - **Points à vérifier.** Les constats portent sur les [CT privilégiés](https://github.com/proxmox/pve-docs/blob/master/pct.adoc) et les cartes que [le filtrage Proxmox](https://github.com/proxmox/pve-docs/blob/master/pve-firewall.adoc) ne couvre pas. Proxmox n’écrit la clé `unprivileged` que pour un CT non privilégié et ne filtre que les cartes marquées `firewall=1`. Dans une configuration lue, une clé absente désigne donc un CT privilégié ou une carte non filtrée. Une configuration non lue reste inconnue. L’analyse ne vérifie pas l’exposition Internet, les services, les règles globales, le réseau physique ni le contenu des invités.
 - **Durée de vie.** Une carte non enregistrée disparaît au rechargement ou à son remplacement. **Enregistrer** conserve une version dans **Mon parc**. Les profils planifiés enregistrent chaque relevé réussi. L’export de comparaison est un compte rendu descriptif. L’import conserve les zones d’un dessin libre mais remplace une carte d’exemple ou un relevé précédent. Le JSON brut de `pvesh get /cluster/resources --output-format json` est aussi accepté pour un inventaire limité sans information de carte. Limites de 2 Mio et 3 000 invités.
 
@@ -194,7 +185,7 @@ Lance `Start.cmd` ou `pnpm start` en mode personnel. Dans l’onglet ouvert par 
    ```
 
 3. Choisis l’identité. Le bouton **Lister les clés de l’agent** consulte l’agent local à ta demande. Si tu génères une clé, autorise sa partie publique sur le serveur avant la première lecture.
-4. Clique sur **Lire l’inventaire**. Le connecteur exige une clé hôte Ed25519 et vérifie son empreinte avant de proposer l’identité choisie. Il n’essaie aucune autre clé. Si tu conserves le profil, PiVErt le mémorise uniquement après une lecture réussie. Chaque couple hôte et port possède un profil. En cas de rotation de la clé hôte, vérifie d’abord le changement sur la console puis utilise **Oublier cet hôte** pour saisir la nouvelle empreinte.
+4. Clique sur **Connecter le nœud** ou **Lire l’inventaire** pour une clé à usage unique. Le connecteur exige une clé hôte Ed25519 et vérifie son empreinte avant de proposer l’identité choisie. Il n’essaie aucune autre clé. Si tu conserves le profil, PiVErt le mémorise uniquement après une lecture réussie. Chaque couple hôte et port possède un profil. En cas de rotation de la clé hôte, vérifie d’abord le changement sur la console puis utilise **Oublier cet hôte** pour saisir la nouvelle empreinte.
 
 ### Choisir une identité
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { type Board, type Report, withReport } from './exploration.ts'
+import { type Board, type Report, type Guest, withReport } from './exploration.ts'
 import { mergeReport } from './projects.ts'
 import { sshMessage, sshRequest, sshReport, type ReadProfile } from './ssh-client.ts'
 import type { Library } from './useLibrary.tsx'
@@ -47,7 +47,7 @@ export function useHost(library: Library) {
     if (reading && reading.report !== board.report) remember(undefined)
   }, [board.report, reading])
   const profile = reading?.report === board.report ? reading.profile : undefined
-  async function refresh(p: ReadProfile, notify: (message: string) => void) {
+  async function refresh(p: ReadProfile, notify: (message: string) => void, createdId?: number) {
     const id = ++current.current
     setBusy(true)
     fail('')
@@ -67,6 +67,24 @@ export function useHost(library: Library) {
       if (!data || current.current !== id) return
       const report = sshReport(data)
       if (report.name !== library.board.report.name) throw new Error('changed')
+      if (createdId !== undefined && !p.detailed) {
+        // A short inventory knows about new guests but omits previously verified NICs.
+        // Retain those only for unchanged guest identities on this same live node.
+        const previous = new Map(board.report.guests.map((g) => [g.id, g]))
+        for (const g of report.guests) {
+          const before = previous.get(g.id)
+          if (
+            g.id !== createdId &&
+            before &&
+            before.kind === g.kind &&
+            before.name === g.name &&
+            g.ports === null
+          ) {
+            g.ports = before.ports
+            g.disks = before.disks
+          }
+        }
+      }
       if (losesNetwork(library.board.report, report)) throw new Error('report')
       activate({ report, profile: { ...p, access } }, true)
       notify(l('Relevé SSH actualisé', 'SSH inventory refreshed'))
@@ -76,7 +94,18 @@ export function useHost(library: Library) {
       if (current.current === id) setBusy(false)
     }
   }
-  return { activate, profile, refresh, busy, error }
+  // Reflect a verified change immediately without dropping the live SSH binding
+  // or replacing another project opened while an operation was in flight.
+  const active = useRef(board)
+  active.current = board
+  function updateGuest(id: number, changes: Partial<Pick<Guest, 'metrics' | 'ports'>>) {
+    if (!profile?.access || active.current !== board || library.busy) return
+    const guests = board.report.guests.map((g) =>
+      g.id === id ? { ...g, ...changes, metrics: { ...g.metrics, ...changes.metrics } } : g,
+    )
+    activate({ profile, report: { ...board.report, guests } }, true)
+  }
+  return { activate, profile, refresh, busy, error, updateGuest, project: library.active?.id }
 }
 export type Host = ReturnType<typeof useHost>
 

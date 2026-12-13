@@ -461,8 +461,9 @@ export function Exploration({
   board,
   update,
   library,
-}: Props & { library: import('./useLibrary.tsx').Library }) {
-  const { notify } = useUI()
+  live,
+}: Props & { library: import('./useLibrary.tsx').Library; live: boolean }) {
+  const { notify, open } = useUI()
   const [mode, setMode] = useState<Mode>()
   const [tab, setTab] = useState<'map' | 'compare' | 'checks'>('map')
   const [picked, setPicked] = useState<string>('')
@@ -492,7 +493,14 @@ export function Exploration({
     if (!rows.some((p) => p.key === key) || (to && !lanes.some((l) => segmentKey(l) === to))) return
     update({ ...board, moves: { ...board.moves, [key]: to } })
     close()
-    notify(tr('Schéma mis à jour localement'))
+    notify(
+      live
+        ? l(
+            'Cible enregistrée sur la carte. Ouvre la comparaison pour l’appliquer.',
+            'Map target set. Open comparison to apply it.',
+          )
+        : tr('Schéma mis à jour localement'),
+    )
   }
   function chooseRole() {
     setPicked(
@@ -740,6 +748,20 @@ export function Exploration({
                         >
                           {tr(p.state)}
                         </span>
+                        {live && p.port && (
+                          <button
+                            className="link"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              open({ type: 'guest', id: p.guest.id, nic: p.port!.nic })
+                            }}
+                          >
+                            {p.state === 'Écart'
+                              ? l('Vérifier et appliquer', 'Review and apply')
+                              : l('Gérer le réseau', 'Manage network')}
+                            <ChevronRight size={14} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -945,6 +967,18 @@ export function Exploration({
           <button className="link" onClick={() => assign(pickedItem.key, '')}>
             {tr('Laisser à classer')}
           </button>
+          {live && (
+            <button
+              className="secondary"
+              onClick={() => {
+                close()
+                open({ type: 'guest', id: pickedItem.guest.id, nic: pickedItem.port?.nic })
+              }}
+            >
+              {l('Gérer cette instance', 'Manage this guest')}
+              <ChevronRight size={14} />
+            </button>
+          )}
         </Shell>
       )}
     </>

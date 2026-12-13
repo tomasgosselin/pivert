@@ -11,11 +11,21 @@ import {
   Unplug,
 } from 'lucide-react'
 import { launched, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
-import { Heading, Notice, pages } from './ui.tsx'
+import { Heading, Notice, pages, Shell } from './ui.tsx'
 import { l } from './locale.ts'
 
-type Vault = { exists: boolean; expires: number | null; saved: { id: string; origin: string }[] }
-type Connection = { id: string; origin: string; interfaces: { id: string; label: string }[] }
+type Vault = {
+  exists: boolean
+  expires: number | null
+  count: number
+  saved: { id: string; origin: string }[]
+}
+type Connection = {
+  id: string
+  origin: string
+  saved: boolean
+  interfaces: { id: string; label: string }[]
+}
 type Plan = {
   token: string
   expires: number
@@ -30,9 +40,20 @@ type Plan = {
   }
 }
 type Result = { description: string; uuid: string }
+type SavedRule = Result & { enabled: boolean }
+type Change = SavedRule & { token: string; fields: Plan['rule'] & { direction: string } }
+type Listing = { rules: SavedRule[]; more: boolean }
 const api = <T,>(action: string, body: object = {}) => privateRequest<T>('opnsense/' + action, body)
 function message(code: string) {
   const errors: Record<string, string> = {
+    ruleChanged: l(
+      'La règle a changé ou ses champs ne sont pas reconnus. Recharge la liste et vérifie-la dans OPNsense.',
+      'Rule changed or fields not recognized. Reload the list and check the rule in OPNsense.',
+    ),
+    apply: l(
+      'Activation ou rechargement non confirmé. Vérifie la règle et les changements en attente dans OPNsense avant de réessayer.',
+      'Rule change or reload unconfirmed. Verify the rule and pending changes in OPNsense before retrying.',
+    ),
     url: l(
       'Utilise une adresse HTTPS sans chemin ni identifiants.',
       'Enter an HTTPS origin without a path or credentials.',
@@ -97,19 +118,30 @@ function message(code: string) {
   return errors[code] ?? sshMessage(code)
 }
 
-export default function Opnsense() {
+export type RuleSeed = { name: string; destination?: string; port?: number; source?: string }
+export default function Opnsense({ seed }: { seed?: RuleSeed }) {
   const [vault, update] = useState<Vault>()
   const [connection, select] = useState<Connection>()
   const [plan, preview] = useState<Plan>()
   const [result, created] = useState<Result>()
+  const [change, reviewChange] = useState<Change>()
+  const [applied, setApplied] = useState<SavedRule>()
+  const [listing, list] = useState<Listing>()
   const [error, warn] = useState('')
   const [busy, work] = useState(false)
   const [expired, expire] = useState(false)
   const [manual, enter] = useState(false)
+  const [remember, keep] = useState(true)
+  const [saved, receipt] = useState('')
+  const unlockForm = useRef<HTMLFormElement>(null)
+  const feedback = useRef<HTMLDivElement>(null)
   const review = useRef<HTMLDivElement>(null)
   const current = useRef<string>('')
   const mounted = useRef(true)
   const refresh = async () => update(await api<Vault>('profiles'))
+  useEffect(() => {
+    if (error || saved) feedback.current?.scrollIntoView({ block: 'nearest' })
+  }, [error, saved])
   useEffect(() => {
     mounted.current = true
     if (launched) void refresh().catch(() => warn('launch'))
@@ -119,7 +151,11 @@ export default function Opnsense() {
     }
   }, [])
   useEffect(() => {
-    if (!vault?.expires || connection) return
+    if (!vault?.expires) {
+      receipt('')
+      return
+    }
+    if (connection) return
     const timeout = setTimeout(
       () => void refresh().catch(() => warn('launch')),
       Math.max(100, vault.expires - Date.now() + 100),
@@ -155,6 +191,10 @@ export default function Opnsense() {
     select(undefined)
     preview(undefined)
     created(undefined)
+    reviewChange(undefined)
+    setApplied(undefined)
+    list(undefined)
+    receipt('')
   }
   async function connect(data: object) {
     const next = await api<Connection>('connect', data)
@@ -167,7 +207,12 @@ export default function Opnsense() {
   }
   function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const data = new FormData(e.currentTarget)
+    const form = e.currentTarget
+    const data = new FormData(form)
+    const saveOnly = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'save'
+    receipt('')
+    if (remember && !vault?.expires && !unlockForm.current?.reportValidity()) return
+    const vaultData = unlockForm.current ? new FormData(unlockForm.current) : undefined
     void perform(async () => {
       let key = String(data.get('key') ?? '').trim(),
         secret = String(data.get('secret') ?? '').trim()
@@ -181,25 +226,53 @@ export default function Opnsense() {
       const certificate = data.get('ca') as File
       if (certificate?.size > 24000) throw Error('ca')
       const ca = certificate?.size ? (await certificate.text()).trim() : ''
-      await connect({
-        origin: String(data.get('origin')).trim(),
-        key,
-        secret,
-        ca,
-        remember: data.has('remember'),
+      const origin = String(data.get('origin')).trim()
+      const profile = { origin, key, secret, ca }
+      if (!remember) return connect(profile)
+      if (!vault?.expires) await openVault(vaultData)
+      const status = await api<Vault>('profiles')
+      let normalized
+      try {
+        normalized = new URL(origin).origin
+      } catch {
+        throw Error('url')
+      }
+      const previous = status.saved.find((p) => p.origin === normalized)
+      if (
+        previous &&
+        !confirm(
+          l(
+            'Remplacer la clé, le secret et le certificat de ',
+            'Replace the key, secret and certificate for ',
+          ) +
+            normalized +
+            ' ?',
+        )
+      )
+        return
+      const entry = await api<{ id: string; origin: string }>('save', {
+        ...profile,
+        replace: previous?.id,
       })
+      receipt(entry.origin)
+      form.reset()
+      await refresh()
+      if (!saveOnly) await connect({ id: entry.id })
     })
+  }
+  async function openVault(captured?: FormData) {
+    const form = unlockForm.current
+    if (!form) throw Error('locked')
+    const data = captured ?? new FormData(form)
+    const password = data.get('password')
+    if (!vault?.exists && data.get('confirm') !== password) throw Error('match')
+    form.reset()
+    await sshRequest(vault?.exists ? 'unlock' : 'create', { password })
+    await refresh()
   }
   function unlock(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const data = new FormData(e.currentTarget)
-    e.currentTarget.reset()
-    void perform(async () => {
-      const password = data.get('password')
-      if (!vault?.exists && data.get('confirm') !== password) throw Error('match')
-      await sshRequest(vault?.exists ? 'unlock' : 'create', { password })
-      await refresh()
-    })
+    void perform(openVault)
   }
   function propose(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -208,6 +281,37 @@ export default function Opnsense() {
       preview(await api<Plan>('preview', { ...data, id: connection?.id, port: Number(data.port) })),
     )
   }
+  function examine(item: Result) {
+    void perform(async () =>
+      reviewChange(
+        await api<Change>('reviewChange', {
+          id: connection?.id,
+          uuid: item.uuid,
+          description: item.description,
+        }),
+      ),
+    )
+  }
+  function apply(item: Change) {
+    void perform(async () => {
+      try {
+        const reply = await api<SavedRule>('applyChange', {
+          id: connection?.id,
+          token: item.token,
+          confirm: true,
+          reload: true,
+        })
+        setApplied(reply)
+        created(undefined)
+      } catch (e) {
+        if (e instanceof TypeError) throw Error('apply')
+        throw e
+      } finally {
+        reviewChange(undefined)
+        list(undefined)
+      }
+    })
+  }
   const outer = { target: '_blank', rel: 'noopener noreferrer' }
   const rule = plan?.rule
   return (
@@ -215,19 +319,34 @@ export default function Opnsense() {
       <Heading
         title={pages.opnsense}
         subtitle={l(
-          'Crée une règle désactivée sur ton pare-feu. Vérifie son ordre et active-la dans OPNsense.',
-          'Create a disabled firewall rule. Check its order and enable it in OPNsense.',
+          'Enregistre ton pare-feu puis gère les accès à tes services.',
+          'Save your firewall and manage access to your services.',
         )}
       >
-        <span className="tag neutral">
-          <ShieldCheck size={15} />
-          {l('Activation manuelle', 'Manual activation')}
-        </span>
+        {seed && (
+          <span className="tag neutral">
+            <ShieldCheck size={15} />
+            {seed.name}
+          </span>
+        )}
       </Heading>
       {!launched ? (
         <Notice>{sshMessage('launch')}</Notice>
       ) : (
         <fieldset className="adm-form" disabled={busy} aria-busy={busy}>
+          <div className="adm-feedback" ref={feedback}>
+            {saved && !connection && (
+              <div role="status" className="actions">
+                <CheckCircle2 size={16} />
+                {l(
+                  'Accès enregistré dans le coffre chiffré',
+                  'Connection saved in the encrypted vault',
+                )}{' '}
+                · {saved}
+              </div>
+            )}
+            {error && <Notice error>{message(error)}</Notice>}
+          </div>
           {!connection ? (
             <section className="panel adm-split">
               <form onSubmit={login} className="adm-panel" autoComplete="off">
@@ -285,52 +404,73 @@ export default function Opnsense() {
                     )}
                   </small>
                 </details>
-                {vault?.expires ? (
-                  <label className="adm-check">
-                    <input type="checkbox" name="remember" />
-                    {l(
-                      'Enregistrer cet accès dans le coffre chiffré',
-                      'Save this connection in the encrypted vault',
-                    )}
-                  </label>
-                ) : (
-                  <small>
-                    {l(
-                      'Accès temporaire. Ouvre le coffre pour pouvoir le conserver.',
-                      'Temporary access. Open the vault to save it.',
-                    )}
-                  </small>
-                )}
+                <label className="adm-check">
+                  <input
+                    type="checkbox"
+                    name="remember"
+                    checked={remember}
+                    onChange={(e) => keep(e.target.checked)}
+                  />
+                  {l(
+                    'Enregistrer cet accès dans le coffre chiffré',
+                    'Save this connection in the encrypted vault',
+                  )}
+                </label>
+                <small>
+                  {!remember
+                    ? l(
+                        'Connexion temporaire. Les identifiants seront oubliés à la déconnexion.',
+                        'Temporary session. Credentials will be forgotten on disconnect.',
+                      )
+                    : !vault?.expires
+                      ? l(
+                          'Renseigne la phrase du coffre pour enregistrer. Les champs saisis restent en place.',
+                          'Enter your vault passphrase to save. Your input will be preserved.',
+                        )
+                      : l(
+                          'Sauvegarde avant le test, même si le pare-feu est hors ligne.',
+                          'Save before testing, even when the firewall is offline.',
+                        )}
+                </small>
                 <div className="actions">
-                  <button className="primary">
+                  {remember && (
+                    <button className="primary" value="save" disabled={!vault}>
+                      <LockKeyhole size={15} />
+                      {l('Enregistrer', 'Save')}
+                    </button>
+                  )}
+                  <button className={remember ? 'secondary' : 'primary'} disabled={!vault}>
                     {l('Tester et se connecter', 'Test and connect')}
                     <ArrowRight size={16} />
                   </button>
                 </div>
               </form>
               <div className="adm-panel adm-aside">
-                <h2>
-                  <KeyRound size={18} />
-                  {l('Où trouver la clé API ?', 'Where do I find the API key?')}
-                </h2>
-                <p>
-                  {l(
-                    'Dans OPNsense, ouvre Système → Accès → Utilisateurs. Choisis un compte dédié disposant des droits de filtrage. Dans Clés API, clique sur + et conserve le fichier téléchargé.',
-                    'In OPNsense, open System → Access → Users. Select a dedicated account with firewall rule permissions. Under API keys, click + and keep the downloaded file.',
-                  )}
-                </p>
-                <a
-                  className="link"
-                  {...outer}
-                  href="https://docs.opnsense.org/development/how-tos/api.html#creating-keys"
-                >
-                  {l('Guide OPNsense', 'OPNsense guide')}
-                  <ExternalLink size={14} />
-                </a>
+                <details>
+                  <summary>
+                    <KeyRound size={18} />
+                    {l('Où trouver la clé API ?', 'Where do I find the API key?')}
+                  </summary>
+                  <p>
+                    {l(
+                      'Dans OPNsense, ouvre Système → Accès → Utilisateurs. Choisis un compte dédié disposant des droits de filtrage. Dans Clés API, clique sur + et conserve le fichier téléchargé.',
+                      'In OPNsense, open System → Access → Users. Select a dedicated account with firewall rule permissions. Under API keys, click + and keep the downloaded file.',
+                    )}
+                  </p>
+                  <a
+                    className="link"
+                    {...outer}
+                    href="https://docs.opnsense.org/development/how-tos/api.html#creating-keys"
+                  >
+                    {l('Guide OPNsense', 'OPNsense guide')}
+                    <ExternalLink size={14} />
+                  </a>
+                </details>
                 <div className="adm-result">
                   <h2>
                     <LockKeyhole size={17} />
                     {l('Coffre PiVErt', 'PiVErt vault')}
+                    {vault && <span className="count">{vault.count}</span>}
                   </h2>
                   {vault?.expires ? (
                     <>
@@ -338,9 +478,12 @@ export default function Opnsense() {
                         <div className="split" key={s.id}>
                           <button
                             className="link"
+                            aria-label={s.origin}
                             onClick={() => void perform(() => connect({ id: s.id }))}
                           >
                             {s.origin}
+                            {' · '}
+                            {l('Se connecter', 'Connect')}
                             <ArrowRight size={14} />
                           </button>
                           <button
@@ -357,6 +500,7 @@ export default function Opnsense() {
                               )
                                 void perform(async () => {
                                   await api('forget', { id: s.id })
+                                  receipt('')
                                   await refresh()
                                 })
                             }}
@@ -373,6 +517,7 @@ export default function Opnsense() {
                         onClick={() =>
                           void perform(async () => {
                             await sshRequest('lock', {})
+                            receipt('')
                             await refresh()
                           })
                         }
@@ -382,7 +527,21 @@ export default function Opnsense() {
                     </>
                   ) : (
                     vault && (
-                      <form className="adm-stack" onSubmit={unlock}>
+                      <form ref={unlockForm} className="adm-stack" onSubmit={unlock}>
+                        {!!vault.count && (
+                          <b>
+                            {vault.count}{' '}
+                            {vault.count === 1
+                              ? l(
+                                  'accès enregistré · déverrouille le coffre pour le retrouver.',
+                                  'saved connection · unlock the vault to use it.',
+                                )
+                              : l(
+                                  'accès enregistrés · déverrouille le coffre pour les retrouver.',
+                                  'saved connections · unlock the vault to use them.',
+                                )}
+                          </b>
+                        )}
                         <small>
                           {l(
                             'Le coffre est commun aux accès SSH et OPNsense. Il se verrouille après 10 minutes d’inactivité.',
@@ -431,8 +590,21 @@ export default function Opnsense() {
                 <h2>
                   <CheckCircle2 size={17} />
                   {connection.origin}
+                  <small>
+                    {connection.saved
+                      ? l('Enregistré dans le coffre', 'Saved in vault')
+                      : l('Temporaire', 'Temporary')}
+                  </small>
                 </h2>
                 <div className="actions">
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      void perform(async () => list(await api<Listing>('rules', { id: connection.id })))
+                    }
+                  >
+                    {l('Règles PiVErt', 'PiVErt rules')}
+                  </button>
                   <a className="link" {...outer} href={connection.origin}>
                     {l('Ouvrir OPNsense', 'Open OPNsense')}
                     <ExternalLink size={14} />
@@ -455,6 +627,90 @@ export default function Opnsense() {
                   </button>
                 </div>
               </div>
+              {applied && (
+                <section role="status" className="panel adm-panel">
+                  <h2>
+                    <CheckCircle2 size={17} />
+                    {applied.description}
+                  </h2>
+                  <p>
+                    {applied.enabled
+                      ? l('Règle activée et pare-feu rechargé.', 'Rule enabled and firewall reloaded.')
+                      : l(
+                          'Règle désactivée et pare-feu rechargé.',
+                          'Rule disabled and firewall reloaded.',
+                        )}
+                  </p>
+                  <div>
+                    <button className="secondary" onClick={() => examine(applied)}>
+                      {applied.enabled ? l('Désactiver', 'Disable') : l('Activer', 'Enable')}
+                    </button>
+                  </div>
+                </section>
+              )}
+              {listing && (
+                <section className="panel adm-panel">
+                  <div className="split">
+                    <h2>{l('Règles PiVErt', 'PiVErt rules')}</h2>
+                    <button className="link" onClick={() => list(undefined)}>
+                      {l('Masquer', 'Hide')}
+                    </button>
+                  </div>
+                  {!listing.rules.length && (
+                    <p>{l('Aucune règle PiVErt trouvée.', 'No PiVErt rules found.')}</p>
+                  )}
+                  {listing.rules.map((item) => (
+                    <div className="split" key={item.uuid}>
+                      <b>{item.description}</b>
+                      <span>{item.enabled ? l('Activée', 'Enabled') : l('Désactivée', 'Disabled')}</span>
+                      <button className="secondary" onClick={() => examine(item)}>
+                        {l('Examiner', 'Review')}
+                      </button>
+                    </div>
+                  ))}
+                  {listing.more && <small>{l('100 premiers résultats.', 'First 100 results.')}</small>}
+                </section>
+              )}
+              {change && (
+                <Shell
+                  title={
+                    change.enabled
+                      ? l('Activer la règle', 'Enable rule')
+                      : l('Désactiver la règle', 'Disable rule')
+                  }
+                  kicker={connection.origin}
+                  onClose={() => {
+                    if (!busy) reviewChange(undefined)
+                  }}
+                  footer={
+                    <>
+                      <button
+                        disabled={busy}
+                        className="secondary"
+                        onClick={() => reviewChange(undefined)}
+                      >
+                        {l('Annuler', 'Cancel')}
+                      </button>
+                      <button disabled={busy} className="primary" onClick={() => apply(change)}>
+                        {l('Appliquer et recharger', 'Apply and reload')}
+                      </button>
+                    </>
+                  }
+                >
+                  <b>{change.description}</b>
+                  <p>
+                    {change.fields.interface} · {change.fields.direction} · {change.fields.action} ·{' '}
+                    {change.fields.protocol} · {change.fields.source_net} →{' '}
+                    {change.fields.destination_net} · {change.fields.destination_port}
+                  </p>
+                  <Notice>
+                    {l(
+                      'OPNsense appliquera aussi les autres changements de filtrage en attente. Vérifie leur ordre et ton accès d’administration avant de recharger.',
+                      'OPNsense will also apply other pending firewall changes. Check their order and your management access before reloading.',
+                    )}
+                  </Notice>
+                </Shell>
+              )}
               {result ? (
                 <section className="panel adm-panel" role="status">
                   <h2>
@@ -465,11 +721,14 @@ export default function Opnsense() {
                   <code>{result.uuid}</code>
                   <p>
                     {l(
-                      'Vérifie l’ordre et les autres changements en attente dans Pare-feu → Règles. Active cette règle et applique les changements dans OPNsense quand tu es prêt.',
-                      'Review order and other pending changes under Firewall → Rules. Enable this rule and apply changes in OPNsense when ready.',
+                      'Vérifie l’ordre des règles avant de l’activer. Tu peux aussi la retrouver dans Règles PiVErt.',
+                      'Check rule order before enabling. You can also find this rule under PiVErt rules.',
                     )}
                   </p>
                   <div className="actions">
+                    <button className="primary" onClick={() => examine(result)}>
+                      {l('Activer la règle', 'Enable rule')}
+                    </button>
                     <button className="secondary" onClick={() => created(undefined)}>
                       {l('Autre règle', 'Another rule')}
                     </button>
@@ -487,6 +746,7 @@ export default function Opnsense() {
                         {l('Nom de la règle', 'Rule name')}
                         <input
                           name="description"
+                          defaultValue={seed?.name}
                           placeholder={l('Accès au portail', 'Portal access')}
                           required
                           maxLength={90}
@@ -508,7 +768,7 @@ export default function Opnsense() {
                         </label>
                         <label>
                           Action
-                          <select name="action" required defaultValue="">
+                          <select name="action" required defaultValue={seed?.source ? 'pass' : ''}>
                             <option value="" disabled>
                               {l('Sélectionner', 'Select')}
                             </option>
@@ -518,11 +778,23 @@ export default function Opnsense() {
                         </label>
                         <label>
                           Source · IPv4 / CIDR
-                          <input name="source" placeholder="10.0.1.0/24" required maxLength={18} />
+                          <input
+                            name="source"
+                            defaultValue={seed?.source}
+                            placeholder="10.0.1.0/24"
+                            required
+                            maxLength={18}
+                          />
                         </label>
                         <label>
                           Destination · IPv4 / CIDR
-                          <input name="destination" placeholder="10.0.2.10" required maxLength={18} />
+                          <input
+                            name="destination"
+                            defaultValue={seed?.destination}
+                            placeholder="10.0.2.10"
+                            required
+                            maxLength={18}
+                          />
                         </label>
                         <label>
                           {l('Protocole', 'Protocol')}
@@ -535,6 +807,7 @@ export default function Opnsense() {
                           {l('Port de destination', 'Destination port')}
                           <input
                             name="port"
+                            defaultValue={seed?.port}
                             type="number"
                             min={1}
                             max={65535}
@@ -630,7 +903,6 @@ export default function Opnsense() {
             </>
           )}
           {busy && <p role="status">{l('Vérification en cours…', 'Checking…')}</p>}
-          {error && <Notice error>{message(error)}</Notice>}
         </fieldset>
       )}
     </>

@@ -9,6 +9,7 @@ export async function appliance() {
   async function firewallRequest(url, options) {
     const { method, body } = options
     calls.push({ url, method })
+    if (state.offline) throw Error('unreachable')
     if (url.endsWith('/getRule'))
       return {
         rule: {
@@ -19,6 +20,7 @@ export async function appliance() {
           },
         },
       }
+    if (url.endsWith('searchPhrase=PiVErt')) return { rows: state.writes.map((r) => ({ ...r, uuid })) }
     if (url.includes('/searchRule?'))
       return { rows: state.duplicate ? [{ description: 'PiVErt - Portail' }] : [] }
     if (url.endsWith('/addRule')) {
@@ -27,6 +29,11 @@ export async function appliance() {
       return { uuid, result: 'saved' }
     }
     if (url.endsWith('/getRule/' + uuid)) return { rule: state.writes.at(-1) }
+    if (url.includes('/toggleRule/' + uuid + '/')) {
+      state.writes.at(-1).enabled = url.slice(-1)
+      return { result: 'ok' }
+    }
+    if (url.endsWith('/apply')) return { status: state.reloadError ? 'error' : 'OK' }
     throw Error('Unexpected request')
   }
   const f = await fixture({

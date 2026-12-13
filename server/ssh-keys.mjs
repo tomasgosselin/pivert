@@ -30,6 +30,27 @@ function describe(key, name) {
   }
 }
 
+// Accept one OpenSSH public key, never options, scripts, certificates or private material.
+export function publicIdentity(line) {
+  try {
+    requireValue(typeof line === 'string' && line.length <= 8192)
+    const parts =
+      /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))[ \t]+([a-zA-Z0-9+/]+={0,2})(?:[ \t]+[^\x00-\x1f\x7f]*)?$/.exec(
+        line.trim(),
+      )
+    requireValue(parts)
+    const key = ssh2.utils.parseKey(parts[1] + ' ' + parts[2])
+    requireValue(supported(key) && !key.isPrivateKey() && key.type === parts[1])
+    const identity = describe(key, '')
+    requireValue(identity.publicKey === parts[1] + ' ' + parts[2])
+    const pub = createPublicKey(key.getPublicPEM())
+    if (key.type === 'ssh-rsa') requireValue(pub.asymmetricKeyDetails.modulusLength >= 2048)
+    return identity
+  } catch {
+    throw new SshError('publicKey')
+  }
+}
+
 function parse(input, passphrase) {
   const key = ssh2.utils.parseKey(input, passphrase || undefined)
   requireValue(supported(key) && key.isPrivateKey(), 'key')

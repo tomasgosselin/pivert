@@ -146,8 +146,8 @@ export function sshMessage(code: string) {
       'Session unavailable. Check that the account and key allow interactive terminals.',
     ),
     state: l(
-      'L’état du CT a changé ou ne permet pas cette action. Actualise son état.',
-      'The CT state changed or does not allow this action. Refresh its status.',
+      'L’état de cette instance ne permet pas cette action. Actualise son état.',
+      'This guest state does not allow this action. Refresh its status.',
     ),
     pct: l(
       'Accès à pct impossible. Vérifie les droits du compte sur ce nœud. Une clé limitée à l’inventaire ne suffit pas.',

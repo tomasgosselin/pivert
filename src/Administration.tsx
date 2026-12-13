@@ -15,6 +15,7 @@ import type { Host } from './useHost.tsx'
 import { Heading, Notice, pages, useUI } from './ui.tsx'
 import { l } from './locale.ts'
 import { launched, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
+import { address, proxmoxOrigin, adminURL } from './ProxmoxLink.tsx'
 
 const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 
@@ -158,15 +159,6 @@ function Updates() {
   )
 }
 
-function address(text: string) {
-  try {
-    if (!/^https:\/\/[a-z\d.:\[\]-]+\/?$/i.test(text.trim())) return
-    const url = new URL(text.trim())
-    if (url.protocol === 'https:' && url.host && url.port !== '0') return url.origin
-  } catch {
-    /* Invalid addresses are never opened. */
-  }
-}
 type Props = {
   page: 'terminal' | 'updates'
   board: Board
@@ -187,15 +179,7 @@ function Terminal({ board, host, guestId, project }: Props) {
     : host.profile
       ? 'pivert.console.' + host.profile.host
       : undefined
-  const [origin, site] = useState(() => {
-    try {
-      const known = pref && localStorage.getItem(pref)
-      if (known && address(known)) return known
-    } catch {
-      /* Optional */
-    }
-    return host.profile ? 'https://' + host.profile.host + ':8006' : ''
-  })
+  const [origin, site] = useState(() => proxmoxOrigin(host.profile?.host, project))
   const [node, name] = useState(valid ? board.report.name : '')
   const [hosts, list] = useState<string[]>([])
   useEffect(() => {
@@ -395,7 +379,12 @@ function Terminal({ board, host, guestId, project }: Props) {
               </a>
             )}
             {server && (
-              <a {...external} className="secondary" href={server + '/'}>
+              <a
+                {...external}
+                className="secondary"
+                onClick={rememberAddress}
+                href={adminURL(server, node, selected) ?? server + '/'}
+              >
                 {l('Ouvrir Proxmox', 'Open Proxmox')} <ExternalLink size={15} />
               </a>
             )}

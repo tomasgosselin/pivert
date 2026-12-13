@@ -1,7 +1,7 @@
 {
   "name": "pivert",
-  "description": "PiVErt maps Proxmox VE networks across hosts. Find VMs and LXC containers by VLAN, track configuration changes, and export diagrams and reports. Self-hosted, with an offline demo.",
-  "version": "2.3.0",
+  "description": "Manage Proxmox VE hosts, LXC containers, VMs, SSH keys, Docker services and OPNsense access from one local workspace.",
+  "version": "2.4.0",
   "license": "AGPL-3.0-only",
   "repository": "github:tomasgosselin/pivert",
   "private": true,
@@ -18,7 +18,7 @@
     "releve": "node scripts/releve.mjs",
     "pivert": "node scripts/pivert.mjs",
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "node tests/browser.cjs && node tests/library.cjs && node tests/fleet-browser.cjs && node tests/ssh-browser.mjs && node tests/host-browser.mjs && node tests/desktop-browser.mjs && node tests/containers-browser.mjs",
+    "test:browser": "node tests/browser.cjs && node tests/library.cjs && node tests/fleet-browser.cjs && node tests/ssh-browser.mjs && node tests/host-browser.mjs && node tests/desktop-browser.mjs && node tests/containers-browser.mjs && node tests/management-browser.mjs",
     "format": "prettier --write src server tests scripts index.html vite.config.ts"
   },
   "dependencies": {

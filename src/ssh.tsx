@@ -34,7 +34,7 @@ async function request(path: string) {
   return json
 }
 export default function SSH({ host, library }: { host: Host; library: Library }) {
-  const { go } = useUI()
+  const { go, open } = useUI()
   const { team, ssh, offline } = useContext(RuntimeContext)
   const result = useRef<HTMLElement>(null)
   const [config, setConfig] = useState<Config>()
@@ -84,7 +84,16 @@ export default function SSH({ host, library }: { host: Host; library: Library })
   useEffect(() => {
     if (!reading) return
     // Never discard edits or replace a linked project implicitly.
-    if (!library.dirty && !library.active && !library.busy) host.activate(reading)
+    if (
+      !library.dirty &&
+      !library.active &&
+      !library.busy &&
+      host.activate(reading) &&
+      reading.profile?.access
+    ) {
+      go('instances')
+      return
+    }
     result.current?.scrollIntoView({ block: 'nearest' })
   }, [reading])
   if (team)
@@ -120,13 +129,13 @@ export default function SSH({ host, library }: { host: Host; library: Library })
       <Heading
         title={tr('Connexion SSH')}
         subtitle={l(
-          'Consulte les VM, conteneurs et stockages d’un nœud Proxmox sans le modifier.',
-          'Read VMs, containers and storage on a single Proxmox node without changing it.',
+          'Connecte ton nœud avec une clé d’administration puis ouvre une instance pour la gérer.',
+          'Connect your node with an admin key, then open an instance to manage it.',
         )}
       >
         <span className="tag teal">
           <ShieldCheck size={14} />
-          {tr('Lecture seule')}
+          {l('Clé SSH', 'SSH key')}
         </span>
       </Heading>
       <SshAccess onRead={receive} />
@@ -152,6 +161,11 @@ export default function SSH({ host, library }: { host: Host; library: Library })
                 {data.name} · {data.guests.length} instances
               </h2>
               <div className="actions">
+                {attached && host.profile?.access && (
+                  <button className="primary" onClick={() => go('instances')}>
+                    {l('Gérer les instances', 'Manage instances')}
+                  </button>
+                )}
                 {same && !limited && (
                   <button
                     disabled={library.busy}
@@ -173,7 +187,7 @@ export default function SSH({ host, library }: { host: Host; library: Library })
                   </button>
                 )}
                 <button
-                  className={same && !limited ? 'secondary' : 'primary'}
+                  className={(same && !limited) || attached ? 'secondary' : 'primary'}
                   disabled={library.busy}
                   onClick={() => {
                     if (attached || host.activate(reading)) go('home')
@@ -230,7 +244,14 @@ export default function SSH({ host, library }: { host: Host; library: Library })
                   {data.guests.map((i) => (
                     <tr key={i.id}>
                       <td>
-                        {i.name} {i.firewall && <span className="tag amber">OPNsense</span>}
+                        {attached ? (
+                          <button className="link" onClick={() => open({ type: 'guest', id: i.id })}>
+                            {i.name}
+                          </button>
+                        ) : (
+                          i.name
+                        )}{' '}
+                        {i.firewall && <span className="tag amber">OPNsense</span>}
                       </td>
                       <td>
                         {i.kind} {i.id}

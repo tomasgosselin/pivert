@@ -198,9 +198,9 @@ test('SSH · ouverture locale explicite et agent limité à la clé choisie', as
   const result = await request('inventory', body)
   assert.equal(result.status, 200, JSON.stringify(result.json))
   assert.equal(result.json.data.guests[0].name, 'ct-local')
-  assert.deepEqual(result.json.profiles, [{ ...target, method: 'agent', identity }])
+  assert.deepEqual(result.json.profiles, [{ ...target, method: 'agent', identity, detailed: true }])
   assert.deepEqual(events.signed, [identity])
-  assert.deepEqual(events.commands, [command])
+  assert.deepEqual(events.commands, [reportCommand])
   assert.equal(events.forwarded, 0)
   assert.equal(
     (await request('inventory', { ...body, hostKey: agents[0].fingerprint })).json.error,
@@ -275,7 +275,7 @@ test('SSH · import chiffré, usage unique et oubli sans fuite dans les réponse
   const config = { ...target, identity: id, method: 'vault' }
   assert.equal((await request('inventory', config)).status, 200)
   auth.code = 1
-  assert.equal((await request('inventory', config)).json.error, 'inventory')
+  assert.equal((await request('inventory', config)).json.error, 'report')
   assert.deepEqual((await request('remove', { identity: id })).json.keys, [])
   assert.equal((await request('inventory', config)).json.error, 'missing')
   for (const secret of [passphrase, password, pair.private.split('\n')[2], 'PRIVATE KEY']) {

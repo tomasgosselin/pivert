@@ -1,5 +1,12 @@
 # Journal des versions de PiVErt
 
+## En cours · phase 1
+
+- Le profil SSH ouvre par défaut les configurations, les bridges du nœud et les IPv4 disponibles. Le même onglet peut reprendre la connexion après un rechargement.
+- Pour chaque modification, vérifie le plan puis clique sur **Appliquer**. Pendant une opération, les autres invités restent disponibles.
+- **Activité** conserve les étapes, les résultats et les erreurs sur disque. L’inventaire se met à jour après une opération. Les résultats incertains demandent une vérification sur l’hôte.
+- Les [scénarios de validation](docs/acceptation.md) restent à essayer sur le lab.
+
 ## 2.5.5
 
 - **Assistant** peut rouvrir la session ChatGPT et les échanges après un redémarrage. **Mémoire locale** permet de revoir, d’archiver ou d’effacer les échanges. Le rappel cherche une question ou un incident similaire dans le contexte actif.

@@ -1,3 +1,4 @@
+import { step } from './activity.mjs'
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { requireValue, SshError } from './ssh-keys.mjs'
@@ -190,6 +191,12 @@ async function compose(run, projects, body) {
   }
   if (Object.hasOwn(operations, action)) {
     await run([...args, ...files.flatMap((f) => ['-f', f]), ...operations[action]], 'compose', long)
+    step('verify')
+    const rows = (await list(run)).containers.filter((c) => c.project === name)
+    if (action === 'compose-stop')
+      requireValue(rows.length && rows.every((c) => c.state !== 'running'), 'unverified')
+    if (action === 'compose-up' || action === 'compose-restart')
+      requireValue(rows.length && rows.every((c) => c.state === 'running'), 'unverified')
     return {}
   }
 
@@ -220,6 +227,9 @@ async function compose(run, projects, body) {
     'save',
     { input: content, codes, timeout: 60000 },
   )
+  step('verify')
+  const after = await run(['head', '-c', String(fileLimit + 1), path], 'unverified')
+  requireValue(digest(after) === digest(content), 'unverified')
   return { version: digest(content), backup: backup.toString() }
 }
 
@@ -229,6 +239,7 @@ export async function manage(client, state, body) {
   if (['start', 'shutdown', 'reboot'].includes(action)) {
     requireValue(state === (action === 'start' ? 'stopped' : 'running'), 'state')
     await execute(client, pct + ' ' + action + ' ' + id, 'power', { timeout: 180000 })
+    step('verify')
     const after = await status(client, id).catch(() => null)
     requireValue(after === (action === 'shutdown' ? 'stopped' : 'running'), 'unverified')
     return { state: after }
@@ -238,6 +249,12 @@ export async function manage(client, state, body) {
     execute(client, pct + ' exec ' + id + ' -- ' + args.map(quote).join(' '), failure, options)
   if (action === 'pull') {
     await run(['docker', 'pull', '--quiet', body.image], 'pull', long)
+    step('verify')
+    const imageId = await run(
+      ['docker', 'image', 'inspect', '--format', '{{.Id}}', body.image],
+      'unverified',
+    )
+    requireValue(/^sha256:[a-f0-9]{64}$/.test(imageId.toString().trim()), 'unverified')
     return {}
   }
   const data = await list(run)
@@ -250,6 +267,12 @@ export async function manage(client, state, body) {
       return { logs: logs.toString() }
     }
     await run(['docker', action.slice('container-'.length), item.id], 'container', { timeout: 120000 })
+    step('verify')
+    const after = (await list(run)).containers.find((c) => c.id === item.id)
+    requireValue(
+      after && after.state === (action === 'container-stop' ? 'exited' : 'running'),
+      'unverified',
+    )
     return {}
   }
   return compose(run, data.projects, body)

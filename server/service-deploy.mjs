@@ -1,3 +1,4 @@
+import { step } from './activity.mjs'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { options, createCommand, checkProvision } from './provision.mjs'
@@ -138,6 +139,7 @@ async function validateZone(client, reading, current, fw, plan, zone, destinatio
 
 const presentation = (job) => ({
   token: job.key,
+  retryToken: job.retryToken,
   plan: job.plan,
   phase: job.phase,
   stage: job.stage,
@@ -163,6 +165,7 @@ const presentation = (job) => ({
   rules: job.owned.map((item) => ({ uuid: item.uuid, description: item.spec.description })),
 })
 function advance(job, stage) {
+  step(stage)
   if (job.stage && !job.finished.includes(job.stage)) job.finished.push(job.stage)
   job.stage = stage
 }
@@ -171,6 +174,7 @@ async function run(job, ctx) {
   const { client, reading, router, authorize } = ctx
   const plan = job.plan
   let routerClient
+  job.retryToken = undefined
   job.phase = 'running'
   job.finished = []
   job.error = job.stage = job.failedAt = job.canRetry = undefined
@@ -266,6 +270,7 @@ async function run(job, ctx) {
   } catch (e) {
     job.failedAt = job.stage
     job.error = e instanceof SshError ? e.message : 'unverified'
+    step('rollback')
     job.stage = 'rollback'
     if (job.exposed) {
       try {
@@ -294,6 +299,8 @@ async function run(job, ctx) {
         'overlap',
         'zoneMismatch',
       ].includes(job.error)
+    // Preserve the deployment marker but bind each retry to its own failed attempt.
+    if (job.canRetry) job.retryToken = randomUUID()
     job.phase = 'failed'
     job.stage = job.failedAt
   }
@@ -389,12 +396,20 @@ export function deployments() {
           owned: [],
           finished: [],
         }
-        if (jobs.size >= 32) jobs.delete(jobs.keys().next().value)
+        check(jobs.get(tab) === previous && previous?.phase !== 'running', 'busy')
+        if (!previous && jobs.size >= 32) {
+          const idle = [...jobs].find(([, candidate]) => candidate.phase !== 'running')
+          check(idle, 'busy')
+          jobs.delete(idle[0])
+        }
         jobs.set(tab, job)
         return presentation(job)
       }
       check(
-        body.confirmed === true && sameHost(previous, reading) && previous.key === body.token,
+        body.confirmed === true &&
+          sameHost(previous, reading) &&
+          typeof body.token === 'string' &&
+          (body.action === 'apply' ? previous.key : previous.retryToken) === body.token,
         'plan',
       )
       if (body.action === 'apply')

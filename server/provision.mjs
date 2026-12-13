@@ -1,3 +1,4 @@
+import { step } from './activity.mjs'
 import { execute, quote, collect } from './ssh-session.mjs'
 import { isImage } from './containers.mjs'
 import { numberIn, hostName, bridgeName, cidr, ipv4, getPve, powerState, matches } from './guests.mjs'
@@ -207,6 +208,7 @@ export async function provision(client, reading, body, checkAccess) {
     await verify(client, reading, guest)
     check((await powerState(client, guest)) === 'running', 'state')
     checkAccess()
+    step('install')
     return { id, app: await install(client, id, app) }
   }
   check(!guests.has(id), 'taken')
@@ -218,12 +220,15 @@ export async function provision(client, reading, body, checkAccess) {
   )
   check(target && (!Number.isFinite(target.avail) || target.avail >= body.disk * 2 ** 30), 'storage')
   checkAccess()
+  step('create')
   await execute(client, createCommand(body), 'creation', long)
   // Never delete a partially created guest or replay an uncertain write.
   const result = { id, created: true, started: false }
   try {
+    step('verify')
     await verify(client, reading, body)
     if (start) {
+      step('start')
       checkAccess()
       await execute(
         client,
@@ -237,6 +242,7 @@ export async function provision(client, reading, body, checkAccess) {
     if (app) {
       await verify(client, reading, { id, kind, name })
       checkAccess()
+      step('install')
       result.app = await install(client, id, app)
     }
   } catch (e) {

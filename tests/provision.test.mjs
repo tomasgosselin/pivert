@@ -54,7 +54,7 @@ test('Provision · create unprivileged CT, start, install and verify Docker on l
       c.includes("pct exec 201 -- 'docker' '--host' 'unix:///var/run/docker.sock' 'run'"),
     ),
   )
-  assert.equal((await call({ ...plan, app })).error, 'creation')
+  assert.equal((await call({ ...plan, app })).error, 'taken')
   assert.equal(events.commands.filter((c) => c.includes("'run'")).length, 1)
 })
 test('Provision · VM with ISO, keep partial CT creation on error and allow installs on existing CTs', async (t) => {

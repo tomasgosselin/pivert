@@ -41,6 +41,7 @@ import { size } from './FleetStats.tsx'
 import { ImportReport } from './explore.tsx'
 import type { Library } from './useLibrary.tsx'
 import { RefreshHost, type Host } from './useHost.tsx'
+import type { Live } from './ssh-client.ts'
 import { QuickConnect } from './QuickConnect.tsx'
 import { ProxmoxLink } from './ProxmoxLink.tsx'
 const GuestActions = lazy(() => import('./GuestActions.tsx'))
@@ -150,7 +151,7 @@ export function GuestDetails({
           busy={busy}
           work={work}
         >
-          <GuestSummary guest={guest} board={board} ports={ports} />
+          <GuestSummary guest={guest} board={board} ports={ports} live={host.profile?.live} />
         </GuestActions>
       ) : (
         <>
@@ -166,7 +167,31 @@ export function GuestDetails({
     </Shell>
   )
 }
-function GuestSummary({ guest, board, ports }: { guest: Guest; board: Board; ports: Placement[] }) {
+function portText(live: Live | undefined, id: number, nic?: string) {
+  if (!live || !nic) return ''
+  const port = live.ports[id]?.[nic]
+  const active =
+    port?.addresses?.join(', ') ||
+    (port?.addresses ? l('aucune', 'none') : l('indisponible', 'unavailable'))
+  return [
+    l('IPv4 active', 'Live IPv4') + ' · ' + active,
+    port?.configured && l('Configuration', 'Configured') + ' · ' + port.configured,
+    port?.gateway && l('Passerelle', 'Gateway') + ' · ' + port.gateway,
+  ]
+    .filter(Boolean)
+    .join('  ·  ')
+}
+function GuestSummary({
+  guest,
+  board,
+  ports,
+  live,
+}: {
+  guest: Guest
+  board: Board
+  ports: Placement[]
+  live?: Live
+}) {
   const { id, metrics: m } = guest
   return (
     <>
@@ -188,6 +213,7 @@ function GuestSummary({ guest, board, ports }: { guest: Guest; board: Board; por
         <div key={p.key} className="split">
           <b>{p.port?.nic}</b>
           <span>{describePort(p)}</span>
+          {live && p.port && <small>{portText(live, guest.id, p.port.nic)}</small>}
           {p.port && (
             <small>
               {l('Filtrage', 'Filtering')} · {flag(p.port.firewall)}
@@ -395,7 +421,17 @@ function Overview({ board, host }: { board: Board; host: Host }) {
   )
 }
 
-function Instances({ board, compact, live }: { board: Board; compact: boolean; live: boolean }) {
+function Instances({
+  board,
+  compact,
+  live,
+  details,
+}: {
+  board: Board
+  compact: boolean
+  live: boolean
+  details?: Live
+}) {
   const { go, open } = useUI()
   const [query, search] = useState('')
   const [kind, filter] = useState('')
@@ -411,7 +447,11 @@ function Instances({ board, compact, live }: { board: Board; compact: boolean; l
       g.name,
       g.id,
       g.kind,
-      ...(g.ports ?? []).map((p) => [p.nic, p.bridge, p.tag == null ? '' : 'VLAN ' + p.tag].join(' ')),
+      ...(g.ports ?? []).map((p) =>
+        [p.nic, p.bridge, portText(details, g.id, p.nic), p.tag == null ? '' : 'VLAN ' + p.tag].join(
+          ' ',
+        ),
+      ),
     ]
       .join(' ')
       .toLowerCase()
@@ -438,7 +478,7 @@ function Instances({ board, compact, live }: { board: Board; compact: boolean; l
                 type="search"
                 value={query}
                 onChange={(e) => search(e.target.value)}
-                placeholder={l('Nom, VMID, bridge, VLAN…', 'Name, VMID, bridge, VLAN…')}
+                placeholder={l('Nom, IP, VMID, bridge, VLAN…', 'Name, IP, VMID, bridge, VLAN…')}
               />
             </label>
             <select aria-label="Type" value={kind} onChange={(e) => filter(e.target.value)}>
@@ -493,6 +533,11 @@ function Instances({ board, compact, live }: { board: Board; compact: boolean; l
                       ? g.ports.map((port) => (
                           <small key={port.nic}>
                             {port.nic} · {describePort({ port, guest: g, actual: segment(port) })}
+                            {details && (
+                              <span style={{ display: 'block' }}>
+                                {portText(details, g.id, port.nic)}
+                              </span>
+                            )}
                           </small>
                         ))
                       : g.ports
@@ -725,6 +770,29 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
         (library.empty || board.origin === 'ssh' || board.origin === 'report') && (
           <QuickConnect host={host} library={library} />
         )}
+      {library.empty && host.error && <Notice error>{host.error}</Notice>}
+      {!!host.profile?.live?.stale?.length && (
+        <Notice>
+          {l(
+            'Cartes et disques non relus, dernières valeurs conservées pour les VMID ',
+            'Adapters and disks unavailable. Last known values retained for VMIDs ',
+          )}
+          {host.profile.live.stale.join(', ')}
+        </Notice>
+      )}
+      {host.profile?.live && (
+        <div className="actions">
+          <strong>{l('Bridges du nœud', 'Host bridges')}</strong>
+          {host.profile.live.bridges?.map((b) => (
+            <code key={b}>{b}</code>
+          ))}
+          {!host.profile.live.bridges?.length && (
+            <span>
+              {host.profile.live.bridges ? l('Aucun', 'None') : l('Lecture indisponible', 'Unavailable')}
+            </span>
+          )}
+        </div>
+      )}
       {library.empty ? (
         <Start library={library} />
       ) : (
@@ -767,6 +835,7 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
               key={page}
               board={board}
               compact={page === 'home'}
+              details={host.profile?.live}
               live={!!host.profile?.access && board.origin === 'ssh' && !report.sample}
             />
           ) : (

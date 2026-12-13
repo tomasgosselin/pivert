@@ -292,6 +292,15 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
       ),
     )
   }
+  async function refreshRules() {
+    if (!connection) return
+    try {
+      list(await api<Listing>('rules', { id: connection.id }))
+    } catch {
+      list(undefined)
+      warn('search')
+    }
+  }
   function apply(item: Change) {
     void perform(async () => {
       try {
@@ -308,7 +317,7 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
         throw e
       } finally {
         reviewChange(undefined)
-        list(undefined)
+        await refreshRules()
       }
     })
   }
@@ -692,7 +701,7 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
                         {l('Annuler', 'Cancel')}
                       </button>
                       <button disabled={busy} className="primary" onClick={() => apply(change)}>
-                        {l('Appliquer et recharger', 'Apply and reload')}
+                        {l('Appliquer', 'Apply')}
                       </button>
                     </>
                   }
@@ -888,11 +897,12 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
                                   throw e
                                 } finally {
                                   preview(undefined)
+                                  await refreshRules()
                                 }
                               })
                             }
                           >
-                            {l('Créer la règle désactivée', 'Create disabled rule')}
+                            {l('Appliquer', 'Apply')}
                           </button>
                         </div>
                       </>

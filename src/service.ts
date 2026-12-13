@@ -21,6 +21,7 @@ export type Vault = {
 }
 export type Job = {
   token: string
+  retryToken?: string
   phase: 'review' | 'running' | 'failed' | 'done'
   plan: {
     id: number

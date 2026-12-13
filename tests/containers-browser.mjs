@@ -56,12 +56,12 @@ try {
   await click('Annuler', modal)
   assert.ok(!f.events.commands.some((cmd) => cmd.includes("'restart'")))
   await click('Redémarrer')
-  await click('Confirmer', modal)
+  await click('Appliquer', modal)
   await button('Images 4').click()
   await shot('images')
   await page.getByLabel('Image à télécharger').fill('nginx:stable')
   await click('Pull par nom')
-  await click('Confirmer', modal)
+  await click('Appliquer', modal)
   await click('Compose 1')
   await click('Modifier · /opt/web/compose.yaml')
   const editor = modal.getByLabel('Fichier Compose')
@@ -83,19 +83,19 @@ try {
   await shot('editor-mobile', true)
   const original = f.state.file
   f.state.file += '# changed elsewhere'
-  page.once('dialog', (d) => d.accept())
   await click('Enregistrer', modal)
+  await click('Appliquer')
   await modal.getByText(/Le fichier distant a changé/).waitFor()
   assert.equal(await editor.inputValue(), draft)
   f.state.file = original
-  page.once('dialog', (d) => d.accept())
   await click('Enregistrer', modal)
+  await click('Appliquer')
   await modal.getByText(/Sauvegarde ·/).waitFor()
   assert.ok(f.state.file.includes('stable'))
   assert.ok(!f.events.commands.some((cmd) => cmd.includes("'up'")))
   await modal.getByText('Fermer', { exact: true }).click()
   await click('Up')
-  await click('Confirmer', modal)
+  await click('Appliquer', modal)
   await click('Console intégrée')
   await modal.getByText('Connecté', { exact: true }).waitFor()
   await page.keyboard.type('echo hello')
@@ -112,7 +112,7 @@ try {
   const finish = Promise.withResolvers()
   f.state.beforeCommand = (cmd) => (cmd.includes('pct shutdown 121') ? finish.promise : undefined)
   await click('Éteindre le CT')
-  await click('Confirmer', modal)
+  await click('Appliquer', modal)
   try {
     await main.getByText('Arrêt en arrière-plan…').waitFor()
     assert.ok(await button('Redémarrer le CT').isDisabled())
@@ -124,20 +124,49 @@ try {
     finish.resolve()
   }
   await page.locator('.power-toast').getByText('CT arrêté').waitFor()
-  await click('Opérations CT')
-  await modal.getByText(/CT 121 · services-web/).waitFor()
+  await click('Activité')
+  await modal
+    .getByText(/CT 121 · services-web/)
+    .first()
+    .waitFor()
+  await shot('activity')
   await click('Fermer', modal)
   await nav('CT et Docker')
   await button('Démarrer le CT').waitFor()
   assert.ok(await button('Détecter Docker').isDisabled())
   f.state.custom = (cmd) => (cmd.includes('pct start 121') ? ['', 1] : undefined)
   await click('Démarrer le CT')
-  await click('Confirmer', modal)
+  await click('Appliquer', modal)
   await page.locator('.power-toast').getByText('Démarrage en échec').waitFor()
   await shot('power-failed', true)
   f.state.custom = undefined
+  const started = Promise.withResolvers(),
+    resume = Promise.withResolvers()
+  f.state.beforeCommand = (cmd) => {
+    if (cmd.includes('pct start 121')) {
+      started.resolve()
+      return resume.promise
+    }
+  }
   await click('Démarrer le CT')
-  await click('Confirmer', modal)
+  await click('Appliquer', modal)
+  try {
+    await started.promise
+    await page.reload()
+    await button('Démarrer le CT').waitFor()
+    await click('Activité')
+    await modal
+      .locator('.op-entry.op-running')
+      .getByText(/CT 121 · services-web/)
+      .waitFor()
+    await shot('running')
+  } finally {
+    resume.resolve()
+  }
+  await modal.locator('.op-entry.op-done').getByText('Démarrer', { exact: true }).waitFor()
+  await click('Fermer', modal)
+  await button('Éteindre le CT').waitFor()
+  assert.equal(f.events.commands.filter((c) => c.includes('pct start 121')).length, 2)
   await click('Détecter Docker')
   await click('Compose 1')
   await click('Activer le thème clair')

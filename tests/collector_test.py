@@ -91,6 +91,20 @@ class CollectorTest(unittest.TestCase):
                         'ide2': 'local:iso/file.iso,media=cdrom', 'virtio1': '/dev/xyz'}, 'qemu'),
                          [{'slot': 'scsi0', 'storage': 'pool'}])
 
+    def test_live_addresses_follow_the_card(self):
+        ct = {'net0': 'name=eth0,bridge=vmbr0,ip=10.10.1.2/24,gw=10.10.1.1'}
+        vm = {'agent': 'enabled=1', 'net1': 'virtio=00:01:02:AA:BB:CC,bridge=vmbr0'}
+        with patch.object(releve, 'get', return_value=[{'name': 'docker0', 'inet': '172.17.0.1/16'},
+                                                      {'name': 'eth0', 'inet': '10.10.1.3/24'}]):
+            self.assertEqual(releve.live_ports(ct, 'lxc', 'path', True)['net0'],
+                             {'configured': '10.10.1.2/24', 'gateway': '10.10.1.1', 'addresses': ['10.10.1.3']})
+        with patch.object(releve, 'get', return_value={'result': [
+                {'hardware-address': '00:01:02:aa:bb:cc', 'ip-addresses': [
+                    {'ip-address': '127.0.0.1'}, {'ip-address': '10.20.1.4'}]}]}):
+            self.assertEqual(releve.live_ports(vm, 'qemu', 'path', True)['net1']['addresses'], ['10.20.1.4'])
+        with patch.object(releve, 'get', side_effect=PermissionError()):
+            self.assertIsNone(releve.live_ports(vm, 'qemu', 'path', True)['net1']['addresses'])
+
     def test_refuse_multiple_nodes(self):
         with patch.object(releve, 'get', return_value=[{'type': 'node', 'node': 'a'}, {'type': 'node', 'node': 'b'}]):
             with self.assertRaises(ValueError):

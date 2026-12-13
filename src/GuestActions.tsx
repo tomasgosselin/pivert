@@ -42,7 +42,29 @@ type Config = {
   disks: { slot: string; size?: string; storage?: string }[]
 }
 type Snap = { name: string; snaptime?: number }
-type Change = (action: string, data: object, description: string) => void
+type Changes = {
+  start: object
+  shutdown: object
+  reboot: object
+  settings: { digest: string; changes: Record<string, number | boolean> }
+  network: {
+    nic: string
+    bridge: string
+    tag: number | null
+    create: boolean
+    firewall: boolean
+    digest: string
+    ip?: string
+    gw?: string
+  }
+  snapshot: { name: string }
+  clone: { name: string; newId: number }
+  authorize: { account: string; publicKey: string }
+  opnKey: { account: string; publicKey: string; router: string; digest: string }
+  enableAgent: { digest: string }
+  opnAgent: { router: string; digest: string }
+}
+export type Change = <K extends keyof Changes>(action: K, data: Changes[K]) => void
 
 function errorText(code: string) {
   const messages: Record<string, string> = {
@@ -176,14 +198,7 @@ function Resources({ cfg, change }: { cfg: Config; change: Change }) {
     for (const key of ['onboot', 'agent'] as const)
       if (cfg[key] !== undefined && cfg[key] !== form.has(key)) changes[key] = form.has(key)
     hint(!Object.keys(changes).length)
-    if (Object.keys(changes).length)
-      change(
-        'settings',
-        { changes, digest: cfg.digest },
-        Object.entries(changes)
-          .map(([k, v]) => k + ' → ' + v)
-          .join(' · '),
-      )
+    if (Object.keys(changes).length) change('settings', { changes, digest: cfg.digest })
   }
   return (
     <form className="adm-stack" onSubmit={save} onChange={() => hint(false)}>
@@ -237,6 +252,7 @@ function Resources({ cfg, change }: { cfg: Config; change: Change }) {
 }
 
 function NetworkEditor({
+  bridges,
   cfg,
   guest,
   board,
@@ -248,6 +264,7 @@ function NetworkEditor({
   board: Board
   change: Change
   initial?: string
+  bridges?: string[] | null
 }) {
   const { go } = useUI()
   const [selected, pick] = useState(
@@ -269,31 +286,15 @@ function NetworkEditor({
     const changeIp = guest.kind === 'CT' && (!port || editIp)
     const firewall = data.has('firewall')
     const gw = String(data.get('gw') ?? '')
-    change(
-      'network',
-      {
-        nic,
-        create: !port,
-        bridge,
-        tag: tag ? Number(tag) : null,
-        firewall,
-        digest: cfg.digest,
-        ...(changeIp ? { ip, gw } : {}),
-      },
-      [
-        nic + ' → ' + bridge,
-        tag ? 'VLAN ' + tag : l('Sans VLAN', 'Untagged'),
-        'Firewall ' + (firewall ? 'ON' : 'OFF'),
-        changeIp ? ip + ' ' + gw : '',
-      ]
-        .filter(Boolean)
-        .join(' · ') +
-        '\n' +
-        l(
-          'Le réseau de cette instance peut être interrompu.',
-          'The network connection of this guest may be interrupted.',
-        ),
-    )
+    change('network', {
+      nic,
+      create: !port,
+      bridge,
+      tag: tag ? Number(tag) : null,
+      firewall,
+      digest: cfg.digest,
+      ...(changeIp ? { ip, gw } : {}),
+    })
   }
   return (
     <form className="adm-stack" onSubmit={save}>
@@ -369,12 +370,18 @@ function NetworkEditor({
         <label>
           Bridge
           <input
+            list="node-bridges"
             value={bridge}
             onChange={(e) => setBridge(e.target.value)}
             placeholder="vmbr0"
             required
             maxLength={15}
           />
+          <datalist id="node-bridges">
+            {bridges?.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
         </label>
         <label>
           VLAN
@@ -458,7 +465,7 @@ function Copies({ snapshots, change }: { snapshots: Snap[]; change: Change }) {
         onSubmit={(e) => {
           e.preventDefault()
           const name = String(new FormData(e.currentTarget).get('name'))
-          change('snapshot', { name }, 'Snapshot · ' + name)
+          change('snapshot', { name })
         }}
       >
         <label>
@@ -487,11 +494,7 @@ function Copies({ snapshots, change }: { snapshots: Snap[]; change: Change }) {
             const data = new FormData(e.currentTarget)
             const newId = Number(data.get('id'))
             const name = String(data.get('name'))
-            change(
-              'clone',
-              { newId, name },
-              l('Clone complet', 'Full clone') + ' → ' + newId + ' · ' + name,
-            )
+            change('clone', { newId, name })
           }}
         >
           <div className="adm-grid">
@@ -538,7 +541,7 @@ export default function GuestActions({
   busy: boolean
   work: (b: boolean) => void
 }) {
-  const { go, notify } = useUI()
+  const { go } = useUI()
   const [tab, select] = useState(keys ? 'keys' : 'summary')
   const [cfg, configure] = useState<Config>()
   const [agent, readAgent] = useState<AgentReading>()
@@ -550,7 +553,6 @@ export default function GuestActions({
   const [terminal, show] = useState(false)
   const feedback = useRef<HTMLDivElement>(null)
   const profile = host.profile!
-  const target = guest.kind + ' ' + guest.id + ' · ' + guest.name + ' · ' + profile.host
   const running = guest.metrics?.status === 'running'
   const vm = guest.kind === 'VM'
   const job = host.power.latest(guest)
@@ -575,20 +577,13 @@ export default function GuestActions({
     ['keys', l('Clé SSH', 'SSH key')],
     ['copies', l('Snapshots et clone', 'Snapshots and clone')],
   ]
-  async function call(action: string, data: object = {}, description?: string) {
+  async function call(
+    action: keyof Changes | 'refresh' | 'config' | 'snapshots' | 'agentStatus',
+    data: object = {},
+    write = false,
+  ) {
     if (busy || host.busy || powering) return
-    if (
-      description &&
-      !confirm(
-        target +
-          '\n\n' +
-          description +
-          '\n\n' +
-          l('Confirmer cette opération ?', 'Confirm this operation?'),
-      )
-    )
-      return
-    if (!vm && description && (action === 'start' || action === 'shutdown' || action === 'reboot')) {
+    if (!vm && write && (action === 'start' || action === 'shutdown' || action === 'reboot')) {
       clearFeedback()
       void host.power.start(guest, action)
       return
@@ -599,26 +594,14 @@ export default function GuestActions({
     warn('')
     report('')
     if (action === 'agentStatus') readAgent(undefined)
-    const track = (outcome: 'succeeded' | 'failed' | 'unverified') => {
-      if (
-        action === 'settings' ||
-        action === 'network' ||
-        action === 'snapshot' ||
-        action === 'clone' ||
-        action === 'start' ||
-        action === 'shutdown' ||
-        action === 'reboot'
-      )
-        host.activity.record(guest, action, outcome)
-    }
     let scroll = !['refresh', 'agentStatus', 'enableAgent', 'opnAgent'].includes(action)
-    let completed = false
     try {
       const reply = await privateRequest<
         Config &
           Partial<AgentReading> & {
             snapshots?: Snap[]
             metrics?: Guest['metrics']
+            pending?: boolean
             partial?: boolean
             outcome?: string
             account?: string
@@ -629,10 +612,8 @@ export default function GuestActions({
         ...data,
         action,
         ...binding,
-        confirmed: !!description,
+        confirmed: write,
       })
-      completed = true
-      track('succeeded')
       if (reply.snapshots) list(reply.snapshots)
       if (reply.digest && action !== 'refresh') configure(reply)
       if (['refresh', 'agentStatus', 'config', 'snapshots'].includes(action)) {
@@ -641,14 +622,14 @@ export default function GuestActions({
       }
       if (reply.qga && reply.vault)
         readAgent({ qga: reply.qga, vault: reply.vault, service: reply.service })
-      if (reply.state) {
+      if (reply.state && !reply.pending) {
         const metrics = {
           ...reply.metrics,
           status: reply.state,
           ...(reply.memory ? { maxmem: reply.memory * 1048576 } : {}),
           ...(reply.cores ? { maxcpu: reply.cores * reply.sockets } : {}),
         }
-        if (reply.digest && (description || action === 'refresh')) {
+        if (reply.digest && !reply.pending && (write || action === 'refresh')) {
           host.updateGuest(guest.id, {
             metrics,
             ...(action === 'refresh'
@@ -669,12 +650,11 @@ export default function GuestActions({
         } else if (reply.metrics || reply.state !== guest.metrics?.status)
           host.updateGuest(guest.id, { metrics })
       }
-      if (action === 'clone') await host.refresh(profile, notify, reply.id)
       if (vmKeys && ['shutdown', 'start', 'reboot'].includes(action)) {
         readAgent(undefined)
         readAgent(await privateRequest<AgentReading>('ssh/guest', { ...binding, action: 'agentStatus' }))
       }
-      if (description && !reply.qga)
+      if (write && !reply.qga)
         report(
           reply.outcome
             ? (reply.outcome === 'added'
@@ -686,11 +666,16 @@ export default function GuestActions({
                 reply.fingerprint
             : action === 'clone'
               ? l('Clone créé', 'Clone created') + ' · ' + reply.id
-              : l('Opération terminée', 'Operation complete'),
+              : reply.pending
+                ? l(
+                    'Enregistré. Vérifie les changements en attente dans Proxmox.',
+                    'Saved. Check pending changes in Proxmox.',
+                  )
+                : l('Opération terminée', 'Operation complete'),
         )
     } catch (e) {
       const code = (e as Error).message || 'invalid'
-      if (!completed) track(['unverified', 'timeout'].includes(code) ? 'unverified' : 'failed')
+      if (code === 'cancelled') return
       scroll = true
       if (vmKeys && ['stale', 'locked', 'changed', 'unverified', 'missing'].includes(code))
         readAgent(undefined)
@@ -721,7 +706,7 @@ export default function GuestActions({
     else void call('refresh')
   }
   const refreshing = ['refresh', 'agentStatus', 'config', 'snapshots'].includes(operation)
-  const change: Change = (action, data, description) => void call(action, data, description)
+  const change: Change = (action, data) => void call(action, data, true)
   useEffect(() => {
     if (nic) view('network')
     else if (keys && vm) view('keys')
@@ -746,35 +731,11 @@ export default function GuestActions({
             </button>
             {running ? (
               <>
-                <button
-                  className="secondary"
-                  onClick={() =>
-                    change(
-                      'reboot',
-                      {},
-                      l(
-                        'Redémarrer cette instance et interrompre ses services',
-                        'Reboot this guest and interrupt its services',
-                      ),
-                    )
-                  }
-                >
+                <button className="secondary" onClick={() => change('reboot', {})}>
                   <RotateCw size={15} />
                   {l('Redémarrer', 'Reboot')}
                 </button>
-                <button
-                  className="secondary"
-                  onClick={() =>
-                    change(
-                      'shutdown',
-                      {},
-                      l(
-                        'Éteindre cette instance et interrompre ses services',
-                        'Shut down this guest and interrupt its services',
-                      ),
-                    )
-                  }
-                >
+                <button className="secondary" onClick={() => change('shutdown', {})}>
                   <Power size={15} />
                   {l('Éteindre', 'Shut down')}
                 </button>
@@ -786,10 +747,7 @@ export default function GuestActions({
                 )}
               </>
             ) : (
-              <button
-                className="primary"
-                onClick={() => change('start', {}, l('Démarrer cette instance', 'Start this guest'))}
-              >
+              <button className="primary" onClick={() => change('start', {})}>
                 <Play size={15} />
                 {l('Démarrer', 'Start')}
               </button>
@@ -849,16 +807,7 @@ export default function GuestActions({
               binding={binding}
               testing={testing}
               clearFeedback={clearFeedback}
-              submit={(account, publicKey, label) =>
-                change(
-                  'authorize',
-                  { account, publicKey },
-                  l('Autoriser cette clé SSH pour ', 'Authorize this SSH key for ') +
-                    account +
-                    '\n' +
-                    label,
-                )
-              }
+              submit={(account, publicKey) => change('authorize', { account, publicKey })}
             />
           ) : (
             <Notice>
@@ -868,6 +817,7 @@ export default function GuestActions({
         {tab === 'resources' && cfg && <Resources key={cfg.digest} cfg={cfg} change={change} />}
         {tab === 'network' && cfg && (
           <NetworkEditor
+            bridges={profile.live?.bridges}
             key={cfg.digest}
             cfg={cfg}
             guest={guest}

@@ -268,7 +268,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
     onRead()
   }
   function choose(saved?: Profile) {
-    detail(!saved || saved.detailed === true)
+    detail(true)
     setProfile(saved)
     setAccount(saved?.user ?? '')
     change(saved?.method ?? 'agent', saved)
@@ -317,7 +317,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
         if (saved) setProfile(saved)
         onRead(
           { ...data, requestedVmid: opnsenseVmid },
-          saved && { ...saved, detailed, access: result.access },
+          saved && { ...saved, detailed, access: result.access, live: data.live },
         )
       }
     } catch (reason) {
@@ -432,8 +432,8 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
             </label>
             <small>
               {l(
-                'Ajoute les cartes réseau, bridges, VLAN, disques et la synthèse du pare-feu. Une clé limitée aux ressources garde son périmètre.',
-                'Adds interfaces, bridges, VLANs, disks and firewall summary. A key restricted to resources keeps its existing scope.',
+                'Lit les bridges, cartes, VLAN, disques et le pare-feu. Les IP actives proviennent de Proxmox et de l’agent QEMU. Une clé limitée aux ressources garde son périmètre.',
+                'Reads bridges, interfaces, VLANs, disks and firewall summary. Live addresses come from Proxmox and QEMU Guest Agent. A key restricted to resources keeps its existing scope.',
               )}
             </small>
             {detailed && (

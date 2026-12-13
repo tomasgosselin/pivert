@@ -1,4 +1,6 @@
 import ssh2 from 'ssh2'
+import { cause } from './activity.mjs'
+import { isIPv4 } from 'node:net'
 import { readFile } from 'node:fs/promises'
 import { reportCommand } from '../src/host.ts'
 import { command, normalize } from './inventory.mjs'
@@ -64,34 +66,83 @@ export function execute(
       size = 0,
       exit
     const chunks = []
+    let diagnostic = '',
+      accepted = false
     const timer = setTimeout(() => finish('timeout'), timeout)
-    const closed = () => finish(failure)
+    const closed = () => finish(accepted && !Number.isInteger(exit) ? 'unverified' : failure)
     function finish(code) {
       if (finished) return
       finished = true
       clearTimeout(timer)
       client.off('close', closed)
-      if (code) reject(new SshError(code))
-      else resolve(Buffer.concat(chunks))
+      if (code) {
+        // Only a fixed classification can cross the SSH boundary. In particular,
+        // never log the original stderr, which can contain interpolated secrets.
+        if (/permission denied|not permitted|permission check failed|access denied/i.test(diagnostic))
+          cause('denied')
+        else if (/no space left|not enough free space|disk full/i.test(diagnostic)) cause('space')
+        else if (/digest|configuration file .*modified/i.test(diagnostic)) cause('stale')
+        else if (/unable to acquire lock|can't lock|is locked/i.test(diagnostic)) cause('busy')
+        else if (exit === 127 || /command not found/i.test(diagnostic)) cause('command')
+        reject(new SshError(code))
+      } else resolve(Buffer.concat(chunks))
     }
     client.once('close', closed)
     client.exec(command, { pty: false, agentForward: false }, (error, stream) => {
       if (error || finished) return closed()
+      accepted = true
       function count(chunk, save) {
         size += chunk.length
         if (size > limit) finish('limit')
         if (!finished && save) chunks.push(chunk)
       }
-      stream.stderr.on('data', (chunk) => count(chunk, stderr))
+      stream.stderr.on('data', (chunk) => {
+        if (diagnostic.length < 8192) diagnostic += chunk.toString().slice(0, 8192 - diagnostic.length)
+        count(chunk, stderr)
+      })
       stream.on('data', (chunk) => count(chunk, true))
       stream.once('exit', (code) => {
         exit = code
       })
       stream.on('error', closed)
-      stream.once('close', () => finish(exit === 0 ? null : (codes[exit] ?? failure)))
+      stream.once('close', () =>
+        Number.isInteger(exit) ? finish(exit === 0 ? null : (codes[exit] ?? failure)) : closed(),
+      )
       stream.end(input)
     })
   })
+}
+
+// Live addresses are never added to a project, export, or assistant context.
+function liveDetails(raw, data) {
+  const bridges = Array.isArray(raw?.bridges)
+    ? [
+        ...new Set(
+          raw.bridges.filter(
+            (b) => typeof b === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$/.test(b),
+          ),
+        ),
+      ].sort()
+    : null
+  const ports = {}
+  for (const guest of data.guests) {
+    const rows = {}
+    for (const { nic } of guest.ports ?? []) {
+      const row = raw?.ports?.[guest.id]?.[nic]
+      const ip = row?.configured
+      const valid =
+        typeof ip === 'string' &&
+        (/^(dhcp|manual)$/.test(ip) ||
+          (/^[\d.]+(?:\/(?:[0-9]|[12]\d|3[0-2]))?$/.test(ip) && isIPv4(ip.split('/')[0])))
+      rows[nic] = {
+        configured: valid ? ip : undefined,
+        gateway: isIPv4(row?.gateway) ? row.gateway : undefined,
+        addresses: Array.isArray(row?.addresses) ? row.addresses.filter(isIPv4).slice(0, 32) : null,
+      }
+    }
+    ports[guest.id] = rows
+  }
+  return { bridges, ports }
 }
 
 export async function collect(client, target, detailed = false) {
@@ -103,7 +154,10 @@ export async function collect(client, target, detailed = false) {
     timeout: detailed ? 180000 : 15000,
   })
   try {
-    return normalize(JSON.parse(output.toString('utf8')), target.opnsenseVmid)
+    const raw = JSON.parse(output.toString('utf8'))
+    const data = normalize(raw, target.opnsenseVmid)
+    if (detailed) data.live = liveDetails(raw.live, data)
+    return data
   } catch {
     throw new SshError(failure)
   }

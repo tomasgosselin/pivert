@@ -3,6 +3,7 @@ import { tr } from './messages.ts'
 import { Gate, UserContext, RuntimeContext } from './Gate.tsx'
 import { GuestDetails, InventoryView, sourceName } from './Inventory.tsx'
 import { useHost, type Host } from './useHost.tsx'
+import { ActivityCenter } from './Activity.tsx'
 import { PowerCenter } from './CtPower.tsx'
 import type { RuleSeed } from './Opnsense.tsx'
 import { HostPicker } from './HostPicker.tsx'
@@ -705,6 +706,7 @@ function App() {
                     : tr('Carte locale')}
               </button>
             )}
+            {ssh && !demo && <ActivityCenter recent={activeHost.setActivity} />}
             <PowerCenter power={activeHost.power} />
             {!user && (
               <button
@@ -796,7 +798,7 @@ function App() {
                 <Provision key={adminGuest} guestId={adminGuest} board={board} host={activeHost} />
               ) : page === 'containers' ? (
                 <Containers
-                  key={activeHost.profile?.access}
+                  key={activeHost.profile?.hostKey}
                   guestId={adminGuest}
                   selectGuest={selectGuest}
                   board={board}
@@ -840,9 +842,8 @@ function App() {
                 page,
                 chatBoard,
                 chatGuest,
-                activeHost.profile?.hostKey,
-                activeHost.power.jobs,
-                activeHost.activity.observations,
+                activeHost.profile?.live?.scope,
+                activeHost.activity,
               )}
               update={setBoard}
             />

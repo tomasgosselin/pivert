@@ -140,7 +140,7 @@ export default function Provision({
   host: Host
   guestId?: number
 }) {
-  const { go, open, notify } = useUI()
+  const { go, open } = useUI()
   const profile = host.profile
   const cts = board.report.guests.filter((g) => g.kind === 'CT')
   const [mode, pick] = useState(guestId ? 'existing' : 'service')
@@ -195,7 +195,7 @@ export default function Provision({
     const field = (k: string) => String(data.get(k) ?? '').trim()
     const num = (k: string) => Number(field(k))
     warn('')
-    review({
+    void run({
       action: existing ? 'install' : 'create',
       kind: vm ? 'VM' : 'CT',
       id: existing ? ctId! : num('id'),
@@ -228,10 +228,10 @@ export default function Provision({
     warn('')
     try {
       const reply = await call<Result>(profile.access, { ...p, confirmed: true })
+      review(p)
       report(reply)
-      if (reply.created) await host.refresh(profile, notify, reply.id)
     } catch (e) {
-      warn((e as Error).message || 'unverified')
+      if ((e as Error).message !== 'cancelled') warn((e as Error).message || 'unverified')
     } finally {
       work(false)
     }
@@ -245,11 +245,6 @@ export default function Provision({
     review(undefined)
     warn('')
   }
-  const title = existing
-    ? l('Installer dans un CT', 'Install in a CT')
-    : vm
-      ? l('Créer une VM', 'Create VM')
-      : l('Créer un CT', 'Create CT')
   if (!profile?.access || board.report.sample || board.origin !== 'ssh')
     return (
       <>
@@ -625,6 +620,7 @@ export default function Provision({
                 )}
               </div>
             )}
+            {busy && !plan && <p role="status">{l('Opération en cours…', 'Working…')}</p>}
             {error && !plan && <Notice error>{reason(error)}</Notice>}
             {error === 'locked' && !plan && (
               <button type="button" className="link" onClick={() => go('ssh')}>
@@ -640,9 +636,10 @@ export default function Provision({
               <button
                 className="primary"
                 disabled={
-                  existing
+                  busy ||
+                  (existing
                     ? !ct || ct.metrics?.status !== 'running'
-                    : loading || !stores.length || !media.length || !bridge
+                    : loading || !stores.length || !media.length || !bridge)
                 }
               >
                 <Plus size={16} />
@@ -653,40 +650,29 @@ export default function Provision({
         )}
       </div>
       {!service && <Operations />}
-      {plan && (
+      {plan && result && (
         <Shell
-          title={result ? l('Résultat', 'Result') : title}
+          title={l('Résultat', 'Result')}
           kicker={board.report.name + ' · ' + profile.host}
           onClose={close}
           footer={
-            result ? (
-              <>
-                <button className="secondary" onClick={close}>
-                  {l('Fermer', 'Close')}
+            <>
+              <button className="secondary" onClick={close}>
+                {l('Fermer', 'Close')}
+              </button>
+              {board.report.guests.some((g) => g.id === plan.id) && (
+                <button
+                  disabled={busy}
+                  className="primary"
+                  onClick={() => {
+                    close()
+                    open({ type: 'guest', id: plan.id })
+                  }}
+                >
+                  {l('Gérer l’instance', 'Manage guest')}
                 </button>
-                {board.report.guests.some((g) => g.id === plan.id) && (
-                  <button
-                    disabled={busy}
-                    className="primary"
-                    onClick={() => {
-                      close()
-                      open({ type: 'guest', id: plan.id })
-                    }}
-                  >
-                    {l('Gérer l’instance', 'Manage guest')}
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <button className="secondary" disabled={busy} onClick={close}>
-                  {l('Annuler', 'Cancel')}
-                </button>
-                <button className="primary" disabled={busy || !!error} onClick={() => void run(plan)}>
-                  {title}
-                </button>
-              </>
-            )
+              )}
+            </>
           }
         >
           <b>

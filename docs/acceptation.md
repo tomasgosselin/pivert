@@ -1,6 +1,6 @@
 # PiVErt · Scénarios d’acceptation sur le lab
 
-**Scénarios soumis à Tomas pour validation avant la phase 1.** Leur validation autorise le développement du socle. Toute écriture sur le lab demande un accord distinct. Aucun essai réel n’a encore été effectué pour ce plan.
+**Scénarios approuvés par Tomas le 13 décembre 2026 pour le développement du socle.** Toute écriture sur le lab demande un accord distinct. Aucun essai réel n’a encore été effectué pour ce plan.
 
 | Phase | Ce que Tomas doit pouvoir vérifier | Verdict du lab |
 | --- | --- | --- |

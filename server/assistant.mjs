@@ -102,9 +102,9 @@ export function makeAssistant({ provider = openAI(), registration = registration
     s.timer = setTimeout(() => drop(key), s.account ? lifetime : 12 * 60 * 1000).unref()
     sessions.set(key, s)
   }
-  return async function handler(req, res, origin, json) {
+  return async function handler(req, res, origin, json, openChatGPT) {
     const cookieName = 'pve_manager_' + new URL(origin).port
-    const key = req.headers.cookie
+    let key = req.headers.cookie
       ?.split(/;\s*/)
       .find((k) => k.startsWith(cookieName + '='))
       ?.slice(cookieName.length + 1)
@@ -119,28 +119,42 @@ export function makeAssistant({ provider = openAI(), registration = registration
           '; HttpOnly; SameSite=Lax' +
           (value ? '' : '; Max-Age=0'),
       )
-    const s = sessions.get(key)
     const path = req.url.slice(prefix.length)
     const isCallback = req.method === 'GET' && path.startsWith('callback?')
+    const params = isCallback && new URL(req.url, origin).searchParams
+    if (isCallback && openChatGPT) {
+      // The Windows browser is separate from WebView2. Match only a pending
+      // Desktop attempt initiated with the private launch capability. Never
+      // give the callback browser a session or use any cookie it may carry.
+      key = [...sessions].find(
+        ([, candidate]) => candidate.pending?.desktop && candidate.pending.state === params.get('state'),
+      )?.[0]
+    }
+    const s = sessions.get(key)
     if (isCallback) {
-      const params = new URL(req.url, origin).searchParams
       const pending = s?.pending
       if (
         !pending ||
+        pending.redirect !== origin + prefix + 'callback' ||
         pending.expires <= Date.now() ||
         params.get('state') !== pending.state ||
+        (!params.get('code') && !params.has('error')) ||
         ['state', 'code', 'client_id', 'error'].some((k) => params.getAll(k).length > 1)
-      )
+      ) {
+        if (openChatGPT) return finish(false, false, 400)
         return json(400, {
           error: 'Retour invalide ou expiré. Reviens dans PiVErt pour recommencer.',
         })
+      }
       s.pending = null
       s.verifying = true
+      let success = false
       try {
         if (params.has('error')) throw new PublicError('Autorisation refusée ou annulée.')
         const account = await provider.exchange(pending, params)
         if (sessions.get(key) !== s || !s.verifying) {
           await provider.revoke(account)
+          if (openChatGPT) return finish(false, s.language === 'en', 409)
           return json(409, { error: 'Connexion annulée.' })
         }
         const record = {
@@ -152,9 +166,11 @@ export function makeAssistant({ provider = openAI(), registration = registration
         await registration.save(record)
         if (sessions.get(key) !== s || !s.verifying) {
           await provider.revoke(account)
+          if (openChatGPT) return finish(false, s.language === 'en', 409)
           return json(409, { error: 'Connexion annulée.' })
         }
-        const next = opaque()
+        // Desktop already has the fresh HttpOnly cookie from /connect.
+        const next = pending.desktop ? key : opaque()
         const previous = s.account
         drop(key)
         touch(next, {
@@ -164,21 +180,21 @@ export function makeAssistant({ provider = openAI(), registration = registration
           welcome: record.welcome,
           showWelcome: account.enabled && !s.welcome,
         })
-        cookie(next)
+        if (!pending.desktop) cookie(next)
+        success = true
         if (previous && previous.refresh !== account.refresh) void provider.revoke(previous)
       } catch (error) {
         s.error = message(error)
       } finally {
         s.verifying = false
       }
+      if (pending.desktop) return finish(success, s.language === 'en')
       res.writeHead(303, { Location: prefix + 'return' })
       return res.end()
     }
-    if (req.method === 'GET' && path === 'return') {
-      const success = s?.account && !s.error
-      const en = s?.language === 'en'
+    function finish(success, en, status = 200) {
       const nonce = opaque()
-      res.writeHead(200, {
+      res.writeHead(status, {
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy':
           "default-src 'none'; script-src 'nonce-" +
@@ -192,18 +208,20 @@ export function makeAssistant({ provider = openAI(), registration = registration
           (en
             ? success
               ? 'ChatGPT account connected.'
-              : 'Sign-in incomplete.'
+              : 'Sign-in incomplete. Retry from PiVErt.'
             : success
               ? 'Compte ChatGPT connecté.'
-              : 'Connexion non terminée.') +
+              : 'Connexion non terminée. Relance la connexion depuis PiVErt.') +
           (en
             ? ' You can close this tab and return to PiVErt.'
             : ' Tu peux fermer cet onglet et revenir dans PiVErt.') +
           '</p><script nonce="' +
           nonce +
-          '">window.close()</script></body></html>',
+          '">history.replaceState(null,"","/");window.close()</script></body></html>',
       )
     }
+    if (req.method === 'GET' && path === 'return')
+      return finish(s?.account && !s.error, s?.language === 'en')
     if (req.headers['x-pve-request'] !== 'local') return json(403, { error: 'Requête refusée.' })
     if (req.method === 'GET' && path === 'session') {
       if (s?.pending && s.pending.expires <= Date.now()) {
@@ -249,6 +267,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
             welcome: s.welcome,
           }
         const { url, pending } = authorization(origin, record, !!s?.account)
+        if (openChatGPT) pending.desktop = true
         const id = opaque()
         drop(key)
         cookie(id)
@@ -260,6 +279,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
           version: s?.version,
           welcome: !!record.welcome,
         })
+        if (openChatGPT) openChatGPT(url)
         return json(200, { url })
       }
       if (!s || sessions.get(key) !== s) throw new PublicError('Connecte ton compte ChatGPT.', 401)

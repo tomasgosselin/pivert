@@ -1,5 +1,9 @@
 # Journal des versions de PiVErt
 
+## 2.5.2
+
+- **Assistant → Continuer avec ChatGPT** ouvre le navigateur Windows. PiVErt Desktop reconnaît le retour grâce à l’identifiant unique de la tentative, même si le navigateur n’a pas les cookies de la fenêtre PiVErt. La session reste dans PiVErt. Les liens annulés, expirés ou déjà utilisés sont refusés.
+
 ## 2.5.1
 
 - **Mises à jour → Mettre à jour et relancer PiVErt** télécharge le MSI Windows, vérifie son empreinte, ferme la session, installe la version stable et rouvre PiVErt. Le téléchargement manuel reste disponible pour la version portable et le navigateur.

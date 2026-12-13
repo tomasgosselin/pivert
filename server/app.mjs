@@ -45,6 +45,7 @@ export function makeServer({
   inventory = readInventory,
   sshToken,
   sshOptions,
+  openChatGPT,
   updateCheck = release,
   assistant = makeAssistant(),
 } = {}) {
@@ -137,6 +138,7 @@ export function makeServer({
       const session = req.method === 'GET' && req.url === '/api/session'
       const sshOnly =
         req.url === '/api/inventory' ||
+        (openChatGPT && req.url === '/api/assistant/connect') ||
         req.url.startsWith('/api/ssh/') ||
         req.url.startsWith('/api/opnsense/') ||
         req.url === '/api/updates'
@@ -161,7 +163,7 @@ export function makeServer({
     if (req.url.startsWith('/api/assistant/')) {
       if (users || localAI) return json(403, {})
       try {
-        return await assistant(req, res, origin, json)
+        return await assistant(req, res, origin, json, personal ? openChatGPT : undefined)
       } catch {
         if (!res.headersSent) return json(500, { error: 'Assistant indisponible.' })
         return res.end()

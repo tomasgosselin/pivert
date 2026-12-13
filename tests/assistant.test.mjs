@@ -96,6 +96,70 @@ const input = {
   history: [],
   model: 'test-model',
 }
+test('Desktop · retour ChatGPT dans le navigateur Windows, session réservée à PiVErt', async (t) => {
+  const mock = await fakeOpenAI()
+  const sshToken = 'a'.repeat(43)
+  let browserURL
+  const server = makeServer({
+    sshToken,
+    assistant: mock.assistant,
+    openChatGPT: (url) => {
+      browserURL = url
+    },
+  })
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok))
+  t.after(() => server.close())
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const headers = {
+    'X-PVE-Request': 'local',
+    'X-Pivert-SSH': sshToken,
+    Origin: origin,
+    'Content-Type': 'application/json',
+  }
+  const webview = async (path, body, custom = {}) =>
+    fetch(origin + '/api/' + path, {
+      method: body ? 'POST' : 'GET',
+      body: JSON.stringify(body),
+      headers: { ...headers, ...custom },
+    })
+  const cookie = (r) => r.headers.get('set-cookie').split(';')[0]
+  const personal = cookie(await webview('session'))
+  assert.equal(
+    (await webview('assistant/connect', {}, { Cookie: personal, 'X-Pivert-SSH': '' })).status,
+    403,
+  )
+  assert.equal(browserURL, undefined)
+  const start = await webview('assistant/connect', {})
+  const desktop = { Cookie: personal + '; ' + cookie(start), 'X-Pivert-SSH': '' }
+  assert.equal((await start.json()).url, browserURL)
+  assert.ok(!browserURL.includes(sshToken))
+  const callback = mock.authorize(browserURL)
+  const read = async () => (await webview('assistant/session', undefined, desktop)).json()
+  const wrong = new URL(callback)
+  wrong.searchParams.append('state', 'another')
+  assert.equal((await fetch(wrong)).status, 400)
+  assert.equal((await read()).pending, true)
+  const result = await fetch(callback, { redirect: 'manual' })
+  assert.equal(result.status, 200)
+  assert.equal(result.headers.has('set-cookie'), false)
+  const html = await result.text()
+  assert.match(html, /Compte ChatGPT connecté/)
+  assert.doesNotMatch(html, /dev@example|secret-|access_token/)
+  const s = await read()
+  assert.ok(s.connected && s.enabled && !s.pending)
+  assert.equal((await fetch(callback)).status, 400)
+  assert.equal(
+    (await fetch(origin + '/api/assistant/session', { headers: { 'X-PVE-Request': 'local' } })).status,
+    403,
+  )
+  assert.equal((await webview('assistant/models', { version: s.version }, desktop)).status, 200)
+  assert.equal((await webview('assistant/logout', { version: s.version }, desktop)).status, 200)
+  const cancelled = await webview('assistant/connect', {})
+  const stale = mock.authorize(browserURL)
+  await webview('assistant/cancel', {}, { Cookie: cookie(cancelled) })
+  assert.equal((await fetch(stale)).status, 400)
+  assert.equal(mock.calls.filter((url) => url.endsWith('/token')).length, 1)
+})
 test('OAuth public, état et cookie obligatoires, PKCE, JWKS, réponse en flux et révocation', async (t) => {
   const { mock, action, login } = await setup(t, { nearExpiry: true })
   assert.equal((await action('connect', {}, { Origin: 'https://example.net' })).status, 403)

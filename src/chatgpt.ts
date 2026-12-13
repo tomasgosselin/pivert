@@ -2,6 +2,7 @@ import { tr } from './messages.ts'
 import { language } from './locale.ts'
 import { useCallback, useContext, useEffect, useState } from 'react'
 import { RuntimeContext } from './Gate.tsx'
+import { launchHeaders } from './ssh-client.ts'
 
 export type Session = {
   connected: boolean
@@ -34,7 +35,11 @@ export const failure = (e: unknown) =>
 async function call(action: string, data?: unknown, signal?: AbortSignal) {
   const response = await fetch('/api/assistant/' + action, {
     method: data ? 'POST' : 'GET',
-    headers: { 'X-PVE-Request': 'local', 'Content-Type': 'application/json' },
+    headers: {
+      'X-PVE-Request': 'local',
+      'Content-Type': 'application/json',
+      ...(action === 'connect' ? launchHeaders() : {}),
+    },
     body: JSON.stringify(data),
     signal,
     redirect: 'error',
@@ -142,7 +147,8 @@ export function useChatGPT(open: boolean) {
     setBusy(true)
     setError('')
     setLink('')
-    const tab = action === 'connect' ? window.open('about:blank', '_blank') : null
+    const desktop = !!(window as Window & { chrome?: { webview?: unknown } }).chrome?.webview
+    const tab = action === 'connect' && !desktop ? window.open('about:blank', '_blank') : null
     if (tab) tab.opener = null
     try {
       const result = await request<{ url?: string; revoked?: boolean }>(action, {

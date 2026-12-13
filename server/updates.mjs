@@ -1,4 +1,8 @@
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { open, unlink } from 'node:fs/promises'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 export function isNewer(latest, local) {
   const parse = (v) => /^v?(\d+)\.(\d+)\.(\d+)(?:-([.\w-]+))?$/.exec(v)
   const l = parse(latest),
@@ -37,4 +41,63 @@ export async function checkUpdates() {
   const { latest, available } = await release()
   if (available)
     console.log('PiVErt · ' + latest + ' · https://github.com/tomasgosselin/pivert/releases/latest')
+}
+
+// Called only over the private desktop pipe. Neither a URL nor the file path
+// comes from the WebView. Re-read GitHub so a stale click cannot change versions.
+export async function stageInstaller(tag, expected, file, progress, send = fetch) {
+  const info = await release(send)
+  if (!info.installer || !info.sha256 || info.latest !== tag || info.sha256 !== expected)
+    throw Error('changed')
+  const signal = AbortSignal.timeout(180000)
+  const hosts = new Set([
+    'github.com',
+    'release-assets.githubusercontent.com',
+    'objects.githubusercontent.com',
+  ])
+  let url = new URL(
+    'https://github.com/tomasgosselin/pivert/releases/download/' + tag + '/PiVErt-Windows-x64.msi',
+  )
+  let res
+  for (let i = 0; i < 4; i++) {
+    if (url.protocol !== 'https:' || !hosts.has(url.host) || url.username || url.password)
+      throw Error('redirect')
+    res = await send(url, { signal, redirect: 'manual' })
+    if (res.status === 200) break
+    await res.body?.cancel()
+    if (![301, 302, 303, 307, 308].includes(res.status) || !res.headers.get('location'))
+      throw Error('download')
+    url = new URL(res.headers.get('location'), url)
+  }
+  const limit = 256 * 1024 * 1024
+  const size = Number(res.headers.get('content-length'))
+  if (res.status !== 200 || !res.body || size > limit) throw Error('download')
+  const hash = createHash('sha256')
+  let received = 0,
+    percent = -1
+  const target = await open(file, 'wx', 0o600)
+  try {
+    await pipeline(
+      Readable.fromWeb(res.body),
+      async function* (chunks) {
+        for await (const chunk of chunks) {
+          received += chunk.length
+          if (received > limit) throw Error('download')
+          hash.update(chunk)
+          const value = size > 0 ? Math.min(99, Math.floor((100 * received) / size)) : 0
+          if (value !== percent) progress((percent = value))
+          yield chunk
+        }
+      },
+      target.createWriteStream(),
+      { signal },
+    )
+    if (!received || (size && received !== size) || hash.digest('hex') !== info.sha256)
+      throw Error('integrity')
+    return info.sha256
+  } catch (error) {
+    await target.close().catch(() => {})
+    await unlink(file).catch(() => {})
+    throw error
+  }
 }

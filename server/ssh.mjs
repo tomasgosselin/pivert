@@ -216,6 +216,9 @@ export function sshConnector({
     return { ...store.status(tab), added, agents, ...result }
   }
   return {
+    get busy() {
+      return busy
+    },
     close() {
       firewall.close()
       consoleSessions.close()

@@ -281,6 +281,7 @@ export function makeServer({
       res.end(JSON.stringify({ error: 'Erreur interne.' }))
     }),
   )
+  server.canRestart = () => !ssh?.busy && !loading
   server.once('listening', () => journal.start())
   server.once('close', () => journal.close())
   server.once('listening', () => pve.start())

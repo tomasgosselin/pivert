@@ -1,4 +1,6 @@
-import { checkUpdates } from './updates.mjs'
+import { checkUpdates, release, stageInstaller } from './updates.mjs'
+import { createInterface } from 'node:readline'
+import { unlink } from 'node:fs/promises'
 import { readExtensions } from './integrations.mjs'
 import { readModels } from './advice.mjs'
 import { serverConfig } from './access.mjs'
@@ -13,6 +15,7 @@ import { join } from 'node:path'
 const verify = process.argv.includes('--check')
 const launch = process.argv.includes('--open')
 const desktop = process.argv.includes('--desktop')
+const staging = desktop && process.platform === 'win32' && process.env.PIVERT_DESKTOP_UPDATE_DIR
 const port = verify ? 0 : Number(process.env.PVE_MANAGER_PORT || 4310)
 function fail(text) {
   console.error('PiVErt · ' + text)
@@ -59,6 +62,7 @@ const settings = verify
 const server = load('PIVERT_*', () =>
   makeServer({
     sshToken,
+    updateCheck: staging ? async () => ({ ...(await release()), installed: true }) : release,
     localAI,
     ...settings,
     ...access,
@@ -135,6 +139,31 @@ process.once('SIGINT', stop)
 process.once('SIGTERM', stop)
 if (desktop) {
   process.stdin.once('end', stop)
+  if (staging) {
+    // Only the installed Windows launcher has this pipe. No HTTP install route.
+    const commands = createInterface({ input: process.stdin, crlfDelay: Infinity })
+    const report = (message) => process.stdout.write('update:' + message + '\n')
+    let active = false
+    commands.on('line', async (line) => {
+      const request = /^install (v?\d+\.\d+\.\d+) ([a-f0-9]{64}) ([a-f0-9]{32})$/.exec(line.trim())
+      if (!request || active) return
+      if (!server.canRestart()) return report('busy')
+      active = true
+      const file = join(staging, request[3] + '.msi')
+      try {
+        const digest = await stageInstaller(request[1], request[2], file, (n) => report(String(n)))
+        if (!server.canRestart()) {
+          await unlink(file)
+          return report('busy')
+        }
+        report('ready:' + digest)
+      } catch (error) {
+        report(['changed', 'integrity'].includes(error.message) ? error.message : 'failed')
+      } finally {
+        active = false
+      }
+    })
+  }
   process.stdin.resume()
 }
 server.listen(port, host)

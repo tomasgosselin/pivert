@@ -1,5 +1,10 @@
 # Journal des versions de PiVErt
 
+## 2.5.1
+
+- **Mises à jour → Mettre à jour et relancer PiVErt** télécharge le MSI Windows, vérifie son empreinte, ferme la session, installe la version stable et rouvre PiVErt. Le téléchargement manuel reste disponible pour la version portable et le navigateur.
+- Depuis une ancienne version, il faut encore lancer le MSI une fois. Au dernier écran, laisse cochée l’option **Fermer l’ancienne version et ouvrir PiVErt**. Les modifications non enregistrées restent soumises à la confirmation de fermeture.
+
 ## 2.5.0
 
 - Cette mise à jour est destinée à Windows x64. Le MSI, l’exécutable portable et le ZIP sont disponibles depuis la même publication.

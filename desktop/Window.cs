@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-internal sealed class Desktop : Form
+internal sealed partial class Desktop : Form
 {
     readonly WebView2 pane = new WebView2();
     readonly bool test;
@@ -25,6 +25,8 @@ internal sealed class Desktop : Form
     {
         bool smoke = args.Length == 1 && args[0] == "--smoke";
         bool first;
+        string restart = null;
+        int code;
         using (var mutex = new Mutex(true, smoke ? null : "Local\\PiVErt-Desktop-" + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value, out first))
         {
             if (!first)
@@ -34,19 +36,24 @@ internal sealed class Desktop : Form
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using (var app = new Desktop(smoke))
+            using (var app = new Desktop(smoke, args.Length == 1 && args[0] == "--installed"))
             {
                 Application.Run(app);
-                return app.result;
+                code = app.result;
+                if (app.pending != null) restart = app.pending.Install();
             }
+            mutex.ReleaseMutex();
         }
+        if (restart != null) Restart(restart);
+        return code;
     }
 
-    Desktop(bool smoke)
+    Desktop(bool smoke, bool fromInstaller)
     {
         test = smoke;
         profile = test ? Path.Combine(Path.GetTempPath(), "PiVErt-test-" + Guid.NewGuid().ToString("N"))
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PiVErt");
+        if (fromInstaller && IsInstalled(profile)) updates = Path.Combine(profile, "Updates");
         Text = "PiVErt";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
@@ -171,6 +178,8 @@ internal sealed class Desktop : Form
             info.CreateNoWindow = true;
             info.RedirectStandardInput = info.RedirectStandardOutput = info.RedirectStandardError = true;
             info.EnvironmentVariables["PVE_MANAGER_PORT"] = test ? "0" : "4312";
+            info.EnvironmentVariables.Remove("PIVERT_DESKTOP_UPDATE_DIR");
+            if (updates != null) info.EnvironmentVariables["PIVERT_DESKTOP_UPDATE_DIR"] = updates;
             if (test)
             {
                 foreach (string k in new System.Collections.ArrayList(info.EnvironmentVariables.Keys))
@@ -221,6 +230,12 @@ internal sealed class Desktop : Form
                 if (e.WebMessageAsJson == "\"saved\"") dirty = false;
                 if (e.WebMessageAsJson == "\"compose-dirty\"") editing = true;
                 if (e.WebMessageAsJson == "\"compose-clean\"") editing = false;
+                if (updates != null && !closing && !updating && Local(web.Source) && new Uri(web.Source).Fragment == "#updates")
+                {
+                    var request = Regex.Match(e.WebMessageAsJson, "^\"update:(v?[0-9]+\\.[0-9]+\\.[0-9]+):([a-f0-9]{64})\"$");
+                    if (request.Success)
+                        BeginInvoke(new Action(() => PrepareUpdate(request.Groups[1].Value, request.Groups[2].Value)));
+                }
             };
             web.Navigate(url);
             if (test)

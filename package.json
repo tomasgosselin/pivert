@@ -1,7 +1,7 @@
 {
   "name": "pivert",
   "description": "Manage Proxmox VE hosts, LXC containers, VMs, SSH keys, Docker services and OPNsense access from one local workspace.",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "license": "AGPL-3.0-only",
   "repository": "github:tomasgosselin/pivert",
   "private": true,

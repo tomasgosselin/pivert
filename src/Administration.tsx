@@ -21,18 +21,46 @@ const TerminalWindow = lazy(() => import('./Terminal.tsx'))
 
 type Release = {
   latest: string | null
+  installed?: boolean
   available?: boolean
   desktop?: boolean
   installer?: boolean
   sha256?: string
 }
 const releases = 'https://github.com/tomasgosselin/pivert/releases'
+type UpdateBridge = {
+  postMessage: (message: string) => void
+  addEventListener: (type: 'message', handler: (e: MessageEvent) => void) => void
+  removeEventListener: (type: 'message', handler: (e: MessageEvent) => void) => void
+}
 function Updates() {
+  const bridge = (window as Window & { chrome?: { webview?: UpdateBridge } }).chrome?.webview
   const [busy, work] = useState(false)
   const [error, warn] = useState(false)
   const [release, set] = useState<Release>()
+  const [stage, report] = useState('')
+  const integrated = !!bridge && !!release?.installed
+  const installing = stage === 'installing' || /^\d+$/.test(stage)
+  const automatic = integrated && release?.installer && release?.sha256
+  useEffect(() => {
+    const progress = (event: MessageEvent) => {
+      if (typeof event.data === 'string' && event.data.startsWith('update:')) report(event.data.slice(7))
+    }
+    bridge?.addEventListener('message', progress)
+    return () => bridge?.removeEventListener('message', progress)
+  }, [bridge])
+  function install() {
+    if (!bridge || !automatic || installing || busy) return
+    report('0')
+    try {
+      bridge.postMessage('update:' + release.latest + ':' + release.sha256)
+    } catch {
+      report('failed')
+    }
+  }
   async function check() {
     work(true)
+    report('')
     warn(false)
     set(undefined)
     try {
@@ -57,7 +85,11 @@ function Updates() {
           <h2>
             <HardDrive size={19} /> PiVErt <span className="tag neutral">v{__PIVERT_VERSION__}</span>
           </h2>
-          <button className="primary" disabled={!launched || busy} onClick={check}>
+          <button
+            className={automatic ? 'secondary' : 'primary'}
+            disabled={!launched || busy || installing}
+            onClick={check}
+          >
             <RefreshCw size={15} />
             {busy
               ? l('Vérification…', 'Checking…')
@@ -89,9 +121,62 @@ function Updates() {
                     )}{' '}
               {release.latest}
             </b>
-            {release.desktop && (
+            {automatic && (
+              <>
+                <p>
+                  {l(
+                    'PiVErt vérifie le MSI, ferme la session puis se rouvre automatiquement. Enregistre ton travail avant de continuer.',
+                    'PiVErt verifies the MSI, closes your session and reopens automatically. Save your work before continuing.',
+                  )}
+                </p>
+                <button className="primary" onClick={install} disabled={installing}>
+                  <RefreshCw size={15} />
+                  {stage === 'installing'
+                    ? l('Installation et redémarrage…', 'Installing and restarting…')
+                    : installing
+                      ? l('Téléchargement… ', 'Downloading… ') + (Number(stage) ? stage + ' %' : '')
+                      : l('Mettre à jour et relancer PiVErt', 'Update and restart PiVErt')}
+                </button>
+                {installing && (
+                  <progress
+                    aria-label={l('Mise à jour', 'Update')}
+                    max={100}
+                    value={Number(stage) || undefined}
+                  />
+                )}
+                {stage && !installing && (
+                  <Notice error={stage !== 'cancelled'}>
+                    {stage === 'busy'
+                      ? l(
+                          'Une opération est en cours sur ton nœud. Réessaie quand elle sera terminée.',
+                          'A node operation is running. Try again when it finishes.',
+                        )
+                      : stage === 'cancelled'
+                        ? l(
+                            'Mise à jour annulée. Ton travail reste ouvert.',
+                            'Update cancelled. Your work is still open.',
+                          )
+                        : stage === 'changed'
+                          ? l(
+                              'La version disponible a changé. Vérifie à nouveau les mises à jour.',
+                              'The release changed. Check for updates again.',
+                            )
+                          : stage === 'integrity'
+                            ? l(
+                                'Le MSI ne correspond pas à son empreinte. Installation annulée.',
+                                'MSI checksum mismatch. Installation cancelled.',
+                              )
+                            : l(
+                                'Impossible de préparer le MSI. PiVErt reste ouvert. Réessaie ou télécharge le MSI.',
+                                'Could not prepare the MSI. PiVErt is still open. Retry or download the MSI.',
+                              )}
+                  </Notice>
+                )}
+              </>
+            )}
+            {release.desktop && !installing && (
               <a
-                className="secondary"
+                className={automatic ? 'link' : 'secondary'}
                 target="_blank"
                 rel="noreferrer"
                 href={
@@ -115,12 +200,7 @@ function Updates() {
             )}
           </div>
         )}
-        <p>
-          {l(
-            'La vérification ne transmet aucun inventaire. Le téléchargement et le remplacement restent manuels.',
-            'The check sends no inventory. Download and replacement are manual.',
-          )}
-        </p>
+        <p>{l('La vérification ne transmet aucun inventaire.', 'The check sends no inventory.')}</p>
         <a className="link" href={releases} target="_blank" rel="noreferrer">
           {l('Toutes les versions et préversions', 'All releases and previews')}{' '}
           <ExternalLink size={14} />
@@ -133,8 +213,8 @@ function Updates() {
         </h2>
         <p>
           {l(
-            'Enregistre ta carte, ferme PiVErt et sauvegarde tes données. Lance le nouveau fichier MSI avec le même compte Windows. Si tu utilises la version portable, remplace son fichier .exe.',
-            'Save your map, close PiVErt and back up your data. Run the new MSI with the same Windows account. For the portable edition, replace the .exe file.',
+            'Le MSI conserve les données du compte Windows. Après redémarrage de PiVErt, reconnecte ton nœud avec ton profil enregistré. La version portable se remplace manuellement.',
+            'The MSI keeps your Windows account data. Reconnect your node with the saved profile after restart. Replace the portable edition manually.',
           )}
         </p>
         <div className="adm-result">

@@ -52,7 +52,7 @@ Set-Content -LiteralPath $info -Encoding utf8 -Value @(
     ('[assembly: AssemblyInformationalVersion("' + $version + '")]')
 )
 $common = @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001','/r:System.Windows.Forms.dll',"/win32icon:$icon")
-& $compiler @common '/r:System.Drawing.dll' "/r:$Stage\Microsoft.Web.WebView2.Core.dll" "/r:$Stage\Microsoft.Web.WebView2.WinForms.dll" "/out:$Stage\PiVErt.exe" $info (Join-Path $root 'desktop/Window.cs')
+& $compiler @common '/r:System.Drawing.dll' "/r:$Stage\Microsoft.Web.WebView2.Core.dll" "/r:$Stage\Microsoft.Web.WebView2.WinForms.dll" "/out:$Stage\PiVErt.exe" $info (Join-Path $root 'desktop/Window.cs') (Join-Path $root 'desktop/Update.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Window build failed.' }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($Stage, $Archive, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 & $compiler @common '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' "/resource:$Archive,windows.zip" "/out:$Output" $info (Join-Path $root 'desktop/Launcher.cs')

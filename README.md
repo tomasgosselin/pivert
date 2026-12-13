@@ -6,7 +6,7 @@
 
 ## Démarrage rapide sur Windows x64
 
-Déjà installé ? Ouvre **Administration → Mises à jour** et vérifie la dernière version stable. Enregistre ton travail, sauvegarde tes données et ferme PiVErt avant de lancer le nouveau MSI. [Le guide d’installation](docs/distribution.md#pivert-desktop) explique où se trouvent tes projets, tes profils et ton coffre.
+Déjà installé ? Dans **Administration → Mises à jour**, clique sur **Vérifier les mises à jour** puis **Mettre à jour et relancer PiVErt**. Depuis la 2.5.0 ou une version antérieure, lance encore une fois le nouveau MSI et laisse cochée l’option **Fermer l’ancienne version et ouvrir PiVErt** au dernier écran. [Le guide d’installation](docs/distribution.md#pivert-desktop) explique où se trouvent tes projets, tes profils et ton coffre.
 
 1. Télécharge [le MSI pour Windows](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), installe-le et ouvre **Démarrer → PiVErt**. Tu peux aussi lancer [l’exécutable portable](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.exe). Voir les [autres plateformes](docs/distribution.md).
 2. Dans **Vue d’ensemble**, choisis **Connexion SSH**. Vérifie l’empreinte du nœud et utilise une clé d’administration de ton agent ou du coffre. Garde **Mémoriser ce profil pour gérer le nœud** et clique sur **Connecter le nœud**. Les prochaines fois, choisis le profil enregistré puis **Connecter et gérer**.
@@ -61,7 +61,7 @@ L’interface `net0` du conteneur est passée du VLAN 20 au VLAN 10. Dans **Mon 
 
 The standalone file accepts JSON imports and stores projects in your browser. The self-hosted server keeps projects in SQLite and supports scheduled collection, notifications and [team access](docs/serveur.md).
 
-Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. In **OPNsense rules**, save the API credentials in the encrypted vault, even offline. Connect to review, create and enable rules. Applying changes also reloads other pending firewall changes. **Updates** checks for stable releases. Save your changes and close Desktop before running a newer MSI or replacing the portable executable.
+Desktop uses WebView2 and the same saved projects, SSH profiles and vault as the portable build. In **OPNsense rules**, save the API credentials in the encrypted vault, even offline. Connect to review, create and enable rules. Applying changes also reloads other pending firewall changes. With the MSI installed from 2.5.1 onwards, use **Updates → Check for updates → Update and restart PiVErt**. Earlier versions need one last manual MSI launch. The portable executable is replaced manually.
 
 Read and open an inventory with a saved SSH admin profile, then select **CTs and Docker → Detect Docker**. Start, reboot or shut down an LXC container, manage Docker containers and images, or validate and edit a detected Compose file. Saving creates a backup inside the CT. Select **Up** separately to apply changes. **Shell and consoles** opens an interactive SSH terminal inside PiVErt for nodes and CTs. On Windows, **Open in PiVErt** also supports Proxmox web consoles, including noVNC for VMs. These actions run with your actual account permissions.
 

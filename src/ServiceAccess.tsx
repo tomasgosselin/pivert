@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Plus, Trash2, LockKeyhole } from 'lucide-react'
-import { privateRequest, sshRequest } from './ssh-client.ts'
+import { OpnAccessForm, profiles } from './OpnAccessForm.tsx'
 import { l } from './locale.ts'
 import { Notice } from './ui.tsx'
 import { Unlock } from './GuestKey.tsx'
@@ -8,7 +8,6 @@ import { service, type Link, type Vault, type Scope, type RouterZone } from './s
 import type { Guest } from './exploration.ts'
 
 type Address = { ip: string; nic: string }
-const profiles = () => privateRequest<Vault>('opnsense/profiles', {})
 
 // Entries are reused directly from the encrypted SSH/OPNsense vault. Only
 // profile identifiers, interface labels and normalized ranges leave it.
@@ -83,41 +82,7 @@ export function ServiceAccess({
   useEffect(() => {
     void load(router)
   }, [fresh])
-  async function connect(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = e.currentTarget
-    const data = new FormData(form)
-    setLoading(true)
-    warn('')
-    try {
-      const file = data.get('api') as File,
-        cert = data.get('cert') as File
-      if (!file?.size || file.size > 4096) throw Error('credentials')
-      if (cert?.size > 24000) throw Error('ca')
-      const text = (await file.text()).trim()
-      const key = /^key\s*=\s*(\S+)\s*$/m.exec(text)?.[1]
-      const secret = /^secret\s*=\s*(\S+)\s*$/m.exec(text)?.[1]
-      if (!key || !secret) throw Error('credentials')
-      if (!vault?.expires) {
-        if (!vault?.exists && data.get('password') !== data.get('repeat')) throw Error('match')
-        await sshRequest(vault?.exists ? 'unlock' : 'create', { password: data.get('password') })
-        update(await profiles())
-      }
-      const { id } = await privateRequest<{ id: string }>('opnsense/save', {
-        origin: String(data.get('origin')).trim(),
-        key,
-        secret,
-        ca: cert?.size ? (await cert.text()).trim() : '',
-      })
-      form.reset()
-      show(false)
-      await load(id)
-    } catch (e) {
-      warn((e as Error).message)
-    } finally {
-      setLoading(false)
-    }
-  }
+
   async function selectGuest(id: number) {
     choose(id || undefined)
     pick([])
@@ -331,55 +296,15 @@ export function ServiceAccess({
                 )}
           </button>
           {inline && (
-            <form className="adm-stack" autoComplete="off" onSubmit={connect}>
-              <div className="adm-grid">
-                <label>
-                  {l('Adresse HTTPS d’OPNsense', 'OPNsense HTTPS address')}
-                  <input type="url" required name="origin" placeholder="https://opnsense.example.net" />
-                </label>
-                <label>
-                  {l('Fichier API OPNsense', 'OPNsense API file')}
-                  <input name="api" type="file" required />
-                </label>
-                <label>
-                  {l('Certificat PEM si nécessaire', 'PEM certificate if needed')}
-                  <input type="file" name="cert" />
-                </label>
-              </div>
-              {!vault.expires && (
-                <div className="adm-grid">
-                  <label>
-                    {l('Phrase du coffre', 'Vault passphrase')}
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      required
-                      name="password"
-                      minLength={14}
-                      maxLength={512}
-                    />
-                  </label>
-                  {!vault.exists && (
-                    <label>
-                      {l('Confirmer la phrase', 'Confirm passphrase')}
-                      <input
-                        name="repeat"
-                        minLength={14}
-                        maxLength={512}
-                        type="password"
-                        autoComplete="off"
-                        required
-                      />
-                    </label>
-                  )}
-                </div>
-              )}
-              <div>
-                <button className="secondary" disabled={loading}>
-                  {l('Enregistrer et connecter OPNsense', 'Save and connect OPNsense')}
-                </button>
-              </div>
-            </form>
+            <OpnAccessForm
+              initial={vault}
+              loading={loading}
+              setLoading={setLoading}
+              done={(id) => {
+                show(false)
+                void load(id)
+              }}
+            />
           )}
         </div>
       )}

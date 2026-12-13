@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { KeyRound, LockKeyhole } from 'lucide-react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { KeyRound, LockKeyhole, Info, Plug } from 'lucide-react'
+import { GuestSshTest } from './GuestSshTest.tsx'
 import { l } from './locale.ts'
 import { type Identity, sshRequest, sshMessage } from './ssh-client.ts'
 import { Notice } from './ui.tsx'
@@ -46,15 +47,38 @@ export function Unlock({ done }: { done: () => void }) {
   )
 }
 
+export type KeyActions = {
+  binding: { access: string; id: number; kind: 'VM' | 'CT' }
+  testing: (active: boolean) => void
+  clearFeedback: () => void
+}
+
 export function GuestKey({
   method,
-  disabled,
+  blocked,
+  alternative,
+  binding,
+  suggestedHost,
+  canReadAddresses,
+  testing,
+  clearFeedback,
   submit,
-}: {
+}: KeyActions & {
   method: 'ct' | 'vm' | 'opnsense'
-  disabled?: boolean
+  blocked?: string
+  alternative?: ReactNode
+  suggestedHost?: string
+  canReadAddresses?: boolean
   submit: (account: string, publicKey: string, label: string) => void
 }) {
+  const [account, setAccount] = useState('root')
+  const [showTest, toggleTest] = useState(false)
+  const formId = useId()
+  const reasonId = useId()
+  function resetResult() {
+    clearFeedback()
+    toggleTest(false)
+  }
   const [source, choose] = useState('manual')
   const [keys, list] = useState<Identity[]>([])
   const [publicKey, fill] = useState('')
@@ -63,6 +87,7 @@ export function GuestKey({
   const [locked, lock] = useState(false)
   const selected = keys.find((k) => k.publicKey === publicKey)
   async function load(next: string) {
+    resetResult()
     work(true)
     warn('')
     choose(next)
@@ -92,30 +117,36 @@ export function GuestKey({
       work(false)
     }
   }
+  const value = publicKey.trim()
+  const parts = value.split(/[ \t]+/)
+  const key = parts.slice(0, 2).join(' ')
+  const invalid = reading
+    ? l('Lecture des clés…', 'Loading keys…')
+    : locked
+      ? l('Déverrouille le coffre pour choisir une clé.', 'Unlock the vault to choose a key.')
+      : !/^[a-z_][a-z0-9_-]{0,31}$/.test(account)
+        ? l(
+            'Renseigne un compte valide dans l’instance, par exemple root.',
+            'Enter a valid guest account, such as root.',
+          )
+        : !value
+          ? source === 'manual'
+            ? l('Colle ou importe une clé publique.', 'Paste or import a public key.')
+            : l('Sélectionne la clé à utiliser.', 'Select a key to use.')
+          : !/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))[ \t]+[A-Za-z0-9+/]+={0,2}(?:[ \t]+[^\r\n]*)?$/.test(
+                value,
+              )
+            ? l(
+                'Utilise une seule clé publique OpenSSH, sans options.',
+                'Enter one OpenSSH public key without options.',
+              )
+            : ''
   function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (disabled || reading) return
-    const value = publicKey.trim()
-    if (
-      !/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))[ \t]+[A-Za-z0-9+/]+=*(?:[ \t]+[^\r\n]*)?$/.test(
-        value,
-      )
-    ) {
-      warn(
-        l(
-          'Utilise une seule clé publique OpenSSH, sans options.',
-          'Enter one OpenSSH public key without options.',
-        ),
-      )
-      return
-    }
-    const parts = value.split(/[ \t]+/)
+    if (blocked || invalid) return
     warn('')
-    submit(
-      String(new FormData(e.currentTarget).get('account')),
-      parts.slice(0, 2).join(' '),
-      selected?.fingerprint ?? parts[0] + ' …' + parts[1].slice(-16),
-    )
+    toggleTest(false)
+    submit(account, key, selected?.fingerprint ?? parts[0] + ' …' + parts[1].slice(-16))
   }
   return (
     <div className="adm-stack">
@@ -145,10 +176,17 @@ export function GuestKey({
         ))}
       </div>
       {locked && <Unlock done={() => void load('vault')} />}
-      <form className="adm-stack" onSubmit={send} autoComplete="off">
+      <form className="adm-stack" id={formId} onSubmit={send} autoComplete="off" onChange={resetResult}>
         <label>
           {l('Compte dans l’instance', 'Guest account')}
-          <input required name="account" defaultValue="root" maxLength={32} spellCheck={false} />
+          <input
+            required
+            name="account"
+            value={account}
+            onChange={(e) => setAccount(e.target.value)}
+            maxLength={32}
+            spellCheck={false}
+          />
         </label>
         {source === 'manual' ? (
           <>
@@ -202,25 +240,69 @@ export function GuestKey({
             {selected && <code>{selected.fingerprint}</code>}
           </>
         )}
-        <small>
-          {method === 'opnsense'
-            ? l(
-                'PiVErt ajoute la clé au compte OPNsense via son API, même sans agent QEMU. Le service SSH et les règles d’accès restent inchangés.',
-                'PiVErt adds the key to the OPNsense account through its API, even without QEMU. SSH service and access rules are unchanged.',
-              )
-            : l(
-                'Ajout à ~/.ssh/authorized_keys. Les clés existantes et leurs restrictions sont conservées.',
-                'Appends to ~/.ssh/authorized_keys, preserving existing keys and their restrictions.',
-              )}
-        </small>
+        {!blocked && (
+          <small>
+            {method === 'opnsense'
+              ? l(
+                  'Ajout par API sans QEMU. Le service SSH et les règles d’accès restent inchangés.',
+                  'API access works without QEMU. SSH service and access rules are unchanged.',
+                )
+              : l(
+                  'Ajout à ~/.ssh/authorized_keys. Les clés existantes et leurs restrictions sont conservées.',
+                  'Appends to ~/.ssh/authorized_keys, preserving existing keys and their restrictions.',
+                )}
+          </small>
+        )}
         {error && <Notice error>{error}</Notice>}
-        <div>
-          <button className="primary" disabled={disabled || reading || !publicKey.trim()}>
-            <KeyRound size={15} />
-            {l('Ajouter la clé publique', 'Add public key')}
-          </button>
-        </div>
       </form>
+      {(blocked || invalid) && (
+        <div role="status" id={reasonId} className={blocked ? 'key-blocked' : 'key-hint'}>
+          {blocked && (
+            <span>
+              <Info size={15} />
+              {blocked} {alternative}
+            </span>
+          )}
+          {invalid && !error && <small>{invalid}</small>}
+        </div>
+      )}
+      <div className="actions">
+        <button
+          type="submit"
+          form={formId}
+          className="primary"
+          disabled={!!blocked || !!invalid}
+          aria-describedby={blocked || invalid ? reasonId : undefined}
+        >
+          <KeyRound size={15} />
+          {l('Ajouter la clé publique', 'Add public key')}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          aria-expanded={showTest}
+          disabled={!!invalid}
+          aria-describedby={invalid ? reasonId : undefined}
+          onClick={() => {
+            clearFeedback()
+            toggleTest(!showTest)
+          }}
+        >
+          <Plug size={15} />
+          {l('Tester la connexion SSH', 'Test SSH connection')}
+        </button>
+      </div>
+      {showTest && !invalid && (
+        <GuestSshTest
+          binding={binding}
+          testing={testing}
+          account={account}
+          source={source}
+          publicKey={key}
+          suggestedHost={suggestedHost}
+          canReadAddresses={method === 'ct' || !!canReadAddresses}
+        />
+      )}
     </div>
   )
 }

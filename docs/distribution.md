@@ -45,15 +45,25 @@ Dans **Instances**, clique sur **Gérer**. Tu peux aussi partir du nom sur la ca
 - **Snapshots et clone** liste les instantanés, en crée un ou fait un clone complet vers un VMID libre. Vérifie les capacités du stockage et les adresses du clone avant de le démarrer.
 - **Proxmox VE** ouvre l’administration officielle sur le nœud ou l’instance pour les autres opérations. Desktop utilise une fenêtre séparée. Connecte-toi avec ton compte Proxmox. L’adresse par défaut est `https://hôte:8006`. Pour la personnaliser, utilise **Shell et consoles**. Les identifiants SSH ne sont pas transmis à cette fenêtre.
 
-PiVErt compare la version de configuration avant d’écrire les ressources ou le réseau, puis relit le résultat. Si une tâche expire ou si le résultat reste incertain, vérifie la tâche côté Proxmox et actualise l’inventaire avant toute nouvelle tentative.
+PiVErt compare la version de configuration avant d’écrire les ressources ou le réseau, puis relit le résultat. Si une tâche expire ou si le résultat reste incertain, vérifie la tâche côté Proxmox et clique sur **Actualiser maintenant**. Le bouton **Actualiser** près des commandes de démarrage et d’arrêt recharge l’onglet ouvert sans renvoyer la commande. Dans **Résumé**, il relit l’état, le CPU, la mémoire, les interfaces et les disques.
 
 ### Ajouter une clé SSH
 
-1. Sur la ligne de l’instance, choisis l’icône de clé ou **Gérer → Clé SSH**. Indique un compte existant. Pour une VM, vérifie le choix sous **Ajout de la clé**.
+1. Sur la ligne de l’instance, choisis l’icône de clé ou **Gérer → Clé SSH**. Indique un compte existant. Pour une VM, vérifie la **Méthode d’ajout de la clé**. Si le bouton est grisé, le motif s’affiche juste au-dessus.
 2. Choisis une clé publique de l’**Agent SSH** du poste ou du **Coffre**. Tu peux aussi importer un fichier `.pub` ou coller une clé publique OpenSSH sur une ligne.
 3. Vérifie le compte, la clé et la cible puis clique sur **Ajouter la clé publique**. L’instance doit être en marche. PiVErt conserve les lignes existantes et signale une clé déjà présente, y compris si elle est soumise à des restrictions. Le service SSH et les règles d’accès restent inchangés.
 
 Pour un CT ou une VM Linux, PiVErt ajoute la clé dans `~/.ssh/authorized_keys` avec [pct exec](https://github.com/proxmox/pve-container/blob/master/src/PVE/CLI/pct.pm) ou [qm guest exec](https://github.com/proxmox/qemu-server/blob/master/src/PVE/CLI/qm.pm). Pour une VM OPNsense, sélectionne **OPNsense · API** et le profil du coffre. PiVErt vérifie qu’une adresse MAC de la VM figure dans la [vue des interfaces](https://docs.opnsense.org/development/api/core/interfaces.html), puis ajoute la clé au [compte OPNsense](https://docs.opnsense.org/development/api/core/auth.html). Ce chemin fonctionne indépendamment de QEMU Guest Agent. Le profil doit avoir les droits de consulter les interfaces et de modifier les utilisateurs.
+
+Si aucun profil n’est enregistré, clique sur **Enregistrer un accès API OPNsense** et indique l’URL HTTPS, le fichier API et, si nécessaire, le certificat PEM. La clé SSH et le compte saisis restent dans la fiche. Si l’agent répond et qu’aucun profil API n’est disponible, PiVErt propose QEMU. Sur OPNsense, privilégie l’API pour conserver la clé dans la configuration du pare-feu.
+
+### Tester la connexion SSH
+
+1. Dans **Clé SSH**, choisis le compte et la clé à vérifier puis **Tester la connexion SSH**. Une clé collée ou importée nécessite que l’agent SSH du poste ou le coffre déverrouillé dispose de la clé privée correspondante.
+2. Vérifie l’adresse IPv4 ou le nom DNS de l’instance et le port SSH. Tu peux saisir l’adresse même quand QEMU ne répond pas. **Relever les adresses IP** interroge le CT ou l’agent de la VM quand il est disponible.
+3. Clique sur **Se connecter**. Au premier contact, compare l’empreinte affichée avec la clé hôte SSH de l’instance avant de la confirmer. PiVErt mémorise localement l’adresse, le port et l’empreinte après une authentification réussie. Une empreinte différente bloque la connexion.
+
+Le test ouvre une connexion depuis ton PC avec cette seule clé et la ferme sans lancer de commande. Un succès confirme l’accès SSH à cette adresse. La clé pouvait déjà être autorisée. En cas d’échec, vérifie le diagnostic avant de retenter l’ajout.
 
 ### Activer QEMU Guest Agent
 

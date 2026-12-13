@@ -149,6 +149,7 @@ export function listAgent(agent) {
 export class SelectedIdentity extends ssh2.BaseAgent {
   constructor(identity, agent) {
     super()
+    this.signed = false
     this.key = ssh2.utils.parseKey(identity.publicKey)
     requireValue(
       supported(this.key) && fingerprint(this.key.getPublicSSH()) === identity.fingerprint,
@@ -164,13 +165,18 @@ export class SelectedIdentity extends ssh2.BaseAgent {
     if (!key.getPublicSSH().equals(this.key.getPublicSSH())) return done(new SshError('key'))
     if (key.type === 'ssh-rsa' && !['sha256', 'sha512'].includes(options.hash))
       return done(new SshError('auth'))
-    if (this.agent) return this.agent.sign(key, data, options, done)
+    if (this.agent)
+      return this.agent.sign(key, data, options, (err, signature) => {
+        this.signed = !err && !!signature?.length
+        done(err, signature)
+      })
     let signature
     try {
       signature = sign(options.hash ?? hashes[key.type], data, this.privateKey)
     } catch {
       return done(new SshError('key'))
     }
+    this.signed = true
     done(null, signature)
   }
 }

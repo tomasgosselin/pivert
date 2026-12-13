@@ -64,6 +64,9 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
   db.exec(
     'CREATE TABLE IF NOT EXISTS detailed_profiles (host TEXT, port INTEGER, PRIMARY KEY(host,port), FOREIGN KEY(host,port) REFERENCES profiles(host,port) ON DELETE CASCADE)',
   )
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS guest_hosts (host TEXT NOT NULL, port INTEGER NOT NULL, guestHost TEXT NOT NULL, guestPort INTEGER NOT NULL, hostKey TEXT NOT NULL, guestId INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(host,port,guestHost,guestPort), FOREIGN KEY(host,port) REFERENCES profiles(host,port) ON DELETE CASCADE)',
+  )
   const scope = (id) => Buffer.from('PiVErt OPNsense v1 ' + id)
   function appliances(tab) {
     requireValue(active(tab), 'locked')
@@ -116,6 +119,37 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
   }
   return {
     lock,
+    guestEndpoint(node, guest) {
+      return db
+        .prepare(
+          'SELECT guestHost AS host, guestPort AS port FROM guest_hosts WHERE host=? AND port=? AND guestId=? AND kind=? AND name=? ORDER BY rowid DESC LIMIT 1',
+        )
+        .get(node.host, node.port, guest.id, guest.kind, guest.name)
+    },
+    guestPin(node, target) {
+      return db
+        .prepare(
+          'SELECT hostKey FROM guest_hosts WHERE host=? AND port=? AND guestHost=? AND guestPort=?',
+        )
+        .get(node.host, node.port, target.host, target.port)?.hostKey
+    },
+    rememberGuest(node, guest, target) {
+      const saved = db
+        .prepare(
+          'INSERT INTO guest_hosts VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(host,port,guestHost,guestPort) DO UPDATE SET rowid=excluded.rowid, guestId=excluded.guestId, kind=excluded.kind, name=excluded.name WHERE hostKey=excluded.hostKey',
+        )
+        .run(
+          node.host,
+          node.port,
+          target.host,
+          target.port,
+          target.hostKey,
+          guest.id,
+          guest.kind,
+          guest.name,
+        )
+      requireValue(saved.changes === 1, 'pin')
+    },
     close() {
       lock()
       db.close()

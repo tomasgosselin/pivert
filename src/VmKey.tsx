@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { CheckCircle2, Plug, RefreshCw } from 'lucide-react'
-import { GuestKey, Unlock } from './GuestKey.tsx'
+import { GuestKey, Unlock, type KeyActions } from './GuestKey.tsx'
 import { l } from './locale.ts'
 import type { Vault } from './service.ts'
-import { useUI } from './ui.tsx'
+import { OpnAccessForm } from './OpnAccessForm.tsx'
 
 export type AgentReading = {
   qga: {
@@ -16,6 +16,8 @@ export type AgentReading = {
 }
 
 export function VmKey({
+  binding,
+  testing,
   appliance,
   running,
   reading,
@@ -23,23 +25,23 @@ export function VmKey({
   refresh,
   change,
   clearFeedback,
-}: {
+}: KeyActions & {
   appliance: boolean
   running: boolean
   reading?: AgentReading
   operation: string
   refresh: () => void
   change: (action: string, data: object, description: string) => void
-  clearFeedback: () => void
 }) {
-  const { go } = useUI()
-  const [opn, selectOpn] = useState(appliance)
+  const [setup, showSetup] = useState(false)
+  const [choice, selectOpn] = useState<boolean>()
   const [router, selectRouter] = useState('')
   const { qga, vault } = reading ?? {}
   const profile =
     vault?.saved.find((v) => v.id === router) ??
     (!router && vault?.saved.length === 1 ? vault.saved[0] : undefined)
-  const ready = qga?.status === 'ready'
+  const ready = qga?.enabled && qga.status === 'ready'
+  const opn = choice ?? (appliance && (!!profile || !ready))
   const pending = qga?.status === 'pending'
   const progress =
     operation === 'agentStatus'
@@ -52,7 +54,59 @@ export function VmKey({
               'Checking firewall, installing and starting the service…',
             )
           : ''
-  const canWrite = running && (opn ? !!profile && !!qga : qga?.enabled !== false && !pending)
+  function requirement() {
+    if (progress) return progress
+    if (!running) return l('Démarre la VM pour ajouter la clé.', 'Start the VM to add the key.')
+    if (!qga || !vault)
+      return l(
+        'Actualise la fiche pour vérifier les méthodes disponibles.',
+        'Refresh to check available methods.',
+      )
+    if (opn) {
+      if (profile) return ''
+      if (!vault.count)
+        return l(
+          'Aucun profil API OPNsense. Enregistre un accès ici pour ajouter la clé sans QEMU.',
+          'No OPNsense API profile. Save API access here to add the key without QEMU.',
+        )
+      if (!vault.saved.length)
+        return l(
+          'Déverrouille le coffre pour utiliser l’API OPNsense.',
+          'Unlock the vault to use the OPNsense API.',
+        )
+      return l('Choisis le profil API de ce pare-feu.', 'Choose the API profile for this firewall.')
+    }
+    if (!qga.enabled)
+      return l(
+        'Active QEMU Guest Agent dans Proxmox pour ajouter la clé.',
+        'Enable QEMU Guest Agent in Proxmox to add the key.',
+      )
+    if (pending)
+      return l(
+        'Éteins puis démarre la VM pour appliquer la modification. Vérifie ensuite l’agent.',
+        'Shut down and start the VM to apply the change, then check the agent.',
+      )
+    if (qga.status === 'unknown')
+      return l(
+        'Configuration active indisponible. Vérifie les droits de lecture du nœud puis actualise la fiche.',
+        'Active configuration unavailable. Check node permissions and refresh.',
+      )
+    if (!ready)
+      return l(
+        'QEMU ne répond pas. Démarre son service dans la VM puis clique sur « Vérifier l’agent ».',
+        'QEMU is not responding. Start its service in the VM, then click “Check agent”.',
+      )
+    return ''
+  }
+  const blocked = requirement()
+  const alternative = opn ? ready : appliance && !!profile
+  const apiStatus = !vault
+    ? ''
+    : !vault.count
+      ? l(' · accès à enregistrer', ' · setup required')
+      : !vault.saved.length
+        ? l(' · coffre verrouillé', ' · vault locked')
+        : ''
   const state = {
     disabled: l('Désactivé dans Proxmox', 'Disabled in Proxmox'),
     stopped: l(
@@ -109,28 +163,15 @@ export function VmKey({
             </button>
           </div>
         </div>
-        {pending && (
-          <small>
-            {opn
-              ? l(
-                  'La clé peut être ajoutée par API dès maintenant. Pour l’agent, prévois un accès de secours avant d’éteindre puis de démarrer le pare-feu. Le réseau pourrait être coupé.',
-                  'You can add the key via API now. Before shutting down and starting the firewall for the agent, arrange backup access. Your network may be interrupted.',
-                )
-              : l(
-                  'Utilise Éteindre puis Démarrer en haut de cette fiche pour appliquer la modification.',
-                  'Use Shut down, then Start at the top of this panel to apply the change.',
-                )}
-          </small>
-        )}
-        {!running && (
+        {pending && appliance && (
           <small>
             {l(
-              'Démarre la VM pour vérifier son agent et ajouter une clé.',
-              'Start the VM to check its agent and add a key.',
+              'Prévois un accès de secours avant d’éteindre puis de démarrer le pare-feu. Le réseau pourrait être coupé.',
+              'Arrange backup access before shutting down and starting the firewall. Your network may be interrupted.',
             )}
           </small>
         )}
-        {!opn && qga?.status === 'unreachable' && (
+        {!appliance && !opn && qga?.status === 'unreachable' && (
           <small>
             {l(
               'Dans la VM Linux, vérifie que le paquet qemu-guest-agent est installé et son service démarré, puis vérifie à nouveau.',
@@ -140,7 +181,7 @@ export function VmKey({
         )}
         <div className="adm-grid">
           <label>
-            {l('Ajout de la clé', 'Key installation')}
+            {l('Méthode d’ajout de la clé', 'Key installation method')}
             <select
               value={opn ? 'opnsense' : 'vm'}
               onChange={(e) => {
@@ -148,8 +189,10 @@ export function VmKey({
                 clearFeedback()
               }}
             >
-              <option value="vm">Linux · QEMU Guest Agent</option>
-              <option value="opnsense">OPNsense · API</option>
+              <option value="vm">
+                QEMU Guest Agent{qga && !ready && l(' · indisponible', ' · unavailable')}
+              </option>
+              <option value="opnsense">OPNsense · API{apiStatus}</option>
             </select>
           </label>
           {opn &&
@@ -175,13 +218,41 @@ export function VmKey({
                 </select>
               </label>
             ) : !vault.count ? (
-              <button type="button" className="secondary" onClick={() => go('opnsense')}>
-                {l('Enregistrer un accès API OPNsense', 'Save OPNsense API access')}
+              <button
+                type="button"
+                className="secondary"
+                aria-expanded={setup}
+                onClick={() => showSetup(!setup)}
+              >
+                {setup
+                  ? l('Masquer la connexion', 'Hide connection')
+                  : l('Enregistrer un accès API OPNsense', 'Save OPNsense API access')}
               </button>
             ) : (
               <Unlock done={refresh} />
             ))}
         </div>
+        {!opn && appliance && ready && (
+          <small>
+            {l(
+              'QEMU écrit dans le fichier de clés. Pour conserver la clé dans la configuration OPNsense, utilise son API.',
+              'QEMU writes to the key file. Use the OPNsense API to store the key in the firewall configuration.',
+            )}
+          </small>
+        )}
+        {opn && setup && vault && !vault.count && (
+          <OpnAccessForm
+            saveOnly
+            initial={vault}
+            loading={operation === 'access'}
+            setLoading={testing}
+            done={(id) => {
+              selectRouter(id)
+              showSetup(false)
+              refresh()
+            }}
+          />
+        )}
         {opn && reading?.service === 'running' && !ready && (
           <small>
             {l(
@@ -223,10 +294,34 @@ export function VmKey({
         )}
       </section>
       <GuestKey
+        binding={binding}
+        testing={testing}
+        clearFeedback={clearFeedback}
+        suggestedHost={opn && profile ? new URL(profile.origin).hostname : undefined}
+        canReadAddresses={!!ready}
         method={opn ? 'opnsense' : 'vm'}
-        disabled={!canWrite}
+        blocked={blocked}
+        alternative={
+          blocked &&
+          alternative &&
+          running &&
+          !progress && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                selectOpn(!opn)
+                clearFeedback()
+              }}
+            >
+              {opn
+                ? l('Utiliser QEMU Guest Agent', 'Use QEMU Guest Agent')
+                : l('Utiliser l’API OPNsense', 'Use OPNsense API')}
+            </button>
+          )
+        }
         submit={(account, publicKey, label) => {
-          if (!canWrite) return
+          if (blocked) return
           change(
             opn ? 'opnKey' : 'authorize',
             { account, publicKey, ...(opn ? { router: profile?.id, digest: qga?.digest } : {}) },

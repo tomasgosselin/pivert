@@ -290,6 +290,36 @@ dialog:has(.svc-plan) .modal-foot button {
 .guest-agent .adm-grid > button {
   white-space: normal;
 }
+.guest-actions .key-blocked {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning-line);
+  border-radius: 8px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.key-blocked svg {
+  display: inline-block;
+  vertical-align: text-bottom;
+  margin-right: 7px;
+}
+.guest-actions .guest-ssh-endpoint {
+  align-items: flex-end;
+}
+.guest-ssh-endpoint label:first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.guest-ssh-endpoint label:nth-child(2) {
+  flex: 0 1 96px;
+  min-width: 0;
+}
+.guest-actions .adm-feedback > button {
+  margin-top: 8px;
+}
 .guest-actions .actions {
   flex-wrap: wrap;
   min-width: 0;

@@ -7,7 +7,7 @@ import { SshError, fingerprint } from './ssh-keys.mjs'
 export const quote = (value) => "'" + String(value).replaceAll("'", "'\\''") + "'"
 
 // Inventory, management and PTYs share one host check and one selected signer.
-export function connect(target, signer) {
+export function connect(target, signer, observeGuestKey) {
   return new Promise((resolve, reject) => {
     const client = new ssh2.Client()
     let failure = 'connect'
@@ -29,9 +29,11 @@ export function connect(target, signer) {
         host: target.host,
         port: target.port,
         username: target.user,
-        algorithms: { serverHostKey: ['ssh-ed25519'] },
+        algorithms: observeGuestKey ? {} : { serverHostKey: ['ssh-ed25519'] },
         hostVerifier(key) {
-          if (fingerprint(key) !== target.hostKey) {
+          const presented = fingerprint(key)
+          observeGuestKey?.(presented)
+          if (presented !== target.hostKey) {
             failure = 'pin'
             return false
           }

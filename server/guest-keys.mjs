@@ -14,13 +14,20 @@ test -d "$home" && test ! -L "$home" && cd "$home" || exit 51
 test ! -L .ssh || exit 52
 if ! test -d .ssh; then mkdir .ssh || exit 52; fi
 cd .ssh || exit 52
-test "$(stat -c %u .)" = "$(id -u)" || exit 52
+if test "$(uname -s)" = FreeBSD; then
+  owner() { stat -f %u .; }
+  links() { stat -f %l "$1"; }
+else
+  owner() { stat -c %u .; }
+  links() { stat -c %h "$1"; }
+fi
+test "$(owner)" = "$(id -u)" || exit 52
 mkdir .pivert-key-lock || exit 53
 trap 'rmdir .pivert-key-lock' EXIT
 file=authorized_keys
 test ! -L "$file" || exit 52
 if test -e "$file"; then
-  test -f "$file" && test -r "$file" && test -w "$file" && test "$(stat -c %h "$file")" = 1 || exit 52
+  test -f "$file" && test -r "$file" && test -w "$file" && test "$(links "$file")" = 1 || exit 52
 fi
 present() {
   awk -v k="$key" 'BEGIN {split(k,a," ")} /^[[:space:]]*#/ {next}
@@ -54,7 +61,13 @@ export async function addKey(client, guest, { account, publicKey, fingerprint })
   const shell =
     account === 'root'
       ? ['/bin/sh', '-s']
-      : ['/bin/sh', '-c', 'exec su -s /bin/sh -c "exec /bin/sh -s" "$1"', 'pivert', account]
+      : [
+          '/bin/sh',
+          '-c',
+          'if [ "$(uname -s)" = FreeBSD ]; then exec su "$1" -c "exec /bin/sh -s"; fi; exec su -s /bin/sh -c "exec /bin/sh -s" "$1"',
+          'pivert',
+          account,
+        ]
   const input = 'account=' + quote(account) + '\nkey=' + quote(publicKey) + '\n' + appendKey
   const raw = await execute(client, command + shell.map(quote).join(' '), vm ? 'qga' : 'keyFile', {
     input,

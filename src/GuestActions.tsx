@@ -38,13 +38,17 @@ type Config = {
   agent?: boolean
   swap?: number
   ports: Port[]
-  disks: { slot: string; size?: string }[]
+  disks: { slot: string; size?: string; storage?: string }[]
 }
 type Snap = { name: string; snaptime?: number }
 type Change = (action: string, data: object, description: string) => void
 
 function errorText(code: string) {
   const messages: Record<string, string> = {
+    partial: l(
+      'État actualisé. Proxmox n’a pas renvoyé la configuration active. Les interfaces et les disques affichés datent du dernier relevé.',
+      'Status refreshed. Active configuration unavailable. Interfaces and disks still show the last reading.',
+    ),
     account: l(
       'Vérifie le nom du compte Linux et son dossier personnel dans cette instance.',
       'Check the Linux account and its home directory in the guest.',
@@ -59,8 +63,8 @@ function errorText(code: string) {
     ),
     keyBusy: l('Un ajout de clé est déjà en cours.', 'A key is being added.'),
     qga: l(
-      'La VM n’a pas confirmé l’exécution. Vérifie l’agent et les droits sur guest-exec dans la VM Linux.',
-      'The VM did not confirm execution. Check the agent and guest-exec permissions in the Linux VM.',
+      'Ajout non confirmé par QEMU. Teste la connexion SSH avec cette clé avant de réessayer. Vérifie aussi les droits sur guest-exec.',
+      'QEMU did not confirm the change. Test SSH with this key before retrying. Check guest-exec permissions too.',
     ),
     opnMismatch: l(
       'Aucune adresse MAC commune entre la VM et le profil OPNsense. Vérifie le profil et l’accès à la vue des interfaces.',
@@ -538,6 +542,7 @@ export default function GuestActions({
   const [cfg, configure] = useState<Config>()
   const [agent, readAgent] = useState<AgentReading>()
   const [operation, setOperation] = useState('')
+  const [refreshed, markRefreshed] = useState('')
   const [snaps, list] = useState<Snap[]>()
   const [error, warn] = useState('')
   const [result, report] = useState('')
@@ -548,6 +553,16 @@ export default function GuestActions({
   const running = guest.metrics?.status === 'running'
   const vm = guest.kind === 'VM'
   const vmKeys = vm && tab === 'keys'
+  const binding = { id: guest.id, kind: guest.kind, access: profile.access! }
+  function clearFeedback() {
+    warn('')
+    report('')
+  }
+  function testing(active: boolean) {
+    if (active) clearFeedback()
+    setOperation(active ? 'access' : '')
+    work(active)
+  }
   const tabs = [
     ['summary', l('Résumé', 'Summary')],
     ['resources', l('Ressources', 'Resources')],
@@ -573,13 +588,14 @@ export default function GuestActions({
     warn('')
     report('')
     if (action === 'agentStatus') readAgent(undefined)
-    const binding = { id: guest.id, kind: guest.kind, access: profile.access }
-    let scroll = !['agentStatus', 'enableAgent', 'opnAgent'].includes(action)
+    let scroll = !['refresh', 'agentStatus', 'enableAgent', 'opnAgent'].includes(action)
     try {
       const reply = await privateRequest<
         Config &
           Partial<AgentReading> & {
             snapshots?: Snap[]
+            metrics?: Guest['metrics']
+            partial?: boolean
             outcome?: string
             account?: string
             fingerprint?: string
@@ -592,18 +608,30 @@ export default function GuestActions({
         confirmed: !!description,
       })
       if (reply.snapshots) list(reply.snapshots)
-      if (reply.digest) configure(reply)
+      if (reply.digest && action !== 'refresh') configure(reply)
+      if (['refresh', 'agentStatus', 'config', 'snapshots'].includes(action)) {
+        markRefreshed(new Date().toLocaleTimeString())
+        if (reply.partial) warn('partial')
+      }
       if (reply.qga && reply.vault)
         readAgent({ qga: reply.qga, vault: reply.vault, service: reply.service })
       if (reply.state) {
         const metrics = {
+          ...reply.metrics,
           status: reply.state,
           ...(reply.memory ? { maxmem: reply.memory * 1048576 } : {}),
           ...(reply.cores ? { maxcpu: reply.cores * reply.sockets } : {}),
         }
-        if (reply.digest && description) {
+        if (reply.digest && (description || action === 'refresh')) {
           host.updateGuest(guest.id, {
             metrics,
+            ...(action === 'refresh'
+              ? {
+                  disks: reply.disks.flatMap(({ slot, storage }) =>
+                    storage ? [{ slot, storage }] : [],
+                  ),
+                }
+              : {}),
             ports: reply.ports.map((p) => ({
               nic: p.nic,
               bridge: p.bridge || null,
@@ -612,7 +640,8 @@ export default function GuestActions({
               trunk: !!p.trunks,
             })),
           })
-        } else if (reply.state !== guest.metrics?.status) host.updateGuest(guest.id, { metrics })
+        } else if (reply.metrics || reply.state !== guest.metrics?.status)
+          host.updateGuest(guest.id, { metrics })
       }
       if (action === 'clone') await host.refresh(profile, notify, reply.id)
       if (vmKeys && ['shutdown', 'start', 'reboot'].includes(action)) {
@@ -646,19 +675,25 @@ export default function GuestActions({
     }
   }
   function view(next: string) {
+    if (next !== tab) markRefreshed('')
     select(next)
     warn('')
     report('')
     if (['resources', 'network'].includes(next)) {
-      configure(undefined)
+      if (next !== tab) configure(undefined)
       void call('config')
     } else if (next === 'keys' && vm) {
       void call('agentStatus')
     } else if (next === 'copies') {
-      list(undefined)
+      if (next !== tab) list(undefined)
       void call('snapshots')
     }
   }
+  function refresh() {
+    if (vmKeys || ['resources', 'network', 'copies'].includes(tab)) view(tab)
+    else void call('refresh')
+  }
+  const refreshing = ['refresh', 'agentStatus', 'config', 'snapshots'].includes(operation)
   const change: Change = (action, data, description) => void call(action, data, description)
   useEffect(() => {
     if (nic) view('network')
@@ -674,15 +709,13 @@ export default function GuestActions({
             ) : (
               <small>{guest.metrics?.status || '—'}</small>
             )}
-            <button
-              className="icon-btn"
-              aria-label={l('Actualiser l’état', 'Refresh status')}
-              onClick={() => void call(vmKeys ? 'agentStatus' : 'status')}
-            >
-              <RefreshCw size={14} />
-            </button>
+            {refreshed && !refreshing && <small>{refreshed}</small>}
           </div>
           <div className="actions">
+            <button type="button" className="secondary" onClick={refresh}>
+              <RefreshCw size={15} />
+              {refreshing ? l('Actualisation…', 'Refreshing…') : l('Actualiser', 'Refresh')}
+            </button>
             {running ? (
               <>
                 <button
@@ -765,6 +798,8 @@ export default function GuestActions({
         {tab === 'keys' &&
           (vm ? (
             <VmKey
+              binding={binding}
+              testing={testing}
               appliance={
                 board.gateway === guest.id ||
                 profile.opnsenseVmid === guest.id ||
@@ -776,14 +811,16 @@ export default function GuestActions({
               change={change}
               refresh={() => void call('agentStatus')}
               clearFeedback={() => {
-                warn('')
-                report('')
+                clearFeedback()
                 if (agent?.service) readAgent({ ...agent, service: undefined })
               }}
             />
           ) : running ? (
             <GuestKey
               method="ct"
+              binding={binding}
+              testing={testing}
+              clearFeedback={clearFeedback}
               submit={(account, publicKey, label) =>
                 change(
                   'authorize',
@@ -814,7 +851,7 @@ export default function GuestActions({
         {tab === 'copies' && snaps && <Copies snapshots={snaps} change={change} />}
       </fieldset>
       <div ref={feedback} className="adm-feedback">
-        {busy && !['agentStatus', 'enableAgent', 'opnAgent'].includes(operation) && (
+        {busy && !refreshing && !['access', 'enableAgent', 'opnAgent'].includes(operation) && (
           <p role="status">{l('Opération en cours…', 'Working…')}</p>
         )}
         {result && (
@@ -825,11 +862,15 @@ export default function GuestActions({
         )}
         {error && <Notice error>{errorText(error)}</Notice>}
         {error === 'locked' && <Unlock done={() => view(tab)} />}
-        {error && !busy && ['resources', 'network', 'copies'].includes(tab) && (
-          <button className="link" onClick={() => view(tab)}>
-            {l('Recharger', 'Reload')}
-          </button>
-        )}
+        {error &&
+          !busy &&
+          (['resources', 'network', 'copies'].includes(tab) ||
+            ['unverified', 'power', 'timeout', 'state', 'partial', 'stale'].includes(error)) && (
+            <button type="button" className="secondary" onClick={refresh}>
+              <RefreshCw size={15} />
+              {l('Actualiser maintenant', 'Refresh now')}
+            </button>
+          )}
       </div>
       {terminal && <TerminalWindow profile={profile} guest={guest} close={() => show(false)} />}
     </div>

@@ -1,5 +1,11 @@
 # Journal des versions de PiVErt
 
+## 2.5.4
+
+- **Actualiser** se trouve à côté des commandes de démarrage et d’arrêt. Un raccourci apparaît aussi quand Proxmox n’a pas confirmé le résultat. Le résumé recharge l’état, le CPU, la mémoire, les interfaces et les disques de l’instance.
+- Dans **Clé SSH**, PiVErt indique ce qui manque pour ajouter la clé. Il propose QEMU quand l’agent répond et qu’aucun profil OPNsense n’est disponible. Tu peux enregistrer l’accès API directement dans la fiche.
+- **Tester la connexion SSH** vérifie que le compte et la clé choisis permettent de se connecter à l’adresse indiquée depuis ce PC. Le test fonctionne même si QEMU ou l’API du pare-feu sont indisponibles.
+
 ## 2.5.3
 
 - **Mises à jour** affiche discrètement la nouvelle version Windows disponible. Dans le menu réduit, un point apparaît sur l’icône. Clique pour voir la version et choisir quand l’installer.

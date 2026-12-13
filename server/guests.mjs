@@ -28,7 +28,7 @@ const pathFor = (node, g) => '/nodes/' + node + '/' + (g.kind === 'CT' ? 'lxc' :
 export function checkGuestAction(body) {
   const { action } = body
   check(
-    ['config', 'snapshots', 'status', 'agentStatus'].includes(action) ||
+    ['config', 'snapshots', 'status', 'refresh', 'agentStatus'].includes(action) ||
       (writes.includes(action) && body.confirmed === true),
   )
   if (vmActions.includes(action)) {
@@ -245,6 +245,16 @@ export async function guestAction(client, node, guest, body, key, opnGuest) {
     const cfg = await getPve(client, path + '/config', current ? ' --current 1' : '')
     check(matches(cfg?.digest, /^[a-f0-9]{40}$/) && !enabled(cfg.template), 'config')
     return cfg
+  }
+  if (action === 'refresh') {
+    const active = await load(guest.kind === 'VM').catch(() => null)
+    if (!active) return { state, partial: true }
+    const result = summary(active, guest, state)
+    result.disks = result.disks.map(({ slot }) => ({
+      slot,
+      storage: /^(?:file=|volume=)?([a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}):/.exec(active[slot])?.[1],
+    }))
+    return result
   }
   const cfg = await load()
   const save = async (args) => {

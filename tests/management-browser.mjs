@@ -3,7 +3,10 @@ import { mkdir } from 'node:fs/promises'
 import { chromium } from 'playwright'
 import { provisionFixture } from './provision-fixture.mjs'
 import { appliance, login } from './appliance-fixture.mjs'
+import { fixture } from './ssh-fixture.mjs'
 const f = await provisionFixture()
+const guest = await fixture()
+guest.auth.users = [f.keys[0]]
 const fw = await appliance()
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
 try {
@@ -48,6 +51,8 @@ try {
   )
   await shot('guest')
   await shot('guest-mobile', true)
+  await click('Actualiser', modal)
+  await modal.getByText('local-lvm', { exact: true }).waitFor()
   await click('Ressources', modal)
   await field('Cœurs', modal).fill('3')
   await field('Démarrer avec le nœud', modal).check()
@@ -97,6 +102,34 @@ try {
   await click('Activer dans Proxmox', modal)
   await modal.getByText('L’agent répond').waitFor()
   assert.equal(f.state.cfg.agent, 'enabled=1')
+  f.state.qga = false
+  await click('Vérifier l’agent', modal)
+  await modal.getByText(/QEMU ne répond pas/).waitFor()
+  assert.ok(await button('Ajouter la clé publique', modal).isDisabled())
+  await modal.getByLabel('Méthode d’ajout de la clé').selectOption('opnsense')
+  await modal.getByText(/Aucun profil API OPNsense/).waitFor()
+  await click('Enregistrer un accès API OPNsense', modal)
+  await field('Fichier API OPNsense', modal).waitFor()
+  await click('Masquer la connexion', modal)
+  await click('Agent SSH', modal)
+  await modal.getByRole('combobox', { name: 'Clé à autoriser' }).selectOption({ index: 1 })
+  await field('Compte dans l’instance', modal).fill('lab')
+  await shot('key-blocked')
+  await click('Tester la connexion SSH', modal)
+  await field('Adresse de l’instance', modal).fill(guest.target.host)
+  await field('Port SSH', modal).fill(String(guest.target.port))
+  await click('Se connecter', modal)
+  await modal.getByText(guest.target.hostKey).waitFor()
+  await click('Confirmer l’empreinte et tester', modal)
+  await modal.getByText(/Connexion SSH confirmée/).waitFor()
+  await shot('guest-ssh')
+  await shot('guest-ssh-mobile', true)
+  assert.deepEqual(guest.events.commands, [])
+  await field('Compte dans l’instance', modal).fill('root')
+  assert.equal(await modal.getByText(/Connexion SSH confirmée/).count(), 0)
+  f.state.qga = true
+  await click('Vérifier l’agent', modal)
+  await click('Utiliser QEMU Guest Agent', modal)
   accept()
   await click('Ajouter la clé publique', modal)
   await modal.getByText(/Clé ajoutée/).waitFor()
@@ -168,6 +201,7 @@ try {
   )
 } finally {
   await browser.close()
+  await guest.close()
   await f.close()
   await fw.close()
 }

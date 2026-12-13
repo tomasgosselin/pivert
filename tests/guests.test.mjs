@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readFile, mkdir, writeFile, symlink, unlink, stat } from 'node:fs/promises'
 import { ctFixture } from './ct-fixture.mjs'
+import { fixture } from './ssh-fixture.mjs'
 import { appendKey } from '../server/guest-keys.mjs'
 import { makeServer } from '../server/app.mjs'
 import { login } from './appliance-fixture.mjs'
@@ -17,10 +18,59 @@ async function setup(t, options) {
   const call = async (action, options = {}, headers) =>
     (await f.request('guest', { id: 121, kind: 'CT', access, action, ...options }, headers)).json
   const { agents } = (await f.request('agent')).json
-  return { ...f, call, identity: agents[1] }
+  return { ...f, call, access, identity: agents[1] }
 }
 const vm = { id: 150, kind: 'VM' }
 const confirmed = { confirmed: true }
+test('Guest refresh · fetch active network, storage and status without repeating a write', async (t) => {
+  const f = await setup(t)
+  const reply = await f.call('refresh')
+  assert.equal(reply.ports[0].bridge, 'vmbr0')
+  assert.deepEqual(reply.disks, [{ slot: 'rootfs', storage: 'local-lvm' }])
+  assert.equal(reply.metrics.maxcpu, 2)
+  assert.equal(reply.state, 'running')
+  assert.ok(!JSON.stringify(reply).includes('private-setting'))
+  await f.call('refresh', vm)
+  assert.ok(f.events.commands.at(-1).includes('--current 1'))
+})
+test('Guest SSH · pin before signing and verify only the selected key, without running a command', async (t) => {
+  const f = await setup(t)
+  const guest = await fixture()
+  t.after(() => guest.close())
+  guest.auth.users = [f.keys[1]]
+  const { host, port, hostKey } = guest.target
+  const payload = {
+    ...vm,
+    access: f.access,
+    account: 'lab',
+    method: 'agent',
+    publicKey: f.identity.publicKey,
+    host,
+    port,
+  }
+  const check = async (data = {}) => (await f.request('guest-test', { ...payload, ...data })).json
+  assert.equal((await check({ port: f.target.port })).error, 'nodeTarget')
+  assert.equal((await check({ kind: 'CT' })).error, 'changed')
+  assert.equal((await check({ hostKey })).error, 'pin')
+  const before = f.events.signed.length
+  assert.deepEqual(await check(), { verify: hostKey })
+  assert.equal((await check({ hostKey, account: 'root' })).error, 'pin')
+  assert.deepEqual(await check(), { verify: hostKey })
+  assert.equal(f.events.signed.length, before)
+  assert.deepEqual(guest.events.offers, [])
+  assert.deepEqual(await check({ hostKey }), {
+    authenticated: true,
+    fingerprint: f.identity.fingerprint,
+  })
+  assert.equal((await check({ account: 'root' })).error, 'auth')
+  assert.equal((await check({ method: 'manual' })).authenticated, true)
+  assert.deepEqual((await f.request('guest-endpoint', payload)).json, { endpoint: { host, port } })
+  assert.equal(guest.events.forwarded, 0)
+  assert.deepEqual(guest.events.commands, [])
+  assert.ok(guest.events.offers.every((fp) => fp === f.identity.fingerprint))
+  assert.deepEqual(f.events.signed.slice(before), [f.identity.fingerprint, f.identity.fingerprint])
+})
+
 test('QGA · enable only the selected VM, preserve pending options and verify the actual device', async (t) => {
   const { call, state, events } = await setup(t)
   state.cfg.agent = '0,type=virtio,freeze-fs-on-backup=0'

@@ -25,6 +25,7 @@ Chaque jalon renvoie à son code. Le [journal](../CHANGELOG.md) décrit les chan
 | v2.5.1 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.1) | Mise à jour intégrée et relance de PiVErt Desktop installé sous Windows |
 | v2.5.2 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.2) | Retour de la connexion ChatGPT depuis le navigateur Windows vers PiVErt Desktop |
 | v2.5.3 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.3) | Notification des mises à jour Windows, activation de QEMU Guest Agent et clés SSH via l’API OPNsense |
+| v2.5.4 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.4) | Actualisation de la fiche, choix de la méthode d’ajout de clé et vérification de la connexion SSH à la VM ou au CT |
 
 ## Comparer ou consulter une version
 

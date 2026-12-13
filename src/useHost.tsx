@@ -98,7 +98,7 @@ export function useHost(library: Library) {
   // or replacing another project opened while an operation was in flight.
   const active = useRef(board)
   active.current = board
-  function updateGuest(id: number, changes: Partial<Pick<Guest, 'metrics' | 'ports'>>) {
+  function updateGuest(id: number, changes: Partial<Pick<Guest, 'metrics' | 'ports' | 'disks'>>) {
     if (!profile?.access || active.current !== board || library.busy) return
     const guests = board.report.guests.map((g) =>
       g.id === id ? { ...g, ...changes, metrics: { ...g.metrics, ...changes.metrics } } : g,

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { collect, connect } from './ssh-session.mjs'
 import { checkAction, manage, verifyTarget } from './containers.mjs'
 import { checkGuestAction, guestAction } from './guests.mjs'
+import { keyRequest } from './guest-keys.mjs'
 import { checkProvision, provision } from './provision.mjs'
 import { terminals } from './terminal.mjs'
 import { parseEndpoint } from './inventory.mjs'
@@ -20,7 +21,7 @@ import { opnsense } from './opnsense.mjs'
 import { deployments } from './service-deploy.mjs'
 
 const validFingerprint = (value) => typeof value === 'string' && /^SHA256:[A-Za-z0-9+/]{43}$/.test(value)
-function destination(body) {
+function endpoint(body) {
   let target
   try {
     target = parseEndpoint(body)
@@ -32,6 +33,10 @@ function destination(body) {
     target.host.split('.').every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part)),
     'endpoint',
   )
+  return target
+}
+function destination(body) {
+  const target = endpoint(body)
   requireValue(validFingerprint(body.hostKey), 'fingerprint')
   return { ...target, hostKey: body.hostKey }
 }
@@ -95,6 +100,51 @@ export function sshConnector({
     requireValue(reading && reading.tab === tab && store.matches(reading.profile), 'changed')
     return reading
   }
+  async function testGuest(tab, body, lookup) {
+    const reading = binding(tab, body)
+    const { profile } = reading
+    const guest = reading.guests.get(body.id)
+    requireValue(guest && guest.kind === body.kind, 'changed')
+    if (lookup) return { endpoint: store.guestEndpoint(profile, guest) }
+    const { account, fingerprint: identity } = keyRequest(body)
+    const target = endpoint({ host: body.host, port: body.port, user: account, opnsenseVmid: null })
+    requireValue(!store.pin(target), 'nodeTarget')
+    let method = body.method
+    if (method === 'manual')
+      method = store.status(tab).keys.some((k) => k.fingerprint === identity) ? 'vault' : 'agent'
+    requireValue(method === 'agent' || method === 'vault')
+    const signer = await select(tab, { method, identity })
+    const known = store.guestPin(profile, target)
+    const request = JSON.stringify([guest.id, target.host, target.port, account, identity, method])
+    const pending = reading.pending
+    delete reading.pending
+    if (body.hostKey !== undefined)
+      requireValue(
+        pending?.request === request && pending.hostKey === body.hostKey && pending.until > Date.now(),
+        'pin',
+      )
+    target.hostKey = known ?? body.hostKey
+    // Unknown server keys fail the handshake before any user authentication.
+    // A second request can confirm only the exact destination and key just seen.
+    let presented
+    try {
+      const client = await connect(target, signer, (key) => {
+        presented = key
+      })
+      client.end()
+      requireValue(signer.signed, 'auth')
+    } catch (e) {
+      if (presented === profile.hostKey) throw new SshError('nodeTarget')
+      if (e.message === 'pin' && !target.hostKey && presented) {
+        reading.pending = { request, hostKey: presented, until: Date.now() + 300000 }
+        return { verify: presented }
+      }
+      throw e
+    }
+    requireValue(presented !== profile.hostKey, 'nodeTarget')
+    store.rememberGuest(profile, guest, target)
+    return { authenticated: true, fingerprint: identity }
+  }
   async function guest(tab, body, deploy = false) {
     const reading = binding(tab, body)
     const { profile, node } = reading
@@ -130,12 +180,10 @@ export function sshConnector({
           body,
         )
       if (deploy) return await provision(client, reading, body, checkAccess)
-      requireValue(
-        current.guests.some(
-          (g) => g.id === target.id && g.kind === target.kind && g.name === target.name,
-        ),
-        'changed',
+      const observed = current.guests.find(
+        (g) => g.id === target.id && g.kind === target.kind && g.name === target.name,
       )
+      requireValue(observed, 'changed')
       const reply = await guestAction(client, node, target, body, key, (cfg, verify) =>
         firewall.guest(tab, store, body.router, cfg, key, async () => {
           await verify()
@@ -143,6 +191,7 @@ export function sshConnector({
         }),
       )
       if (reply.qga) reply.vault = await firewall.handle('profiles', tab, {}, store)
+      if (body.action === 'refresh') reply.metrics = observed.metrics
       return reply
     } finally {
       client.destroy()
@@ -176,6 +225,9 @@ export function sshConnector({
     action = action.slice('/api/ssh/'.length)
     let added, agents, result
     switch (action) {
+      case 'guest-endpoint':
+      case 'guest-test':
+        return testGuest(tab, body, action === 'guest-endpoint')
       case 'guest':
         return guest(tab, body)
       case 'provision':

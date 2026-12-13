@@ -1,8 +1,8 @@
 # PiVErt · Scénarios d’acceptation sur le lab
 
-**Scénarios approuvés par Tomas le 13 décembre 2026 pour le développement du socle.** Toute écriture sur le lab demande un accord distinct. Aucun essai réel n’a encore été effectué pour ce plan.
+**Scénarios approuvés le 13 décembre 2026 pour le développement du socle.** Toute écriture sur le lab demande un accord distinct. Aucun essai réel n’a encore été effectué pour ce plan.
 
-| Phase | Ce que Tomas doit pouvoir vérifier | Verdict du lab |
+| Phase | Ce qui doit pouvoir être vérifié | Verdict du lab |
 | --- | --- | --- |
 | [1. Socle](#1-socle) | Une opération approuvée modifie le bon invité et reste vérifiable après redémarrage de PiVErt. | À tester |
 | [2. Navigation](#2-navigation) | Toutes les entrées vers un invité ouvrent la même fiche. | À tester |
@@ -16,9 +16,9 @@
 ## Mode d’emploi
 
 1. **Préparer le lab.** Selon le scénario, choisir un CT A, une VM B, deux zones isolées, un client autorisé et un client exclu. Noter l’état initial dans Proxmox VE ou OPNsense. Pour tester une règle, vérifier que les deux clients disposent d’un chemin réseau vers le service.
-2. **Obtenir l’accord explicite de Tomas avant toute écriture** sur Proxmox, OPNsense ou les invités. Préciser les objets, les effets et la remise en état, y compris pour la préparation, les essais d’échec et le nettoyage. Nommer chaque suppression à autoriser. Réserver les pannes provoquées aux ressources isolées.
+2. **Obtenir un accord explicite avant toute écriture** sur Proxmox, OPNsense ou les invités. Préciser les objets, les effets et la remise en état, y compris pour la préparation, les essais d’échec et le nettoyage. Nommer chaque suppression à autoriser. Réserver les pannes provoquées aux ressources isolées.
 3. **Pour chaque opération qui modifie le lab**, vérifier le plan avec l’hôte, l’objet et son identifiant, les étapes, l’avant/après, les interruptions et le retour arrière possible. Annuler laisse l’état intact. **Appliquer** exécute ce plan une seule fois. PiVErt vérifie chaque étape. Après succès, erreur ou retour arrière, comparer **Activité** et la fiche actualisée automatiquement aux consoles concernées.
-4. **À la fin de chaque phase, s’arrêter pour l’essai de Tomas.** Remplir la [fiche de validation](#fiche-de-validation). Cocher un scénario après vérification sur le lab. Les tests sur des faux restent complémentaires. Signaler les données inconnues, les droits manquants et les essais bloqués. Attendre la validation explicite de Tomas avant la phase suivante.
+4. **À la fin de chaque phase, s’arrêter pour l’essai réel.** Remplir la [fiche de validation](#fiche-de-validation). Cocher un scénario après vérification sur le lab. Les tests sur des faux restent complémentaires. Signaler les données inconnues, les droits manquants et les essais bloqués. Attendre une validation explicite avant la phase suivante.
 
 ## 1. Socle
 
@@ -52,7 +52,7 @@
 
 ## 3. Assistant
 
-- [ ] **3.1 · Tester d’abord la connexion ChatGPT de PiVErt.** Avec le compte et le modèle habituels, déclarer un outil de lecture d’essai sans donnée du lab. Vérifier un appel structuré, le retour d’une valeur produite localement, puis une réponse qui utilise cette valeur. Le flux de texte actuel de `server/openai.mjs` ne prouve pas cette capacité. **Si cet aller-retour échoue ou reste invérifiable, avertir Tomas et s’arrêter avant de développer les outils.**
+- [ ] **3.1 · Tester d’abord la connexion ChatGPT de PiVErt.** Avec le compte et le modèle habituels, déclarer un outil de lecture d’essai sans donnée du lab. Vérifier un appel structuré, le retour d’une valeur produite localement, puis une réponse qui utilise cette valeur. Le flux de texte actuel de `server/openai.mjs` ne prouve pas cette capacité. **Si cet aller-retour échoue ou reste invérifiable, le signaler et s’arrêter avant de développer les outils.**
 - [ ] **3.2 · Lire.** Demander « Quels invités tournent et combien de mémoire a le CT A ? » après un changement d’état connu. Comparer à Proxmox, puis demander les snapshots du CT A. Les lectures utilisent les données actuelles sans demander **Appliquer**. Vérifier le respect des options de partage et l’absence de secrets ou de sortie SSH brute dans les échanges.
 - [ ] **3.3 · Proposer et appliquer.** Demander le même changement de RAM depuis la fiche et l’assistant. Comparer les paramètres, étapes et valeurs des deux plans. Annuler le premier. Un « oui » dans le chat ne modifie rien. Appliquer le second dans l’interface. Une seule opération apparaît dans **Activité**, avec la même valeur finale que Proxmox. Vérifier la correspondance des outils avec les opérations prises en charge en phase 1.
 - [ ] **3.4 · Refus.** Demander une action ambiguë sur deux invités, puis essayer un plan périmé, annulé ou déjà utilisé. Vérifier qu’aucune écriture ne part. Une réponse interrompue ne vaut jamais confirmation. Une commande libre ou une action inconnue ne donne aucun accès direct au shell.
@@ -66,7 +66,7 @@
 
 ## Vérification OPNsense avant les phases 5 à 8
 
-**Après validation de la phase 4 et avant la phase 5**, relever sur l’appliance de Tomas la version, les extensions pertinentes et les droits du compte. Commencer en lecture seule. Distinguer une fonction absente, un accès refusé et une capacité non vérifiée. Les noms d’API ci-dessous sont des pistes à tester.
+**Après validation de la phase 4 et avant la phase 5**, relever sur l’appliance du lab la version, les extensions pertinentes et les droits du compte. Commencer en lecture seule. Distinguer une fonction absente, un accès refusé et une capacité non vérifiée. Les noms d’API ci-dessous sont des pistes à tester.
 
 | ID | Essai sur l’appliance | Preuve à consigner |
 | --- | --- | --- |
@@ -75,7 +75,7 @@
 | O3 | Examiner `vlan_settings` et `assignment`. Distinguer création du VLAN, affectation, activation et configuration de l’IP. | Pour chaque étape, donnée relue dans OPNsense et persistance après application. Une affectation seule ne prouve pas que l’IP est en service. |
 | O4 | Identifier comment restaurer séparément les règles et les interfaces après erreur ou perte de session. | Portée, délai, déclenchement et résultat vérifié du retour arrière, ou absence de mécanisme. |
 
-Si une preuve exige une écriture, obtenir d’abord un accord spécifique pour l’essai isolé et son annulation. Vérifier le moyen de récupération avant de toucher au réseau. Présenter à Tomas les résultats et les obstacles avant de poursuivre. Ne pas annoncer une capacité non démontrée ni lancer une opération qui en dépend.
+Si une preuve exige une écriture, obtenir d’abord un accord spécifique pour l’essai isolé et son annulation. Vérifier le moyen de récupération avant de toucher au réseau. Présenter les résultats et les obstacles avant de poursuivre. Ne pas annoncer une capacité non démontrée ni lancer une opération qui en dépend.
 
 ## 5. Pare-feu
 
@@ -113,6 +113,6 @@ Utiliser des clones jetables de CT et de VM, sur un stockage compatible avec cha
 
 À renseigner localement pour chaque essai. Utiliser des noms fictifs pour tout extrait partagé.
 
-| Phase et scénario | Date et version | État initial et action autorisée | Résultat dans PiVErt | Vérification indépendante et remise en état | Verdict de Tomas |
+| Phase et scénario | Date et version | État initial et action autorisée | Résultat dans PiVErt | Vérification indépendante et remise en état | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | | | | | | À tester |

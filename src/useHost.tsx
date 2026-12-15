@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
+import { InventoryProgress } from './InventoryProgress.tsx'
 import { type Board, type Report, type Guest, withReport } from './exploration.ts'
 import { mergeReport } from './projects.ts'
 import {
@@ -32,6 +33,7 @@ export function losesNetwork(before: Report, after: Report) {
 export function useHost(library: Library) {
   // A refresh is only possible for this exact reading in this tab. The profile never goes into a project.
   const [reading, remember] = useState<Reading>()
+  const activation = useRef<Promise<unknown>>(undefined)
   const { board, update, refreshBoard } = library
   const activate = (next: Reading, merge = false) => {
     const { report, gateway } = next
@@ -44,7 +46,7 @@ export function useHost(library: Library) {
     else if (!update(nextBoard)) return false
     remember({ report, profile: next.profile })
     if (next.profile?.access || reading?.profile?.access)
-      void sshRequest('activate', { access: next.profile?.access }).catch((e) =>
+      activation.current = sshRequest('activate', { access: next.profile?.access }).catch((e) =>
         fail(sshMessage(e.message)),
       )
     return true
@@ -139,7 +141,8 @@ export function useHost(library: Library) {
         }
       }
       if (losesNetwork(library.board.report, report)) throw new Error('report')
-      activate({ report, profile: { ...p, access, live: data.live } }, true)
+      if (!activate({ report, profile: { ...p, access, live: data.live } }, true)) return
+      await activation.current
       notify(l('Relevé SSH actualisé', 'SSH inventory refreshed'))
     } catch (e) {
       if (current.current === id) fail(sshMessage((e as Error).message))
@@ -155,20 +158,45 @@ export function useHost(library: Library) {
   // Read once after bursts of concurrent changes. A delayed request reads the
   // latest active profile and can never replace a different project.
   const reload = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const refreshLatest = useRef(() => {})
-  refreshLatest.current = () => {
-    if (profile?.access && !library.busy) void refresh({ ...profile, detailed: true }, () => {}, 'auto')
-    else if (profile?.access) reload.current = setTimeout(() => refreshLatest.current(), 300)
+  // The next Astra request must use the new binding. Include the debounce
+  // window and activation, even if the previous reply has already finished.
+  const [syncing, setSyncing] = useState(false)
+  const generation = useRef(0)
+  // A follow-up proposal still needs the same tab-bound access. Coalesce
+  // background refreshes until the SSH conversation has finished its checks.
+  const holds = useRef(new Set<symbol>())
+  function deferRefresh() {
+    const hold = Symbol()
+    holds.current.add(hold)
+    return () => holds.current.delete(hold)
+  }
+  const refreshLatest = useRef((_id: number) => {})
+  refreshLatest.current = async (id) => {
+    if (id !== generation.current) return
+    if (profile?.access && (library.busy || holds.current.size)) {
+      reload.current = setTimeout(() => refreshLatest.current(id), 300)
+      return
+    }
+    if (profile?.access) await refresh({ ...profile, detailed: true }, () => {}, 'auto')
+    if (id === generation.current) setSyncing(false)
   }
   useEffect(() => {
-    const schedule = () => {
+    const start = () => {
       clearTimeout(reload.current)
-      reload.current = setTimeout(() => refreshLatest.current(), 180)
+      setSyncing(true)
+      return ++generation.current
     }
+    const schedule = () => {
+      const id = start()
+      reload.current = setTimeout(() => refreshLatest.current(id), 180)
+    }
+    operations.addEventListener('started', start)
     operations.addEventListener('settled', schedule)
     operations.addEventListener('finished', schedule)
     return () => {
+      generation.current++
       clearTimeout(reload.current)
+      operations.removeEventListener('started', start)
       operations.removeEventListener('finished', schedule)
       operations.removeEventListener('settled', schedule)
     }
@@ -216,6 +244,8 @@ export function useHost(library: Library) {
     activate,
     profile,
     refresh,
+    deferRefresh,
+    syncing,
     busy,
     error,
     updateGuest,
@@ -232,13 +262,17 @@ export function RefreshHost({ host, library }: { host: Host; library: Library })
   const { profile, busy } = host
   if (!profile) return null
   return (
-    <button
-      className="secondary"
-      disabled={busy || library.busy}
-      onClick={() => void host.refresh(profile, notify)}
-    >
-      <RefreshCw size={15} />
-      {busy ? l('Lecture…', 'Reading…') : l('Actualiser par SSH', 'Refresh over SSH')}
-    </button>
+    <>
+      <button
+        className="secondary"
+        aria-busy={busy}
+        disabled={busy || library.busy}
+        onClick={() => void host.refresh(profile, notify)}
+      >
+        <RefreshCw size={15} />
+        {busy ? l('Lecture…', 'Reading…') : l('Actualiser par SSH', 'Refresh over SSH')}
+      </button>
+      {busy && <InventoryProgress compact />}
+    </>
   )
 }

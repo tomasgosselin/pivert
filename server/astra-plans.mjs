@@ -2,9 +2,13 @@ import { SshError, requireValue as check } from './ssh-keys.mjs'
 import { moveProposal, validMove } from './move.mjs'
 import { firewallProposal, validFirewall } from './firewall-plan.mjs'
 import { identifier, readError } from './inspection.mjs'
+import { topologyTools, validTopology } from './topology.mjs'
+import { configProposal, validConfigProposal } from './proxmox-config.mjs'
+import { apiProposal, validApiPlan } from './proxmox-api.mjs'
+import { sshProposal, validSshPlan } from './ssh-steps.mjs'
 
 // The same closed definitions describe the tools and check their JSON arguments.
-// There is no family, command, digest, credential, decision or plan token here.
+// The server supplies the family, binding, credentials, decision and token.
 const target = {
   type: 'string',
   description:
@@ -12,8 +16,17 @@ const target = {
 }
 const choice = (...values) => ({ type: 'string', enum: values })
 export const proposals = {
+  prepare_ssh: sshProposal,
+  prepare_proxmox_api: apiProposal,
+  prepare_proxmox: configProposal,
+  ...topologyTools,
   prepare_firewall: firewallProposal,
   prepare_move: moveProposal,
+  prepare_ct_update: [
+    'Mettre à jour les paquets APT d’un CT Debian ou Ubuntu en marche',
+    { target },
+    'Simulation locale puis, après clic, actualisation des index et mise à niveau sans suppression ni redémarrage du CT. Si packages_changed, demander un nouveau plan car les versions ont changé. Ne concerne ni Docker ni une montée de version de distribution.',
+  ],
   prepare_ct_power: [
     'Démarrer, arrêter proprement ou redémarrer un CT',
     { target, action: choice('start', 'shutdown', 'reboot') },
@@ -48,6 +61,10 @@ export function validProposal(name, args) {
   if (!Object.hasOwn(proposals, name) || !args || typeof args !== 'object' || Array.isArray(args))
     return false
   if (name === 'prepare_move') return validMove(args)
+  if (name === 'prepare_ssh') return validSshPlan(args)
+  if (name === 'prepare_proxmox') return validConfigProposal(args)
+  if (name === 'prepare_proxmox_api') return validApiPlan(args)
+  if (Object.hasOwn(topologyTools, name)) return validTopology(name, args)
   if (name === 'prepare_firewall') return validFirewall(args)
   const fields = proposals[name][1]
   return (
@@ -91,6 +108,8 @@ export function resolveCt(guests, { selected, previous, only }, target) {
 
 export async function guestRequest(tool, args, identity, config) {
   switch (tool) {
+    case 'prepare_ct_update':
+      return { ...identity, action: 'update' }
     case 'prepare_ct_power':
       return { ...identity, action: args.action }
     case 'prepare_ct_snapshot': {
@@ -120,6 +139,28 @@ export function planError(error) {
   if (!(error instanceof SshError)) return 'unavailable'
   const code = error.message
   return [
+    'ssh_command',
+    'ssh_target',
+    'ssh_verify',
+    'ssh_output_limit',
+    'ssh_mismatch',
+    'pve_option',
+    'pve_path',
+    'pve_schema',
+    'pve_pending',
+    'pve_reset',
+    'pve_value',
+    'pve_bridge',
+    'pve_api_method',
+    'pve_api_required',
+    'pve_api_private',
+    'pve_api_read',
+    'pve_api_write',
+    'pve_api_ambiguous',
+    'pve_api_check',
+    'pve_api_task',
+    'pve_api_no_task',
+    'pve_api_already',
     'move_nic',
     'move_link',
     'move_zone',
@@ -164,6 +205,30 @@ export function planError(error) {
     'power',
     'snapshot',
     'clone',
+    'packages',
+    'packages_changed',
+    'router_api',
+    'router_denied',
+    'router_response',
+    'router_endpoint',
+    'router_interface',
+    'router_overview',
+    'router_disabled',
+    'router_static',
+    'router_routes',
+    'router_gateway_missing',
+    'router_readonly',
+    'router_pending',
+    'router_management',
+    'router_gateway',
+    'router_private',
+    'router_address',
+    'router_ct',
+    'router_link',
+    'router_apply',
+    'router_read',
+    'router_bridge',
+    'router_connectivity',
   ].includes(code) && !error.detail
     ? code
     : readError(error)
@@ -173,6 +238,24 @@ export function planError(error) {
 // fields, never a full config, snapshot list, journal entry or local plan.
 function outcome(body, reply, names, changes, addresses) {
   const { id, action } = body
+  if (action === 'host_bridge') return { action, at: Date.now(), status: reply.status, pending: true }
+  if (
+    action === 'router_migration' ||
+    action === 'proxmox_config' ||
+    action === 'proxmox_api' ||
+    action === 'ssh_commands'
+  )
+    return {
+      id,
+      action,
+      at: Date.now(),
+      status: reply.status,
+      reports: reply.reports,
+      ...(action === 'proxmox_api' && { observations: reply.observations }),
+      ...(action === 'ssh_commands' && reply.output && { output: reply.output }),
+      cleanup: reply.cleanup,
+      error: reply.error && planError(new SshError(reply.error)),
+    }
   if (action === 'move')
     return {
       id,
@@ -208,7 +291,8 @@ function outcome(body, reply, names, changes, addresses) {
       connectivity: 'not_tested',
     }
   const result = { id, action, status: 'verified', at: Date.now() }
-  if (action === 'settings') {
+  if (action === 'update') result.observed = { packages: reply.updated }
+  else if (action === 'settings') {
     result.before = Object.fromEntries(changes.map(({ field, before }) => [field, before]))
     result.observed = Object.fromEntries(Object.keys(body.changes).map((key) => [key, reply[key]]))
   } else if (action === 'clone') {
@@ -232,6 +316,7 @@ export async function awaitDecision({
   review,
   discard,
   present,
+  localOutput,
 }) {
   const { promise, resolve } = Promise.withResolvers()
   let plan,
@@ -265,6 +350,7 @@ export async function awaitDecision({
       checkAccess()
     },
     success(reply) {
+      if (body.action === 'ssh_commands') localOutput?.(reply.transcript)
       resolve(outcome(body, reply, names, plan.changes, addresses))
     },
     failure(error, entry) {

@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { makeServer } from '../server/app.mjs'
 import { assistantStore } from '../server/assistant-store.mjs'
 import { fakeOpenAI } from './fake-openai.mjs'
+import { finalText } from './astra-fixture.mjs'
 import { ctFixture } from './ct-fixture.mjs'
 
 const mock = await fakeOpenAI()
@@ -14,7 +15,8 @@ const f = await ctFixture({
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
 try {
   await mkdir('.reports', { recursive: true })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const page = await context.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(7500)
@@ -69,6 +71,8 @@ try {
   assert.deepEqual(await payload(), { context: null, history: [], question: '', proxmox: true })
   await click('Terminé')
   await click('Examiner le CT 121 · services-web')
+  assert.equal(await page.locator('#assistant dialog[open]').count(), 0)
+  await click('Accès et analyse')
   await page.getByLabel('Joindre l’activité récente de PiVErt').check()
   const preview = await payload()
   assert.equal(preview.context, null)
@@ -87,18 +91,20 @@ try {
   )
   await send('Vérifier le stockage des sauvegardes', 2)
   await question.fill('Proxy Docker au démarrage ?')
-  await page.getByText(/Échange similaire joint/).waitFor()
   await see()
   assert.ok((await payload()).history[0].content.includes(first))
   await page.getByLabel('Privilégier une question similaire').uncheck()
-  assert.ok((await payload()).history[0].content.includes('sauvegardes'))
+  assert.ok((await payload()).history[2].content.includes('sauvegardes'))
   await page.getByLabel('Joindre l’activité récente de PiVErt').uncheck()
   assert.deepEqual((await payload()).history, [])
   await click('Terminé')
   await nav('Instances')
   await page.locator('.ai-question').getByText(first).waitFor()
   await nav('Connexion SSH')
-  await page.locator('.ai-question').first().waitFor({ state: 'hidden' })
+  await page.locator('.ai-question').getByText(first).waitFor()
+  await nav('Règles OPNsense')
+  await page.locator('.ai-question').getByText(first).waitFor()
+  assert.equal(await question.inputValue(), 'Proxy Docker au démarrage ?')
   await nav('CT et Docker')
   await page.getByText(first, { exact: true }).waitFor()
   await click('Nouvelle discussion')
@@ -106,8 +112,8 @@ try {
   const last = 'Pourquoi mon CT ne démarre-t-il plus ?'
   await question.fill(last)
   await click('Envoyer à l’assistant')
-  assert.equal(await page.getByLabel(/Autoriser Astra à lire/).isChecked(), false)
-  await click('Envoyer sans lecture')
+  // The earlier choice to chat without reads also applies to a new thread.
+  assert.equal(await page.getByLabel(/Autoriser Astra à lire/).count(), 0)
   await page.locator('.ai-turn .ai-text').first().waitFor()
   await button('Arrêter la réponse').waitFor({ state: 'hidden' })
   assert.equal(mock.requests.at(-1).tools, undefined)
@@ -132,6 +138,25 @@ try {
   assert.equal(restored.activity, undefined)
   assert.equal(restored.context, null)
   await click('Terminé')
+  const second = await page.context().newPage()
+  second.setDefaultTimeout(7500)
+  await second.goto(f.base + '/#home?ssh=' + f.headers['x-pivert-ssh'])
+  await second.getByRole('button', { name: 'Connecter et gérer' }).click()
+  await second.getByRole('button', { name: 'Assistant', exact: true }).click()
+  await second.getByText(last, { exact: true }).waitFor()
+  const next = 'et sur mon LAN ?'
+  mock.config.respond = () => finalText('Suite de la discussion')
+  await question.fill(next)
+  await see()
+  await page.getByLabel(/Autoriser Astra à lire/).check()
+  await page.getByLabel(/Partager les adresses/).check()
+  assert.equal((await payload()).history[0].content, last)
+  await click('Envoyer avec lecture')
+  await second.locator('.ai-question').getByText(next).waitFor()
+  await second.getByRole('button', { name: /Voir les données/ }).click()
+  assert.equal(await second.getByLabel(/Autoriser Astra à lire/).isChecked(), false)
+  assert.equal(JSON.parse(await second.locator('.ai-json').textContent()).history.length, 2)
+  await second.getByRole('button', { name: 'Terminé', exact: true }).click()
   await page.locator('.ai-memory').click()
   await page.getByText(first, { exact: true }).waitFor()
   await page.setViewportSize({ width: 360, height: 800 })
@@ -139,9 +164,15 @@ try {
   assert.ok(await page.locator('.modal-body').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   page.once('dialog', (dialog) => dialog.accept())
   await click('Effacer ce contexte')
-  await page.locator('.ai-question').waitFor({ state: 'hidden' })
+  for (const tab of [page, second]) {
+    const questions = tab.locator('.ai-question')
+    await questions.first().waitFor({ state: 'hidden' })
+    assert.equal(await questions.count(), 0)
+  }
   await click('Déconnecter ChatGPT')
   await button('Continuer avec ChatGPT').waitFor()
+  await second.getByRole('button', { name: 'Continuer avec ChatGPT' }).waitFor()
+  await second.close()
   assert.deepEqual(errors, [])
   console.log('Assistant · activité CT, confidentialité, rappel, reprise et effacement vérifiés.')
 } finally {

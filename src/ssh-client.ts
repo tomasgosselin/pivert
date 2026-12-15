@@ -112,6 +112,8 @@ export type Field = {
   after: string | number | boolean | null
 }
 export type FirewallReport = {
+  exit?: number
+  checkExit?: number
   reason?: string
   index: number
   layer: string
@@ -120,7 +122,33 @@ export type FirewallReport = {
   result?: string
   state: string
 }
+type ApiParams = { name: string; value: string }[]
+export type ApiStep = {
+  path: string
+  method: 'POST' | 'PUT' | 'DELETE'
+  effect: string
+  datacenter: boolean
+  parameters: ApiParams
+  present?: boolean
+  previous?: number
+  before?: string | boolean | number
+  verify: null | {
+    path: string
+    parameters: ApiParams
+    where: ApiParams
+    field: string
+    test: 'absent' | 'present' | 'equals' | 'changed'
+    expected: string | null
+  }
+}
 export type Plan = {
+  ssh?: {
+    target: string
+    shareOutput: boolean
+    steps: { effect: string; command: string; verify: string; expected: string | null }[]
+  }
+  api?: ApiStep[]
+  packages?: Field[]
   move?: import('./MoveInfo.tsx').MoveDetails
   firewall?: { warnings: string[]; risks: string[]; gaps: string[] }
   token: string
@@ -177,12 +205,187 @@ export async function privateRequest<T>(path: string, body: object): Promise<T> 
   try {
     return await (await privateResponse(path, body)).json()
   } finally {
+    if (
+      /^(ssh\/(activate|lock|unlock|create|forget|remove)|opnsense\/(connect|disconnect|save|forget))$/.test(
+        path,
+      )
+    )
+      operations.dispatchEvent(new Event('access'))
     if (write) operations.dispatchEvent(new Event('finished'))
   }
 }
 export function sshMessage(code: string) {
   const messages: Record<string, string> = {
     cancelled: '',
+    tls: l(
+      'La vérification du certificat TLS d’OPNsense a échoué.',
+      'OPNsense TLS certificate verification failed.',
+    ),
+    remote: l(
+      'L’API OPNsense ne répond pas ou a renvoyé un contenu illisible.',
+      'The OPNsense API is unreachable or returned unreadable data.',
+    ),
+    pve_path: l(
+      'La ressource est hors du périmètre actif.',
+      'This resource is outside the active scope.',
+    ),
+    pve_api_method: l(
+      'Cette méthode ne figure pas dans l’API du serveur.',
+      'The server does not publish this method.',
+    ),
+    pve_api_required: l(
+      'Il manque un paramètre requis par le serveur.',
+      'A required server parameter is missing.',
+    ),
+    pve_api_private: l(
+      'Les secrets, scripts et consoles sont exclus de ce canal.',
+      'Secrets, scripts and consoles are excluded from this channel.',
+    ),
+    pve_api_read: l(
+      'Impossible de relire la ressource Proxmox.',
+      'The Proxmox resource could not be read.',
+    ),
+    pve_api_write: l(
+      'La requête Proxmox a échoué. Vérifie la dernière étape avant de réessayer.',
+      'The Proxmox request failed. Check the last step before trying again.',
+    ),
+    pve_api_ambiguous: l(
+      'Le contrôle identifie plusieurs résultats. Il faut une cible unique.',
+      'The check matches multiple results. Select a unique target.',
+    ),
+    pve_api_check: l(
+      'La valeur attendue n’a pas été confirmée.',
+      'The expected result could not be confirmed.',
+    ),
+    pve_api_task: l('Proxmox signale une erreur sur la tâche lancée.', 'Proxmox reports a failed task.'),
+    pve_api_no_task: l(
+      'Proxmox n’a pas retourné la tâche attendue. L’effet reste à vérifier.',
+      'Proxmox did not return the expected task. The result is unverified.',
+    ),
+    pve_api_already: l(
+      'Le contrôle est déjà satisfait avant la modification.',
+      'The proposed check is already satisfied before the change.',
+    ),
+    pve_schema: l(
+      'Impossible de lire les options modifiables de cette ressource avec pvesh.',
+      'Unable to read editable options for this resource using pvesh.',
+    ),
+    pve_option: l(
+      'Option absente ou non modifiable dans le périmètre de partage actuel.',
+      'This option is missing or cannot be edited in the current sharing scope.',
+    ),
+    pve_bridge: l(
+      'Le bridge de destination est absent ou inactif.',
+      'The destination bridge is missing or inactive.',
+    ),
+    pve_value: l(
+      'La valeur proposée ne convient pas à cette option Proxmox.',
+      'The proposed value is invalid for this Proxmox option.',
+    ),
+    pve_reset: l(
+      'Proxmox ne permet pas de rétablir cette option sur cette ressource.',
+      'Proxmox cannot reset this option on this resource.',
+    ),
+    pve_pending: l(
+      'La configuration en service diffère du réglage enregistré. Vérifie les changements en attente dans Proxmox.',
+      'The active configuration differs from saved settings. Check pending changes in Proxmox.',
+    ),
+    router_api: l(
+      'Plusieurs valeurs sélectionnées dans un champ d’interface OPNsense.',
+      'Multiple values selected in an OPNsense interface field.',
+    ),
+    router_denied: l(
+      'OPNsense a refusé la requête. Vérifie le compte API et ses droits pour la fonction indiquée.',
+      'OPNsense denied the request. Check the API account and its privileges for the indicated endpoint.',
+    ),
+    router_endpoint: l(
+      'Cette API est indisponible sur le routeur. Vérifie sa version et le chemin indiqué.',
+      'This API is unavailable on the router. Check its version and the indicated path.',
+    ),
+    router_response: l(
+      'Réponse OPNsense inattendue. Aucune modification autorisée.',
+      'Unexpected OPNsense response. Changes blocked.',
+    ),
+    router_interface: l(
+      'Interface WAN ou LAN inconnue dans les affectations OPNsense.',
+      'Unknown WAN or LAN interface in OPNsense assignments.',
+    ),
+    router_overview: l(
+      'La configuration et les interfaces actives ne concordent pas dans la vue d’ensemble OPNsense.',
+      'Configuration and active interfaces do not match in the OPNsense overview.',
+    ),
+    router_disabled: l(
+      'Le WAN et le LAN doivent être actifs, sans remplacement de MAC.',
+      'WAN and LAN must be enabled without MAC spoofing.',
+    ),
+    router_static: l(
+      'Le WAN et le LAN doivent être configurés en IPv4 statique avec un préfixe valide.',
+      'WAN and LAN require static IPv4 addresses with valid prefixes.',
+    ),
+    router_routes: l(
+      'Liste des passerelles incomplète ou illisible.',
+      'Incomplete or invalid gateway list.',
+    ),
+    router_gateway_missing: l(
+      'Aucune passerelle IPv4 active déclarée pour le WAN. Vérifie Système → Passerelles dans OPNsense.',
+      'No enabled IPv4 gateway configured for WAN. Check System → Gateways in OPNsense.',
+    ),
+    router_readonly: l(
+      'IP et passerelle en lecture seule sur cette API. Les cartes et CT peuvent être déplacés une fois les valeurs cibles configurées dans OPNsense.',
+      'IP addresses and gateway are read-only on this API. NICs and CTs can be moved once the target values are configured in OPNsense.',
+    ),
+    router_pending: l(
+      'Changements réseau en attente ou impossibles à isoler. Vérifie Proxmox et OPNsense.',
+      'Pending or unidentifiable changes. Check Proxmox and OPNsense.',
+    ),
+    router_management: l(
+      'L’API utilise une interface à déplacer. Choisis un accès de gestion indépendant.',
+      'The API uses an interface that would move. Choose an independent management connection.',
+    ),
+    router_gateway: l(
+      'Il faut une seule passerelle WAN IPv4 statique identifiable.',
+      'A single identifiable static IPv4 WAN gateway is needed.',
+    ),
+    router_private: l(
+      'Le WAN bloque les réseaux privés. Vérifie ce réglage dans OPNsense avant d’utiliser une IP privée.',
+      'The WAN blocks private networks. Review this setting in OPNsense before using a private IP.',
+    ),
+    router_address: l(
+      'Vérifie les conflits d’adresses, les sous-réseaux et les passerelles des CT.',
+      'Check address conflicts, subnets and CT gateways.',
+    ),
+    router_ct: l(
+      'Vérifie la liste des invités concernés. Chaque CT doit avoir une seule carte non taguée avec une IPv4 statique ou DHCP.',
+      'Review affected guests. Each CT needs a single untagged NIC with static IPv4 or DHCP.',
+    ),
+    router_link: l(
+      'Les cartes WAN/LAN doivent correspondre par MAC, sans VLAN ni trunk.',
+      'WAN/LAN NICs must match by MAC, without VLAN or trunk.',
+    ),
+    router_read: l(
+      'Relis tous les réseaux puis les affectations du routeur.',
+      'Read all networks and then router assignments.',
+    ),
+    router_bridge: l(
+      'Il faut deux bridges Linux actifs, dont un LAN privé sans port physique ni passerelle hôte.',
+      'Two active Linux bridges are required, with a private LAN without physical ports or host gateway.',
+    ),
+    router_connectivity: l(
+      'Les contrôles de connectivité ont échoué. Vérifie la restauration dans Activité.',
+      'Connectivity checks failed. Check recovery in Activity.',
+    ),
+    router_apply: l(
+      'OPNsense n’a pas confirmé le changement. Contrôle les interfaces et la passerelle.',
+      'OPNsense did not confirm the change. Check interfaces and gateway.',
+    ),
+    packages: l(
+      'APT ou dpkg indisponible. Vérifie le CT et ses dépôts.',
+      'APT or dpkg unavailable. Check the CT and its repositories.',
+    ),
+    packages_changed: l(
+      'Index actualisés. La liste a changé, aucun paquet installé. Demande un nouveau plan.',
+      'Updated indexes. The list changed, no packages installed. Request a new plan.',
+    ),
     plan: l(
       'Plan expiré ou déjà utilisé. Prépare un nouveau plan.',
       'Plan expired or already used. Prepare a new plan.',

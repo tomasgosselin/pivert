@@ -6,6 +6,9 @@ import { SshError } from './ssh-keys.mjs'
 import { moveFields, validMove } from './move.mjs'
 import { firewallLayers } from './firewall-plan.mjs'
 import { proposals, validProposal, planError } from './astra-plans.mjs'
+import { configRead, validConfigRead } from './proxmox-config.mjs'
+import { apiReads, validApiRead } from './proxmox-api.mjs'
+import { sshPages, sshPageTool, validSshPage } from './ssh-output.mjs'
 
 const closed = (value, keys) =>
   value &&
@@ -31,15 +34,24 @@ const network = {
 }
 // Build the actual schemas and their guidance together. No second list of
 // enabled functions is sent to the model. The reader still enforces the scope.
-function toolset({ only, plans, allowed }) {
+function toolset({ only, plans, allowed, names, addresses }) {
   const full = only === undefined
   const routerAvailable = allowed.includes('opnsense')
+  const topology = full && names && addresses && routerAvailable
   const id = {
     type: 'integer',
     description: full ? 'VMID Proxmox du CT ou de la VM.' : 'VMID du seul CT autorisé.',
     ...(!full && { enum: [only] }),
   }
   const tools = [
+    ...(full
+      ? Object.entries(apiReads).map(([name, [label, fields]]) => tool(name, label, fields))
+      : []),
+    tool(
+      'inspect_proxmox',
+      'Lis les configurations Proxmox et les options modifiables sur cette version. resources=[] donne le catalogue. Puis indique les chemins réels, par exemple lxc/101/config, qemu/100/config ou firewall/options. values contient les valeurs visibles et fields les options modifiables. Un bridge absent sur une carte existante peut être renseigné. Consulte list_networks pour les destinations.',
+      configRead,
+    ),
     tool(
       'list_guests',
       full
@@ -64,6 +76,12 @@ function toolset({ only, plans, allowed }) {
       'Pour une cible connue, relève cartes, zones associées, VLAN, filtrage, configuration et adresses observées selon le partage. Approfondit les routes par défaut d’un CT en marche. Ne couvre pas tout le réseau.',
       { id },
     ),
+    topology &&
+      tool(
+        'inspect_router',
+        'Après list_networks, vérifie les cartes WAN/LAN par MAC, les IPv4 statiques et la passerelle. Sur les versions anciennes, lit la configuration par Overview. Contrôle migration, issues et error avant toute proposition. Requis avant une migration coordonnée.',
+        { id },
+      ),
     full &&
       tool(
         'list_network_members',
@@ -103,7 +121,9 @@ function toolset({ only, plans, allowed }) {
   ].filter(Boolean)
   if (plans) {
     for (const [name, [purpose, fields, usage]] of Object.entries(proposals)) {
-      if (!full && name === 'prepare_move') continue
+      if (!full && ['prepare_move', 'prepare_proxmox_api', 'prepare_ssh'].includes(name)) continue
+      if (name === 'prepare_router_migration' && !topology) continue
+      if (name === 'prepare_host_bridge' && !(full && names)) continue
       const label =
         name === 'prepare_firewall' && !routerAvailable
           ? 'Modifier les règles de pare-feu Proxmox dans le périmètre autorisé'
@@ -138,7 +158,9 @@ export function astra(reader, live, event) {
       'access',
       'inspect',
       'plans',
+      'sshOutput',
       'previous',
+      'previousRef',
       'addresses',
       'router',
     ]) ||
@@ -148,7 +170,13 @@ export function astra(reader, live, event) {
     !validRouter(live.router) ||
     (live.only !== undefined && live.router !== undefined) ||
     (live.plans !== undefined && typeof live.plans !== 'boolean') ||
+    (live.sshOutput !== undefined &&
+      (live.sshOutput !== true || !live.plans || live.inspect || live.only !== undefined)) ||
     (live.previous !== undefined && (!live.plans || !vmid(live.previous))) ||
+    (live.previousRef !== undefined &&
+      (!live.previous ||
+        typeof live.previousRef !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(live.previousRef))) ||
     typeof live.access !== 'string' ||
     (live.selected !== undefined && !vmid(live.selected)) ||
     (live.only !== undefined && (!vmid(live.only) || live.only !== live.selected)) ||
@@ -157,15 +185,91 @@ export function astra(reader, live, event) {
     throw new PublicError('Sélection ou autorisation de lecture invalide.', 403)
   const { page, selected, names, only, previous, addresses = false, router } = live
   const plans = live.plans === true && !live.inspect
-  const source = reader(live.access, { names, only, previous, plans, addresses, router }, selected)
+  const sshOutput = live.sshOutput === true
+  const pages = sshOutput ? sshPages() : undefined
+  const freshReader = () =>
+    reader(
+      live.access,
+      {
+        names,
+        only,
+        previous,
+        previousRef: live.previousRef,
+        plans,
+        addresses,
+        router,
+        sshOutput,
+        sshPages: pages,
+      },
+      selected,
+    )
+  let source = freshReader()
+  let afterSsh = false
+  let plannedGuest
+  const inspected = new Set()
   const opnsense = source.opnsense
   const allowed = firewallLayers(
     only,
     ['session', 'single_profile', 'selected_profile'].includes(opnsense),
   )
-  const namespace = toolset({ only, plans, allowed })
+  const namespace = toolset({ only, plans, allowed, names, addresses })
   let finished = false
+  let corrected = false
+  let offeredShell = false
   function prepare(name, args, count) {
+    if (!namespace.tools.some((tool) => tool.name === name))
+      throw new PublicError('Outil hors du périmètre autorisé.', 403)
+    if (name === 'read_ssh_output') {
+      if (!pages || !validSshPage(args)) throw new PublicError('Lecture de sortie SSH invalide.')
+      return async (signal) => {
+        signal.throwIfAborted()
+        source.check()
+        event({ type: 'read', name })
+        const value = { at: Date.now(), ...pages.read(args) }
+        event({ type: 'result', name, value })
+        return value
+      }
+    }
+    if (Object.hasOwn(apiReads, name)) {
+      if (!validApiRead(name, args) || only !== undefined)
+        throw new PublicError('Requête de lecture Proxmox invalide.')
+      return async (signal) => {
+        event({ type: 'read', name })
+        let value
+        try {
+          value = await source.run(name, args, signal)
+        } catch (e) {
+          if (!(e instanceof SshError)) throw e
+          value = { at: Date.now(), error: planError(e) }
+        }
+        signal.throwIfAborted()
+        source.check()
+        event({ type: 'result', name, value })
+        return value
+      }
+    }
+    if (name === 'inspect_proxmox' || name === 'prepare_proxmox') {
+      if (name === 'inspect_proxmox' ? !validConfigRead(args) : !validProposal(name, args))
+        throw new PublicError('Paramètres Proxmox invalides.')
+      const paths = args.resources ?? args.changes.map((c) => c.resource)
+      if (only !== undefined && paths.some((p) => !p.startsWith('lxc/' + only + '/')))
+        throw new PublicError('Cible hors du périmètre autorisé.', 403)
+      if (name === 'inspect_proxmox')
+        return async (signal) => {
+          event({ type: 'read', name })
+          let value
+          try {
+            value = await source.run(name, paths, signal)
+          } catch (e) {
+            if (!(e instanceof SshError)) throw e
+            value = { error: planError(e), at: Date.now() }
+          }
+          signal.throwIfAborted()
+          source.check()
+          event({ type: 'result', name, value })
+          return value
+        }
+    }
     if (plans && Object.hasOwn(proposals, name)) {
       if (!validProposal(name, args)) throw new PublicError('Paramètres de préparation refusés.')
       if (
@@ -175,23 +279,100 @@ export function astra(reader, live, event) {
       )
         throw new PublicError('Modification hors du périmètre autorisé.', 403)
       return async (deadline, signal) => {
-        let value
+        let value,
+          transcript,
+          presented = false
         try {
           if (count !== 1) throw new SshError('ambiguous')
           event({ type: 'preparing' })
-          value = await source.propose(name, args, signal, (plan) => {
-            deadline.throwIfAborted()
-            event({ type: 'plan', plan })
-          })
+          value = await source.propose(
+            name,
+            args,
+            signal,
+            (plan) => {
+              deadline.throwIfAborted()
+              presented = true
+              plannedGuest = plan.guest
+              event({ type: 'plan', plan })
+            },
+            (output) => {
+              transcript = output
+            },
+          )
         } catch (error) {
           signal.throwIfAborted()
           if (!(error instanceof SshError)) throw error
           value = { status: 'refused', error: planError(error), at: Date.now() }
+          // A correctable preflight failure hasn't presented a plan or
+          // written anything. Give Astra one chance to repair the request.
+          const retry =
+            name === 'prepare_proxmox_api'
+              ? {
+                  pve_api_required: 'discover_proxmox_api',
+                  pve_option: 'discover_proxmox_api',
+                  pve_value: 'discover_proxmox_api',
+                  pve_api_method: 'discover_proxmox_api',
+                  pve_schema: 'discover_proxmox_api',
+                  pve_api_ambiguous: 'read_proxmox_api',
+                  pve_api_already: 'read_proxmox_api',
+                  pve_api_check: 'read_proxmox_api',
+                  pve_api_read: 'read_proxmox_api',
+                }[value.error]
+              : {
+                  pve_option: 'inspect_proxmox',
+                  pve_value: 'inspect_proxmox',
+                  pve_reset: 'inspect_proxmox',
+                  firewall_read_first: 'inspect_firewall',
+                  move_read: 'inspect_move',
+                  router_read: 'list_networks',
+                }[value.error]
+          if (!presented && !corrected && retry && count === 1) {
+            corrected = true
+            value.retry = retry
+            event({ type: 'result', name, value })
+            return value
+          }
+          // Only an unsent API proposal may fall back to a new SSH review.
+          // Never switch execution paths after a review, decision or write.
+          if (
+            !presented &&
+            !offeredShell &&
+            count === 1 &&
+            only === undefined &&
+            (name === 'prepare_proxmox_api' || name === 'prepare_proxmox') &&
+            [
+              'pve_schema',
+              'pve_option',
+              'pve_api_method',
+              'pve_api_required',
+              'pve_api_read',
+              'pve_reset',
+            ].includes(value.error)
+          ) {
+            offeredShell = true
+            value.retry = 'prepare_ssh'
+            event({ type: 'result', name, value })
+            return value
+          }
         }
         signal.throwIfAborted()
         source.check()
-        finished = true
-        event({ type: 'outcome', value })
+        // Only a completed, authorised SSH run can open another review.
+        // Cancellation, expiry and preflight failures end the tool loop.
+        finished = !(name === 'prepare_ssh' && sshOutput && presented && value.output?.length)
+        if (!finished) {
+          if (pages.available && !namespace.tools.some((t) => t.name === sshPageTool[0]))
+            namespace.tools.push(tool(...sshPageTool))
+          afterSsh = true
+          // A command can change any observed state. Invalidate cached reads
+          // and require fresh evidence before preparing the next change.
+          source = freshReader()
+          inspected.clear()
+          corrected = false
+          offeredShell = false
+        }
+        // Keep the full local preview separate from the filtered tool result.
+        event({ type: 'outcome', value, ...(transcript && { transcript }) })
         return value
       }
     }
@@ -216,7 +397,8 @@ export function astra(reader, live, event) {
     const list = name === 'list_guests' || name === 'list_networks'
     const zone = name === 'inspect_network' || name === 'list_network_members'
     const filtering = name === 'inspect_firewall'
-    const guest = filtering || name === 'inspect_ct' || name === 'get_guest_network'
+    const guest =
+      filtering || name === 'inspect_ct' || name === 'get_guest_network' || name === 'inspect_router'
     if (
       !closed(args, list ? [] : zone ? ['network'] : filtering ? ['id', 'page'] : ['id']) ||
       (filtering && !(Number.isSafeInteger(args.page) && args.page >= 1 && args.page <= 1000)) ||
@@ -243,18 +425,34 @@ export function astra(reader, live, event) {
         signal.throwIfAborted()
         source.check()
         if (!(error instanceof SshError)) throw error
-        value = { id, at: Date.now(), error: readError(error) }
+        value = {
+          id,
+          at: Date.now(),
+          error: name === 'inspect_router' ? planError(error) : readError(error),
+        }
       }
       signal.throwIfAborted()
       source.check()
+      if (id && !value?.error) inspected.add(id)
       event({ type: 'result', name, id, value })
       return value
     }
   }
   return {
     namespace,
+    sshOutput,
+    get afterSsh() {
+      return afterSsh
+    },
     opnsense,
+    reference() {
+      const id = plannedGuest ?? (inspected.size === 1 ? inspected.values().next().value : undefined)
+      return id ? source.ctReference?.(id) : undefined
+    },
     inspect: !!live.inspect,
+    close() {
+      pages?.close()
+    },
     get finished() {
       return finished
     },
@@ -269,7 +467,7 @@ export function astra(reader, live, event) {
         node: source.node,
         networkSharing: { names, addresses },
         selected: source.selected,
-        previous: plans && previous ? { kind: 'CT', id: previous } : undefined,
+        previous: plans && source.previous ? { kind: 'CT', id: source.previous } : undefined,
         scope: only === undefined ? 'node' : { ct: only },
       }
       if (live.inspect) current.inspection = await prepare('inspect_ct', { id: selected })(signal)

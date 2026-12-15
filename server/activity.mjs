@@ -47,7 +47,12 @@ export function operations(directory) {
   let db
   const log = () => (db ??= journal(directory))
   function checkFree(keys) {
-    requireValue(!keys.some((key) => locks.has(key)), 'busy')
+    // Shell plans and native API methods may span multiple resources on this host.
+    for (const key of keys) {
+      const base = key.slice(0, key.lastIndexOf('/') + 1)
+      requireValue(!locks.has(key) && (!base || !locks.has(base + '*')), 'busy')
+      if (key.endsWith('/*')) requireValue(![...locks].some((k) => k.startsWith(base)), 'busy')
+    }
   }
   function expire(token) {
     const plan = plans.get(token)
@@ -81,6 +86,9 @@ export function operations(directory) {
       const entry = { ...view, id: randomUUID(), started: Date.now(), state: 'running', steps: [] }
       if (view.action === 'move') delete entry.move
       if (view.firewall) delete entry.firewall
+      if (view.packages) delete entry.packages
+      if (view.api) delete entry.api
+      if (view.ssh) delete entry.ssh
       // The confirmation may include an account, path, key fingerprint, or
       // image reference. Persist only bounded, non-secret change fields.
       if (view.changes)
@@ -103,6 +111,7 @@ export function operations(directory) {
             'gw6',
             'snapshot',
             'clone',
+            'packages',
             'rule',
           ].includes(field),
         )
@@ -130,7 +139,16 @@ export function operations(directory) {
           entry.connectivity = result.connectivity
           entry.live = result.live
         }
-        if (view.action === 'firewall' || view.action === 'move') {
+        if (
+          [
+            'firewall',
+            'move',
+            'router_migration',
+            'proxmox_config',
+            'proxmox_api',
+            'ssh_commands',
+          ].includes(view.action)
+        ) {
           if (result.status === 'failed') entry.state = 'failed'
           entry.reports = result.reports
           entry.cleanup = result.cleanup

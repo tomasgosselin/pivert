@@ -7,6 +7,7 @@ import { addKey, keyRequest } from './guest-keys.mjs'
 const power = ['start', 'reboot', 'shutdown']
 const vmActions = ['agentStatus', 'enableAgent', 'opnAgent', 'opnKey']
 const writes = [
+  'update',
   ...power,
   'authorize',
   'settings',
@@ -28,6 +29,7 @@ const pathFor = (node, g) => '/nodes/' + node + '/' + (g.kind === 'CT' ? 'lxc' :
 
 export function checkGuestAction(body) {
   const { action } = body
+  if (action === 'update') check(body.kind === 'CT')
   check(
     ['config', 'snapshots', 'status', 'refresh', 'agentStatus'].includes(action) ||
       (writes.includes(action) && body.confirmed === true),

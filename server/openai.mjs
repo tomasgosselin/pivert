@@ -121,7 +121,7 @@ async function streamResponse(response, emit, tools) {
         )
           throw interrupted()
         if (!calls.length && !size) throw interrupted()
-        return { calls, output }
+        return { calls, output, refused }
       }
       if (event.type === 'error' || event.type === 'response.failed')
         throw providerError(502, event.response?.error?.code ?? event.error?.code ?? event.code)
@@ -299,6 +299,7 @@ export function openAI(request = fetch) {
     ]
     let end = AbortSignal.any([signal, AbortSignal.timeout(tools ? 240000 : 180000)])
     const seen = new Set()
+    let continuing = false
     if (tools) {
       tools.check()
       const current = await tools.start(end)
@@ -317,7 +318,11 @@ export function openAI(request = fetch) {
       const namespace = tools?.finished ? undefined : tools?.namespace
       const body = JSON.stringify({
         model,
-        instructions: astraInstructions(payload, tools, namespace),
+        instructions:
+          astraInstructions(payload, tools, namespace) +
+          (continuing
+            ? '\nLe dernier message annonçait la suite sans appel. Poursuis maintenant avec les outils disponibles. Si une décision manque, pose uniquement la question nécessaire. Une annonce seule ne déclenche rien.'
+            : ''),
         input,
         store: false,
         stream: true,
@@ -331,10 +336,23 @@ export function openAI(request = fetch) {
         body,
         signal: end,
       })
-      const { calls, output } = await streamResponse(result, emit, namespace)
+      const { calls, output, refused } = await streamResponse(result, emit, namespace)
       end.throwIfAborted()
       tools?.check()
-      if (!calls.length) return
+      if (!calls.length) {
+        // A provider can end a stream immediately after a progress message.
+        // Use the protocol phase, never the wording of a user's request.
+        const message = output.findLast((item) => item?.type === 'message')
+        if (!namespace || refused || message?.phase !== 'commentary') return
+        if (continuing)
+          throw new PublicError('Astra n’a pas terminé cette demande. Aucun plan à appliquer.')
+        continuing = true
+        input.push(...output)
+        tools.event({ type: 'reset' })
+        tools.event({ type: 'analyze' })
+        continue
+      }
+      continuing = false
       if (seen.size + calls.length > (tools.limit ?? 64))
         throw new PublicError('Limite d’appels atteinte. La lecture est partielle.')
       const tasks = calls.map((call) => {
@@ -345,7 +363,18 @@ export function openAI(request = fetch) {
           (call.namespace != null && call.namespace !== namespace.name) ||
           !namespace.tools.some((t) => t.name === call.name) ||
           typeof call.arguments !== 'string' ||
-          call.arguments.length > (call.name === 'prepare_firewall' ? 24576 : 1024)
+          call.arguments.length >
+            (call.name === 'prepare_proxmox' ||
+            call.name === 'prepare_proxmox_api' ||
+            call.name === 'prepare_ssh'
+              ? 65536
+              : call.name === 'read_proxmox_api'
+                ? 16384
+                : call.name === 'inspect_proxmox'
+                  ? 4096
+                  : call.name === 'prepare_firewall'
+                    ? 24576
+                    : 1024)
         )
           throw new PublicError('Appel d’outil inconnu, invalide ou dupliqué.')
         seen.add(call.call_id)
@@ -363,9 +392,11 @@ export function openAI(request = fetch) {
         end.throwIfAborted()
         tools.check()
         const value = await task(end, signal)
-        // Approval and long-running guest operations use the existing plan
-        // and SSH timeouts. Allow one final, tool-free explanation afterwards.
+        // Time spent awaiting approval or an SSH command must not consume
+        // the time available for the next analysis and review.
         if (tools.finished) end = AbortSignal.any([signal, AbortSignal.timeout(60000)])
+        else if (value?.action === 'ssh_commands' && value.output)
+          end = AbortSignal.any([signal, AbortSignal.timeout(240000)])
         end.throwIfAborted()
         tools.check()
         input.push({

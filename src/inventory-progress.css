@@ -1,0 +1,40 @@
+.inventory-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.inventory-progress [role='progressbar'] {
+  flex: 1;
+  min-width: 32px;
+  height: 5px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.inventory-progress [role='progressbar']::before {
+  content: '';
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: var(--accent, #18ba87);
+  border-radius: inherit;
+  animation: ssh-reading 1.4s ease-in-out infinite alternate;
+}
+.inventory-progress.compact {
+  width: 110px;
+  gap: 8px;
+}
+@keyframes ssh-reading {
+  to {
+    transform: translateX(186%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inventory-progress [role='progressbar']::before {
+    animation: none;
+    width: 100%;
+  }
+}

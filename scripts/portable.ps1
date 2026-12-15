@@ -56,6 +56,7 @@ $files = @(
     'server/firewall-read.mjs','server/move.mjs','server/move-address.mjs','server/move-filter.mjs','server/move-execute.mjs',
     'server/firewall-plan.mjs','server/firewall-execute.mjs',
     'server/networks.mjs','server/network-links.mjs','server/network-read.mjs',
+    'server/topology.mjs','server/router-api.mjs','server/ct-update.mjs','server/proxmox-config.mjs','server/proxmox-api.mjs','server/ssh-steps.mjs','server/ssh-output.mjs',
     'server/service-access.mjs','server/service-deploy.mjs','server/service-guest.mjs',
     'server/app.mjs','server/assistant.mjs','server/assistant-store.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
     'src/assistant-data.ts','src/catalog.ts','src/exploration.ts','src/host.ts','src/locale.ts','src/messages.ts','src/model.ts',

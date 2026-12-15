@@ -13,6 +13,8 @@ import {
   similarTurn,
   validActivity,
   sharingMode,
+  compatibleSharing,
+  excerpt,
 } from '../src/assistant-data.ts'
 import { initLab } from '../src/model.ts'
 import { example } from '../src/exploration.ts'
@@ -385,6 +387,15 @@ test('Assistant · reconnexion Desktop, rotation, mémoire chiffrée et déconne
   assert.match((await call('ask', data)).text, /"saved":true/)
   assert.match(mock.requests[0].input[0].content, /shutdown/)
   assert.ok(!JSON.stringify(mock.requests).includes(scope))
+  const sessionKey = cookie.split('=')[1]
+  const profile = 'd'.repeat(64)
+  const savedChoice = {
+    choice: { enabled: true, addresses: true, names: true, plans: true },
+    revision: 'test-private-revision',
+  }
+  const sharingStore = assistantStore(dir)
+  sharingStore.sharing(sessionKey, profile, savedChoice)
+  sharingStore.close()
   await restart()
   const bytes = await readFile(join(dir, 'assistant.sqlite'))
   for (const secret of [
@@ -394,11 +405,15 @@ test('Assistant · reconnexion Desktop, rotation, mémoire chiffrée et déconne
     input.question,
     'shutdown',
     'Proposition',
+    savedChoice.revision,
   ])
     assert.ok(!bytes.includes(secret))
   assert.equal((await call('session', undefined, cookie, '')).status, 403)
   const again = (await call('session')).body
   assert.ok(again.connected && again.persisted)
+  assert.deepEqual(sharingStore.sharing(sessionKey, profile), savedChoice)
+  assert.equal(sharingStore.sharing(sessionKey, 'e'.repeat(64)), undefined)
+  sharingStore.close()
   assert.notEqual(again.version, read.version)
   assert.equal((await call('memory', read)).status, 401)
   read.version = again.version
@@ -406,6 +421,8 @@ test('Assistant · reconnexion Desktop, rotation, mémoire chiffrée et déconne
   assert.equal(mock.calls.filter((url) => url.endsWith('/token')).length, 2)
   const history = (await call('memory', read)).body
   assert.equal(history.turns.length, 1)
+  assert.ok(history.revision)
+  assert.equal((await call('ask', { ...data, version: again.version, revision: '' })).status, 409)
   assert.equal(history.turns[0].question, input.question)
   assert.deepEqual(history.turns[0].activity, activity)
   assert.doesNotMatch(history.turns[0].answer, /pveplan|net0/)
@@ -415,8 +432,27 @@ test('Assistant · reconnexion Desktop, rotation, mémoire chiffrée et déconne
   await call('ask', { ...data, version: again.version })
   assert.ok((await call('logout', read)).body.revoked)
   await restart()
+  assert.equal(sharingStore.sharing(sessionKey, profile), undefined)
+  sharingStore.close()
   assert.equal((await call('session')).body.connected, false)
   assert.equal((await call('memory', read)).status, 401)
+})
+
+test('Astra · historique compatible et conclusion des réponses longues', () => {
+  const live = 'none+live/node/names/plans/addresses'
+  assert.ok(compatibleSharing('none', live))
+  assert.ok(compatibleSharing('none+live/node', live))
+  assert.ok(compatibleSharing('map+live/node/plans', 'names+live/node'))
+  assert.ok(!compatibleSharing('none+live/node/plans/ssh-output', 'none+live/node/plans'))
+  assert.ok(compatibleSharing('none+live/node/plans', 'none+live/node/plans/ssh-output'))
+  assert.ok(!compatibleSharing(live, 'none+live/node/names/plans'))
+  assert.ok(!compatibleSharing('none+activity', live))
+  assert.ok(!compatibleSharing('names', 'map'))
+  assert.ok(!compatibleSharing('none', 'none+live/121'))
+  assert.ok(!compatibleSharing('none+live/121', 'none+live/122'))
+  assert.ok(!compatibleSharing(live + '/router/a', live + '/router/b'))
+  assert.ok(!compatibleSharing(live, 'none'))
+  assert.ok(excerpt('x'.repeat(7000) + 'WAN .251 ?', 1500).endsWith('WAN .251 ?'))
 })
 
 test('Assistant · seuls les échanges complets sont repris, avec une limite par contexte', async (t) => {

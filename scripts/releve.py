@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 
 def read_command(cmd):
@@ -270,12 +271,10 @@ def collect(live=False):
     host = nodes[0]["node"]
     guests = []
     details = {}
-    for row in resources:
+
+    def read_guest(row):
         kind, vmid = row.get("type"), row.get("vmid")
-        if kind not in ("lxc", "qemu") or bit(row.get("template")):
-            continue
-        if row.get("node") != host or not isinstance(vmid, int) or vmid < 100:
-            raise ValueError("Inventaire incohérent")
+        ports = None
         guest = {"kind": "CT" if kind == "lxc" else "VM", "id": vmid,
                  "name": row.get("name") or row.get("id") or f"{kind}-{vmid}", "ports": None,
                  "metrics": metrics(row)}
@@ -294,7 +293,6 @@ def collect(live=False):
                     if not isinstance(after, dict) or network_fields(after) != network_fields(cfg):
                         guest["ports"] = None
                         ports = None
-                details[str(vmid)] = ports
             if kind == "lxc":
                 # Proxmox writes this key for unprivileged CTs only: none in a config that was read is 0.
                 guest["unprivileged"] = bit(cfg.get("unprivileged", 0))
@@ -302,16 +300,31 @@ def collect(live=False):
             guest["ports"] = None
             if "--progress" in sys.argv[1:]:
                 print("Configuration indisponible ·", vmid, file=sys.stderr, flush=True)
-        guests.append(guest)
+        return guest, ports
+
+    rows = [r for r in resources if r.get("type") in ("lxc", "qemu") and not bit(r.get("template"))]
+    if any(r.get("node") != host or type(r.get("vmid")) is not int or r["vmid"] < 100 for r in rows):
+        raise ValueError("Inventaire incohérent")
+    # Limit concurrent pvesh processes. Keep config -> addresses -> recheck
+    # sequential for each guest, and emit the original resource order.
+    with ThreadPoolExecutor(max_workers=4 if live else 1) as pool:
+        if live:
+            filters = pool.submit(optional, firewall, host)
+            bridges = pool.submit(optional, get, f"/nodes/{host}/network")
+        for guest, ports in pool.map(read_guest, rows):
+            guests.append(guest)
+            if live:
+                details[str(guest["id"])] = ports
     extra = {}
     if live:
-        networks = optional(get, f"/nodes/{host}/network")
+        networks = bridges.result()
         extra = {"live": {"ports": details, "bridges": [
             item.get("iface") for item in networks if isinstance(item, dict)
             and item.get("type") in ("bridge", "OVSBridge")] if isinstance(networks, list) else None}}
     return {**extra, "format": "pve-manager-inventory-v1", "name": host, "guests": guests, "metrics": metrics(nodes[0]),
             "collectedAt": collected,
-            "storage": optional(storage, host, resources), "firewall": optional(firewall, host)}
+            "storage": optional(storage, host, resources),
+            "firewall": filters.result() if live else optional(firewall, host)}
 
 
 if __name__ == "__main__":

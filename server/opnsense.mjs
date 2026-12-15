@@ -145,6 +145,15 @@ export function opnsense(send = request) {
           body: data ? JSON.stringify(data) : undefined,
         })
       } catch (e) {
+        if (detect === 'topology' && !data && /^HTTP [1-5]\d\d$/.test(e.message)) {
+          const http = Number(e.message.slice(5))
+          const code = [401, 403].includes(http)
+            ? 'router_denied'
+            : [404, 405].includes(http)
+              ? 'router_endpoint'
+              : 'router_response'
+          throw Object.assign(new SshError(code), { http })
+        }
         if (/^HTTP (401|403)$/.test(e.message)) throw new SshError('denied')
         if (detect && /^HTTP (404|405)$/.test(e.message)) throw new SshError('unsupported')
         if (detect && data && /^HTTP (400|422)$/.test(e.message)) throw new SshError('rejected')
@@ -249,6 +258,28 @@ export function opnsense(send = request) {
         if ([profile.key, profile.secret].some((value) => iface.label.includes(value)))
           iface.label = iface.id
       return { interfaces, verify, warning }
+    },
+    topologyApi(tab, store, router, guard) {
+      const { profile, verify, sessionId } = selectProfile(tab, store, router, guard)
+      const send = client(profile, '', 'topology')
+      return {
+        profile: stamp([profile, sessionId]),
+        hostname: new URL(profile.origin).hostname,
+        async overview() {
+          verify()
+          const interfaces = await overview(profile, verify)
+          verify()
+          return interfaces
+        },
+        async request(path, data) {
+          verify()
+          try {
+            return await send(path, data)
+          } finally {
+            verify()
+          }
+        },
+      }
     },
     // API access stays local. A rotated secret, tab change or disconnected
     // session invalidates both the observation and the reviewed plan.

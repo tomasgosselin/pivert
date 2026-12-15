@@ -2,6 +2,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
+import { reportCommand } from '../src/host.ts'
 
 const f = await astraFixture()
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
@@ -36,7 +37,23 @@ try {
   })
   await f.request('inventory', f.profile)
   await page.goto(f.base + '/#home?ssh=' + f.headers['x-pivert-ssh'])
+  const inventory = Promise.withResolvers()
+  f.state.beforeCommand = (cmd) => (cmd === reportCommand ? inventory.promise : undefined)
   await click('Connecter et gérer')
+  const bar = page.getByRole('progressbar', { name: 'Lecture de l’inventaire SSH' })
+  try {
+    await bar.waitFor()
+    await page
+      .getByRole('timer')
+      .filter({ hasText: /[1-9]\d* s/ })
+      .waitFor()
+    assert.equal(await bar.getAttribute('aria-valuenow'), null)
+    await page.screenshot({ path: '.reports/inventory-progress.png' })
+  } finally {
+    inventory.resolve()
+  }
+  await bar.waitFor({ state: 'hidden' })
+  f.state.beforeCommand = undefined
   await click('Gérer services-web')
   await click('Examiner les services du CT')
   await page
@@ -52,6 +69,7 @@ try {
   await ask('Qu’est-ce qu’il y a dans mes CT ?')
   const consent = page.getByLabel(/Autoriser Astra à lire/)
   assert.equal(await consent.isChecked(), false)
+  assert.equal(await page.locator('#assistant dialog[open]').count(), 0)
   await consent.check()
   await page.screenshot({ path: '.reports/astra-sharing.png' })
   assert.equal(f.mock.requests.length, 0)

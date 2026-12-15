@@ -8,6 +8,7 @@ export function firewallLabel(key: string) {
     guest: l('Invité', 'Guest'),
     network: l('Carte réseau', 'Network adapter'),
     checking: l('Contrôle', 'Checking'),
+    unverified: l('Résultat non confirmé', 'Result unconfirmed'),
     written: l('Écriture relue', 'Write read back'),
     node: l('Nœud', 'Node'),
     datacenter: 'Datacenter',
@@ -21,6 +22,7 @@ export function firewallLabel(key: string) {
     enable: l('Activer', 'Enable'),
     disable: l('Désactiver', 'Disable'),
     verified: l('Configuration vérifiée', 'Configuration verified'),
+    task_ok: l('Tâche terminée avec succès', 'Task completed successfully'),
     failed: l('Échec', 'Failed'),
     partial: l('Partiel', 'Partial'),
     config_restored: l('Carte restaurée, adresses actives à vérifier', 'NIC restored, check live IPs'),
@@ -149,6 +151,24 @@ export function FirewallNotes({ plan }: { plan: Pick<Plan, 'firewall' | 'nic'> }
 }
 export function FirewallReports({ items }: { items?: FirewallReport[] }) {
   if (!items?.length) return null
+  if (items.every((r) => r.layer === 'ssh'))
+    return (
+      <div className="fw-notes">
+        {items.map((r) => (
+          <div key={r.index}>
+            <b>
+              {r.index} ·{' '}
+              {r.state === 'verified' ? l('Contrôle réussi', 'Check passed') : firewallLabel(r.state)}
+            </b>
+            {r.exit !== undefined &&
+              l('Code de sortie de la commande · ', 'Command exit code · ') + r.exit}
+            {r.checkExit !== undefined && (
+              <div>{l('Code de sortie du contrôle · ', 'Check exit code · ') + r.checkExit}</div>
+            )}
+          </div>
+        ))}
+      </div>
+    )
   return (
     <div className="fw-notes">
       {items.map((r) => (
@@ -156,22 +176,30 @@ export function FirewallReports({ items }: { items?: FirewallReport[] }) {
           <b>
             {r.index} · {firewallLabel(r.layer)} · {firewallLabel(r.op)}
           </b>{' '}
-          {r.ref} — {firewallLabel(r.state)}{' '}
+          {r.ref} —{' '}
+          {r.layer === 'proxmox' && r.state === 'verified' && ['POST', 'PUT', 'DELETE'].includes(r.op)
+            ? l('Contrôle réussi', 'Check passed')
+            : firewallLabel(r.state)}{' '}
           {r.reason === 'stale'
             ? l('· écart détecté, contrôle manuel requis', '· changed, manual check required')
             : r.reason}{' '}
           {r.result && r.result !== r.ref ? r.result : ''}
         </div>
       ))}
-      {!items.some((r) => r.layer === 'network') && (
+      {!items.some((r) => r.layer === 'network' || r.layer === 'proxmox') && (
         <small>{l('Connectivité non testée.', 'Connectivity not tested.')}</small>
       )}
       {items.some((r) => ['rollback_failed', 'uncertain', 'reload_unverified'].includes(r.state)) && (
         <div className="danger">
-          {l(
-            'Relis les éléments signalés avant toute reprise. Compare-les aux valeurs avant et après du plan, puis vérifie le chargement du filtre.',
-            'Re-read marked items before retrying. Compare to the reviewed values and check that the filter was loaded.',
-          )}
+          {items.some((r) => r.layer === 'proxmox')
+            ? l(
+                'Relis les ressources signalées avant de reprendre.',
+                'Check the listed resources before continuing.',
+              )
+            : l(
+                'Relis les éléments signalés avant toute reprise. Compare-les aux valeurs avant et après du plan, puis vérifie le chargement du filtre.',
+                'Re-read marked items before retrying. Compare to the reviewed values and check that the filter was loaded.',
+              )}
         </div>
       )}
     </div>

@@ -59,13 +59,14 @@ export function execute(
   client,
   command,
   failure,
-  { input, timeout = 15000, limit = 2 * 1024 * 1024, codes = {}, stderr = false } = {},
+  { input, timeout = 15000, limit = 2 * 1024 * 1024, codes = {}, stderr = false, capture } = {},
 ) {
   return new Promise((resolve, reject) => {
     let finished = false,
       size = 0,
       exit
     const chunks = []
+    const diagnostics = []
     let diagnostic = '',
       accepted = false
     const timer = setTimeout(() => finish('timeout'), timeout)
@@ -75,6 +76,15 @@ export function execute(
       finished = true
       clearTimeout(timer)
       client.off('close', closed)
+      const output = !code || capture ? Buffer.concat(chunks) : undefined
+      // Only the approved plan consumes these buffers. It filters whole
+      // streams before making excerpts, including on a nonzero exit.
+      if (capture) {
+        if (Number.isInteger(exit)) capture.exit = exit
+        capture.stdout = output
+        capture.stderr = Buffer.concat(diagnostics)
+        capture.incomplete = code === 'limit' || code === 'timeout' || !Number.isInteger(exit)
+      }
       if (code) {
         // Only a fixed classification can cross the SSH boundary. In particular,
         // never log the original stderr, which can contain interpolated secrets.
@@ -94,20 +104,23 @@ export function execute(
         )
           error.detail = 'stale'
         reject(error)
-      } else resolve(Buffer.concat(chunks))
+      } else resolve(output)
     }
     client.once('close', closed)
     client.exec(command, { pty: false, agentForward: false }, (error, stream) => {
       if (error || finished) return closed()
       accepted = true
-      function count(chunk, save) {
+      function count(chunk, save, errorStream = false) {
+        if (finished) return
+        const part = size + chunk.length <= limit ? chunk : chunk.subarray(0, limit - size)
+        if (save) chunks.push(part)
+        if (errorStream && capture) diagnostics.push(part)
         size += chunk.length
         if (size > limit) finish('limit')
-        if (!finished && save) chunks.push(chunk)
       }
       stream.stderr.on('data', (chunk) => {
         if (diagnostic.length < 8192) diagnostic += chunk.toString().slice(0, 8192 - diagnostic.length)
-        count(chunk, stderr)
+        count(chunk, stderr, true)
       })
       stream.on('data', (chunk) => count(chunk, true))
       stream.once('exit', (code) => {

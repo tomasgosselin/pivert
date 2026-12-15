@@ -51,6 +51,7 @@ import type { Library } from './useLibrary.tsx'
 import { RefreshHost, type Host } from './useHost.tsx'
 import type { Live } from './ssh-client.ts'
 import { QuickConnect } from './QuickConnect.tsx'
+import { InventoryProgress } from './InventoryProgress.tsx'
 import { ProxmoxLink } from './ProxmoxLink.tsx'
 const GuestActions = lazy(() => import('./GuestActions.tsx'))
 
@@ -871,10 +872,12 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
       </Heading>
       {ssh &&
         !host.profile &&
+        !host.busy &&
         !report.sample &&
         (library.empty || board.origin === 'ssh' || board.origin === 'report') && (
           <QuickConnect host={host} library={library} />
         )}
+      {!host.profile && host.busy && <InventoryProgress />}
       {library.empty && host.error && <Notice error>{host.error}</Notice>}
       {!network && !!host.profile?.live?.stale?.length && (
         <Notice>

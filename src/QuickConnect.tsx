@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react'
 import { Plug } from 'lucide-react'
+import { InventoryProgress } from './InventoryProgress.tsx'
 import { l } from './locale.ts'
 import { Notice, useUI } from './ui.tsx'
 import { launched, sshRequest, sshMessage, sshReport, type VaultStatus } from './ssh-client.ts'
@@ -11,7 +12,8 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
   const [vault, update] = useState<VaultStatus>()
   const [index, pick] = useState(0)
   const [error, warn] = useState('')
-  const [busy, work] = useState(false)
+  const [stage, work] = useState<false | 'unlock' | 'inventory'>(false)
+  const busy = !!stage
   const profile = vault?.profiles[index]
   const locked = profile?.method === 'vault' && !vault?.expires
   const pending = useRef(0)
@@ -33,11 +35,12 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
     const request = ++pending.current
     const password = new FormData(e.currentTarget).get('password')
     if (locked) (e.currentTarget.elements.namedItem('password') as HTMLInputElement).value = ''
-    work(true)
+    work(locked ? 'unlock' : 'inventory')
     warn('')
     try {
       if (locked) update(await sshRequest('unlock', { password }))
       if (pending.current !== request) return
+      work('inventory')
       const detailed = true
       const { data, access } = await sshRequest('inventory', { ...profile, detailed })
       if (pending.current !== request) return
@@ -72,7 +75,7 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
   if (!profile) return null
   return (
     <section className="panel adm-panel quick-connect">
-      <form className="actions" autoComplete="off" onSubmit={connect}>
+      <form className="actions" autoComplete="off" onSubmit={connect} aria-busy={busy}>
         <label>
           {l('Profil SSH enregistré', 'Saved SSH profile')}
           <select value={index} disabled={busy} onChange={(e) => pick(Number(e.target.value))}>
@@ -99,12 +102,17 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
         )}
         <button className="primary" disabled={busy || library.busy}>
           <Plug size={15} />
-          {busy ? l('Connexion…', 'Connecting…') : l('Connecter et gérer', 'Connect and manage')}
+          {stage === 'unlock'
+            ? l('Déverrouillage…', 'Unlocking…')
+            : busy
+              ? l('Lecture des CT et VM…', 'Reading CTs and VMs…')
+              : l('Connecter et gérer', 'Connect and manage')}
         </button>
         <button type="button" className="link" disabled={busy} onClick={() => go('ssh')}>
           {l('Autre connexion', 'Other connection')}
         </button>
       </form>
+      {stage === 'inventory' && <InventoryProgress />}
       {error && <Notice error>{error}</Notice>}
     </section>
   )

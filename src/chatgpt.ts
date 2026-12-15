@@ -83,7 +83,13 @@ export async function ask(
       const event = JSON.parse(line)
       if (event.observation) observe?.(event.observation)
       if (event.error) throw Error(tr(event.error))
-      if (event.done) return event.saved !== false
+      if (event.done)
+        return event as {
+          saved?: boolean
+          revision?: string
+          at: number
+          ct?: import('./assistant-data.ts').MemoryTurn['ct']
+        }
       if (typeof event.delta === 'string') onText(event.delta)
     }
   }
@@ -112,10 +118,13 @@ export function useChatGPT(open: boolean) {
   useEffect(() => {
     if (!chatGPT || !open || busy) return
     let stopped = false
-    let persistent = false
     let timeout: number
     let retries = 0
+    let polling = false
     async function poll() {
+      if (polling) return
+      polling = true
+      clearTimeout(timeout)
       try {
         const s = await request<Session>('session')
         if (stopped) return
@@ -126,33 +135,49 @@ export function useChatGPT(open: boolean) {
         }
         setSession(s)
         if (!s.pending) setLink('')
-        else timeout = window.setTimeout(poll, 1200)
-        persistent = s.persisted && !s.pending
-        if (persistent) timeout = window.setTimeout(poll, 30 * 60 * 1000)
+        else timeout = window.setTimeout(poll, 600)
+        if (s.persisted && !s.pending) timeout = window.setTimeout(poll, 30 * 60 * 1000)
       } catch (e) {
         if (!stopped) setError(failure(e))
+      } finally {
+        polling = false
       }
     }
     void poll()
     const resume = () => {
-      if (!persistent || document.visibilityState !== 'visible') return
-      clearTimeout(timeout)
+      if (document.visibilityState !== 'visible') return
       void poll()
     }
+    const channel =
+      typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('pivert.session') : null
+    if (channel) channel.onmessage = () => void poll()
+    window.addEventListener('focus', resume)
     document.addEventListener('visibilitychange', resume)
     return () => {
       stopped = true
+      channel?.close()
+      window.removeEventListener('focus', resume)
       clearTimeout(timeout)
       document.removeEventListener('visibilitychange', resume)
     }
   }, [open, busy, retry, link, chatGPT])
 
   useEffect(() => {
+    if (!chatGPT || !version || typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('pivert.session')
+    channel.postMessage('changed')
+    return () => {
+      channel.postMessage('changed')
+      channel.close()
+    }
+  }, [version, chatGPT])
+
+  useEffect(() => {
     setModels([])
     choose('')
     if (!active) return
     let stopped = false
-    request<{ models: Model[] }>('models', { version })
+    request<{ models: Model[] }>('models', { version, refresh: retry > 0 })
       .then(({ models }) => {
         if (!stopped) {
           setModels(models)

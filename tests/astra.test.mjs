@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import pkg from '../package.json' with { type: 'json' }
 import { proposals } from '../server/astra-plans.mjs'
 import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
@@ -9,6 +13,12 @@ import { mockNetwork } from './network-fixture.mjs'
 import { mockFilters, edit, allow } from './firewall-fixture.mjs'
 import { moveFixture, simulate } from './move-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
+import { topologyFixture, migration } from './topology-fixture.mjs'
+import { configFixture } from './config-fixture.mjs'
+import { apiFixture } from './api-fixture.mjs'
+import { adaptiveShellFixture, shellFixture } from './ssh-steps-fixture.mjs'
+import { sshOutput, sshPages, validSshPage } from '../server/ssh-output.mjs'
+import { sshPlan } from '../server/ssh-steps.mjs'
 
 async function setup(t, net) {
   const f = await astraFixture(net?.send)
@@ -67,6 +77,40 @@ async function setup(t, net) {
   return { ...f, ask, body, send, access }
 }
 
+test('Astra · partage lié au profil, retrait, révision et identité du CT', async (t) => {
+  const f = await setup(t)
+  const share = (body, extra) =>
+    f.send('assistant/sharing', { version: f.body.version, access: f.access, ...body }, extra)
+  assert.deepEqual(await (await share({})).json(), { revision: '' })
+  const choice = { enabled: true, names: true, addresses: false, plans: true, only: 121 }
+  const saved = await (await share({ choice, revision: '' })).json()
+  assert.ok(saved.revision)
+  assert.deepEqual(saved.choice, choice)
+  assert.equal((await share({ choice, revision: '' })).status, 409)
+  assert.notEqual((await share({}, { 'x-pivert-tab': randomUUID() })).status, 200)
+  assert.notEqual((await share({ version: 'other' })).status, 200)
+  const renewed = (await f.request('inventory', f.profile)).json.access
+  assert.deepEqual(await (await share({ access: renewed })).json(), saved)
+  const live = { ...f.body.live, names: true, addresses: false, only: 121, plans: true }
+  f.mock.config.respond = () => finalText('Lecture accordée.')
+  const data = { ...f.body, live, sharingRevision: saved.revision }
+  assert.ok((await f.ask(data)).messages.at(-1).done)
+  assert.equal((await f.ask({ ...data, live: { ...live, addresses: true } })).status, 409)
+  assert.equal((await f.ask({ ...data, live: { ...live, only: undefined } })).status, 409)
+  f.state.name = 'another-ct'
+  const different = (await f.request('inventory', f.profile)).json.access
+  assert.deepEqual(await (await share({ access: different })).json(), { revision: saved.revision })
+  f.state.host = 'another-node'
+  const otherNode = (await f.request('inventory', f.profile)).json.access
+  assert.deepEqual(await (await share({ access: otherNode })).json(), { revision: '' })
+  const denied = { enabled: false, names: false, addresses: false, plans: false }
+  assert.equal((await share({ access: renewed, choice: denied, revision: saved.revision })).status, 200)
+  assert.equal((await f.ask(data)).status, 409)
+  assert.equal((await f.ask({ ...data, sharingRevision: undefined })).status, 409)
+  assert.equal(f.mock.requests.length, 1)
+  assert.ok(!JSON.stringify(f.mock.requests).includes(saved.revision))
+})
+
 function checkIdentity(request) {
   const { instructions } = request
   assert.ok(instructions.includes('PiVErt ' + pkg.version))
@@ -96,12 +140,17 @@ test('Astra · mêmes fondements, droits recalculés à chaque question et inspe
     return last().tools[0].tools.map((tool) => tool.name)
   }
   const reads = await ask({ plans: false })
-  assert.equal(reads.length, 8)
+  assert.equal(reads.length, 11)
   assert.match(last().instructions, /Mode lecture seule/)
   assert.doesNotMatch(last().instructions, /Un seul appel de préparation/)
   for (const [label] of Object.values(proposals)) assert.ok(last().instructions.includes(label))
   const admin = await ask({ plans: true, previous: 121 })
-  assert.deepEqual(admin, [...reads, ...Object.keys(proposals)])
+  assert.deepEqual(admin, [
+    ...reads,
+    ...Object.keys(proposals).filter(
+      (name) => !['prepare_host_bridge', 'prepare_router_migration'].includes(name),
+    ),
+  ])
   assert.match(last().instructions, /Mode administration/)
   assert.match(last().instructions, /Un seul appel de préparation/)
   assert.match(last().input.at(-2).content, /"previous"/)
@@ -133,6 +182,15 @@ test('Astra · source REST de l’onglet sans interrogation ni transmission des 
     const request = f.mock.requests.at(-1)
     assert.match(request.instructions, expected)
     const tools = request.tools[0].tools
+    for (const name of ['inspect_router', 'prepare_router_migration'])
+      assert.equal(
+        tools.some((t) => t.name === name),
+        !!(remote && options.names && options.addresses && !options.only),
+      )
+    assert.equal(
+      tools.some((t) => t.name === 'prepare_host_bridge'),
+      !!options.names && !options.only,
+    )
     const schema = tools.find((tool) => tool.name === 'prepare_firewall').parameters
     assert.deepEqual(
       schema.properties.steps.items.properties.layer.enum,
@@ -147,7 +205,7 @@ test('Astra · source REST de l’onglet sans interrogation ni transmission des 
     if (options.only) {
       assert.deepEqual(
         tools.filter((tool) => !tool.name.startsWith('prepare_')).map((tool) => tool.name),
-        ['list_guests', 'get_guest_network', 'inspect_ct', 'inspect_firewall'],
+        ['inspect_proxmox', 'list_guests', 'get_guest_network', 'inspect_ct', 'inspect_firewall'],
       )
       assert.ok(!tools.some((tool) => tool.name === 'prepare_move'))
     }
@@ -159,19 +217,25 @@ test('Astra · source REST de l’onglet sans interrogation ni transmission des 
   const { id } = await (await f.send('opnsense/save', login)).json()
   assert.ok(id)
   await checkSource({}, /Profil enregistré unique/, true)
+  await checkSource({ names: true }, /Profil enregistré unique/, true)
+  await checkSource({ names: true, addresses: true }, /Profil enregistré unique/, true)
   await f.send('opnsense/save', { ...login, origin: 'https://other.invalid' })
   await checkSource({}, /Plusieurs profils disponibles/)
   await checkSource({ router: id }, /Profil enregistré sélectionné/, true)
   await checkSource({ router: 'a'.repeat(32) }, /Aucune source utilisable/)
   await f.request('lock')
   await checkSource({}, /Coffre verrouillé/)
+  await checkSource({ names: true, addresses: true }, /Coffre verrouillé/)
   assert.equal(net.requests.length, 0)
   const connection = await (await f.send('opnsense/connect', login)).json()
   assert.ok(connection.id)
   const before = net.requests.length
   await checkSource({}, /Session REST active/, true)
   const off = await checkSource({ router: 'off' }, /Lecture désactivée/)
-  const scoped = await checkSource({ only: 121 }, /Hors du périmètre CT seul/)
+  const scoped = await checkSource(
+    { only: 121, names: true, addresses: true },
+    /Hors du périmètre CT seul/,
+  )
   for (const item of [off, scoped])
     assert.doesNotMatch(item.instructions, /Session REST active|Coffre verrouillé/)
   f.mock.config.respond = () =>
@@ -205,6 +269,9 @@ test('Astra · assistant → Responses en flux → SSH → résultats corrélés
   assert.deepEqual(
     a.tools[0].tools.map((t) => t.name),
     [
+      'discover_proxmox_api',
+      'read_proxmox_api',
+      'inspect_proxmox',
       'list_guests',
       'list_networks',
       'inspect_network',
@@ -470,6 +537,932 @@ test('Astra · CT seul ne consulte ni le routeur ni les règles partagées', asy
   assert.ok(!f.events.commands.some((cmd) => /cluster\/firewall|systemctl|pve-lab\/firewall/.test(cmd)))
 })
 
+const configEdits = [
+  { resource: 'lxc/121/config', field: 'net0.bridge', value: 'vmbr6' },
+  { resource: 'lxc/121/config', field: 'net0.tag', value: '43' },
+  { resource: 'lxc/121/config', field: 'cpuunits', value: '120' },
+  { resource: 'lxc/122/config', field: 'net4.bridge', value: 'vmbr6' },
+  { resource: 'qemu/150/config', field: 'net2.bridge', value: 'vmbr9' },
+  { resource: 'qemu/150/config', field: 'net5.bridge', value: 'vmbr6' },
+  { resource: 'config', field: 'startall_onboot_delay', value: '7' },
+]
+async function batch(t, { decision = 'apply', init, before, changes = configEdits } = {}) {
+  const lab = configFixture()
+  const f = await setup(t, lab)
+  init?.(lab)
+  f.body.question = 'Réorganise les cartes et adapte les priorités de démarrage.'
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true, router: 'off' })
+  f.mock.config.respond = (body) => {
+    if (!body.tools) return finalText('Résultat contrôlé')
+    const outputs = body.input.filter((i) => i.type === 'function_call_output')
+    if (!outputs.length)
+      return sse([
+        completed([
+          call('inspect_proxmox', { resources: [...new Set(changes.map((r) => r.resource))] }),
+        ]),
+      ])
+    return sse([completed([call('prepare_proxmox', { changes })])])
+  }
+  const response = await f.send('assistant/investigate', f.body, {}, AbortSignal.timeout(15000))
+  let buffer = '',
+    plan,
+    result,
+    last,
+    observed
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      last = JSON.parse(line)
+      const event = last.observation
+      if (event?.type === 'result' && event.name === 'inspect_proxmox') observed = event.value
+      if (event?.type === 'plan') {
+        assert.ok(!plan)
+        plan = event.plan
+        assert.equal(plan.action, 'proxmox_config')
+        assert.deepEqual(lab.writes, [])
+        before?.(lab)
+        await f.request(decision, { token: plan.token })
+        assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
+      }
+      if (event?.type === 'outcome') result = event.value
+    }
+  }
+  assert.ok(last.done, JSON.stringify(last))
+  assert.ok(result, JSON.stringify(observed))
+  assert.equal(f.mock.requests.at(-1).tools, undefined)
+  const wire = JSON.stringify(f.mock.requests)
+  assert.doesNotMatch(wire, /private-setting|cipassword|digest|SHA256|ssh\/apply/)
+  if (plan) assert.ok(!wire.includes(plan.token))
+  return { f, lab, plan, result, observed }
+}
+
+test('Plan Proxmox · propriétés découvertes, plusieurs CT et VM, une seule validation et contrôle actif', async (t) => {
+  const { f, lab, plan, result, observed } = await batch(t)
+  assert.equal(result.status, 'verified', JSON.stringify(result))
+  assert.equal(plan.changes.length, 7)
+  assert.equal(plan.changes[0].before, null)
+  assert.equal(observed.configurations[0].values.net0.bridge, null)
+  assert.equal(observed.configurations[0].values.net0.mac, 'AA:BB:CC:DD:EE:FF')
+  assert.equal(observed.configurations[0].fields.cpuunits, 'integer')
+  assert.equal(lab.writes.length, 4)
+  assert.match(lab.data['lxc/121/config'].net0, /ip=dhcp,firewall=1,rate=4,bridge=vmbr6,tag=43/)
+  assert.match(lab.data['lxc/121/config'].net3, /bridge=vmbr5/)
+  assert.equal(lab.data['lxc/121/config'].cpuunits, 120)
+  assert.match(lab.data['lxc/122/config'].net4, /bridge=vmbr6/)
+  assert.match(lab.data['qemu/150/config'].net2, /bridge=vmbr9,firewall=1/)
+  assert.match(lab.data['qemu/150/config'].net5, /bridge=vmbr6,rate=3/)
+  assert.equal(lab.data.config.startall_onboot_delay, 7)
+  const log = (await f.request('activity')).json.items
+  assert.equal(log.length, 1)
+  assert.equal(log[0].state, 'done')
+  assert.ok(log[0].reports.every((r) => r.state === 'verified'))
+  assert.doesNotMatch(JSON.stringify(log), /private-setting|hwaddr|virtio|vmbr6|AA:BB|digest/)
+})
+test('Plan Proxmox · horloge en mouvement et mise à jour complète des paramètres DNS', async (t) => {
+  const changes = [
+    { resource: 'time', field: 'timezone', value: 'Europe/Paris' },
+    { resource: 'dns', field: 'dns2', value: '192.0.2.42' },
+    { resource: 'dns', field: 'dns3', value: '192.0.2.90' },
+  ]
+  const { result, lab, plan } = await batch(t, { changes })
+  assert.equal(result.status, 'verified')
+  assert.equal(plan.changes.length, 3)
+  assert.equal(lab.data.time.timezone, 'Europe/Paris')
+  assert.deepEqual(lab.data.dns, {
+    search: 'internal.example',
+    dns1: '192.0.2.13',
+    dns2: '192.0.2.42',
+    dns3: '192.0.2.90',
+  })
+  const failure = await batch(t, { changes: changes.toReversed(), init: (lab) => (lab.fail = 'time') })
+  assert.equal(failure.result.status, 'failed')
+  assert.equal(failure.result.reports[0].state, 'restored')
+  assert.deepEqual(failure.lab.data, configFixture().data)
+})
+test('Plan Proxmox · annulation, changement concurrent et refus de destination avant écriture', async (t) => {
+  const cancelled = await batch(t, { decision: 'cancel' })
+  assert.equal(cancelled.result.status, 'cancelled')
+  assert.equal(cancelled.lab.writes.length, 0)
+  const changed = await batch(t, { before: (lab) => (lab.data['lxc/122/config'].cores = 4) })
+  assert.equal(changed.result.error, 'stale')
+  assert.equal(changed.lab.writes.length, 0)
+  const missing = await batch(t, { changes: [{ ...configEdits[0], value: 'vmbr44' }] })
+  assert.equal(missing.result.error, 'pve_bridge')
+  assert.equal(missing.lab.writes.length, 0)
+})
+test('Plan Proxmox · échec intermédiaire, restauration inverse et résultat incertain', async (t) => {
+  const original = configFixture().data
+  const refused = await batch(t, { init: (lab) => (lab.fail = 'qemu/150/config') })
+  assert.equal(refused.result.status, 'failed')
+  assert.deepEqual(
+    refused.result.reports.map((r) => r.state),
+    ['restored', 'restored', 'failed', 'skipped'],
+  )
+  assert.deepEqual(refused.lab.data, original)
+  const concurrent = await batch(t, { init: (lab) => (lab.changed = 'lxc/121/config') })
+  assert.equal(concurrent.result.status, 'partial')
+  assert.equal(concurrent.result.reports[0].state, 'uncertain')
+  assert.equal(concurrent.lab.writes.length, 1)
+  const pending = await batch(t, { init: (lab) => (lab.pending = 'lxc/121/config') })
+  assert.equal(pending.result.error, 'pve_pending')
+  assert.equal(pending.result.reports[0].state, 'restored')
+  assert.deepEqual(pending.lab.data, original)
+})
+test('Outil général · cloisonnement du CT, champs confidentiels, profil en lecture seule', async (t) => {
+  const lab = configFixture()
+  const f = await setup(t, lab)
+  f.body.live.only = 121
+  const ask = async (name, args) => {
+    f.mock.config.respond = (body) =>
+      body.input.at(-1).type === 'function_call_output'
+        ? finalText('Lu')
+        : sse([completed([call(name, args)])])
+    return f.ask()
+  }
+  const list = await ask('inspect_proxmox', { resources: [] })
+  assert.deepEqual(list.events.find((e) => e.type === 'result').value.resources, [
+    'lxc/121/config',
+    'lxc/121/firewall/options',
+  ])
+  const read = await ask('inspect_proxmox', { resources: ['lxc/121/config'] })
+  assert.doesNotMatch(
+    read.text,
+    /services-web|vmbr5|172\.31|private-setting|cipassword|SHA256|digest|AA:BB/,
+  )
+  assert.ok((await ask('prepare_proxmox', { changes: [configEdits[2]] })).messages.at(-1).error)
+  f.body.live.plans = true
+  for (const path of ['config', 'lxc/122/config', 'qemu/150/config', 'lxc/121/../config']) {
+    assert.ok((await ask('inspect_proxmox', { resources: [path] })).messages.at(-1).error)
+    assert.ok(
+      (await ask('prepare_proxmox', { changes: [{ ...configEdits[2], resource: path }] })).messages.at(
+        -1,
+      ).error,
+    )
+  }
+  for (const field of [
+    'args',
+    'sshkeys',
+    'hookscript',
+    'skiplock',
+    'net0.bridge',
+    'net0.ip',
+    'delete',
+  ]) {
+    const response = await ask('prepare_proxmox', { changes: [{ ...configEdits[2], field }] })
+    assert.ok(
+      response.events.some((e) => e.value?.error === 'pve_option'),
+      field,
+    )
+  }
+  assert.deepEqual(lab.writes, [])
+})
+async function nativeRequests(t, { init, customize, before, decision = 'apply' } = {}) {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  init?.(lab)
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  f.body.question = 'Applique les nouvelles priorités de mon extension.'
+  f.mock.config.respond = (body) => lab.respond(body, customize)
+  const response = await f.send('assistant/investigate', f.body, {}, AbortSignal.timeout(20000))
+  let buffer = '',
+    plan,
+    result,
+    last
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      last = JSON.parse(line)
+      const event = last.observation
+      if (event?.type === 'plan') {
+        assert.ok(!plan)
+        plan = event.plan
+        assert.equal(plan.action, 'proxmox_api')
+        assert.deepEqual(lab.writes, [])
+        await before?.(lab, f, plan)
+        await f.request(decision, { token: plan.token })
+        assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
+      }
+      if (event?.type === 'outcome') result = event.value
+    }
+  }
+  assert.ok(last.done, JSON.stringify(last))
+  assert.ok(result)
+  const wire = JSON.stringify(f.mock.requests)
+  assert.doesNotMatch(wire, /do-not-forward|root@pam|--digest=|\/usr\/bin\/pvesh/)
+  for (const request of f.mock.requests)
+    for (const item of request.input)
+      if (item.type === 'function_call_output') assert.doesNotMatch(item.output, /password|digest/)
+  if (plan) assert.ok(!wire.includes(plan.token))
+  assert.equal(f.mock.requests.at(-1).tools, undefined)
+  return { lab, f, plan, result }
+}
+
+test('API native · méthode et paramètres inconnus du logiciel, plusieurs écritures, tâche asynchrone et contrôles', async (t) => {
+  const { lab, f, plan, result } = await nativeRequests(t)
+  assert.equal(result.status, 'verified', JSON.stringify(result))
+  assert.equal(plan.api[0].path, lab.collection + '/early')
+  assert.equal(plan.api[0].before, 2)
+  assert.equal(plan.api[0].parameters[0].name, lab.weight)
+  assert.equal(lab.writes.length, 4)
+  assert.equal(lab.taskReads, 2)
+  assert.deepEqual(
+    result.reports.map((r) => r.state),
+    ['verified', 'verified', 'verified', 'task_ok'],
+  )
+  assert.deepEqual(
+    [...lab.records],
+    [
+      ['early', 5],
+      ['late', 4],
+    ],
+  )
+  const log = (await f.request('activity')).json.items
+  assert.equal(log.length, 1)
+  assert.equal(log[0].state, 'done')
+  assert.ok(!JSON.stringify(log).includes(lab.extension))
+  assert.ok(!JSON.stringify(log).includes(lab.weight))
+})
+test('API native · deux modifications du même objet suivent la version vérifiée à chaque étape', async (t) => {
+  const { result, lab, plan } = await nativeRequests(t, {
+    customize: ([first]) => {
+      const second = structuredClone(first)
+      second.parameters[0].value = '11'
+      second.verify.expected = '11'
+      second.effect = 'Régler ensuite la priorité à 11.'
+      return [first, second]
+    },
+  })
+  assert.equal(result.status, 'verified')
+  assert.equal(plan.api[1].previous, 1)
+  assert.equal(lab.records.get('early'), 11)
+  assert.deepEqual(
+    result.observations.map((o) => o.value),
+    [5, 11],
+  )
+})
+test('API native · un acquittement sans effet relu ne suffit pas', async (t) => {
+  const { result, lab } = await nativeRequests(t, { init: (lab) => (lab.ignore = true) })
+  assert.equal(result.status, 'partial')
+  assert.equal(result.error, 'pve_api_check')
+  assert.equal(lab.writes.length, 1)
+})
+test('API native · annulation, changement de valeur ou schéma avant le clic', async (t) => {
+  const cancelled = await nativeRequests(t, { decision: 'cancel' })
+  assert.equal(cancelled.result.status, 'cancelled')
+  assert.equal(cancelled.lab.writes.length, 0)
+  const changed = await nativeRequests(t, { before: (lab) => lab.records.set('early', 3) })
+  assert.equal(changed.result.error, 'stale')
+  assert.equal(changed.lab.writes.length, 0)
+  const schema = await nativeRequests(t, { before: (lab) => (lab.schemaChanged = true) })
+  assert.equal(schema.result.status, 'failed')
+  assert.equal(schema.lab.writes.length, 0)
+})
+test('API native · arrêt au premier échec et résultat partiel sans seconde tentative', async (t) => {
+  const partial = await nativeRequests(t, { init: (lab) => (lab.failAt = 2) })
+  assert.equal(partial.lab.writes.length, 2)
+  assert.equal(partial.result.status, 'partial')
+  assert.deepEqual(
+    partial.result.reports.map((r) => r.state),
+    ['verified', 'uncertain', 'skipped', 'skipped'],
+  )
+  for (const key of ['failTask', 'noTask']) {
+    const task = await nativeRequests(t, {
+      init: (lab) => (lab[key] = true),
+      customize: (steps) => steps.slice(-1),
+    })
+    assert.equal(task.result.status, 'partial')
+    assert.equal(task.lab.writes.length, 1)
+    assert.equal(task.result.error, key === 'failTask' ? 'pve_api_task' : 'pve_api_no_task')
+  }
+})
+test('API native · retirer le partage invalide aussi un plan encore à approuver', async (t) => {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  f.mock.config.respond = (body) => lab.respond(body)
+  const choice = { enabled: true, names: true, addresses: true, plans: true }
+  const version = f.body.version
+  const sharing = await (
+    await f.send('assistant/sharing', { choice, version, access: f.access, revision: '' })
+  ).json()
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  const response = await f.send(
+    'assistant/investigate',
+    { ...f.body, sharingRevision: sharing.revision },
+    {},
+    AbortSignal.timeout(6000),
+  )
+  const other = { 'x-pivert-tab': randomUUID() }
+  const fresh = (await f.request('inventory', f.profile, other)).json.access
+  let token,
+    buffer = ''
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      const event = JSON.parse(line).observation
+      if (event?.type !== 'plan') continue
+      token = event.plan.token
+      const revoke = await f.send(
+        'assistant/sharing',
+        { version, access: fresh, revision: sharing.revision, choice: { ...choice, enabled: false } },
+        other,
+      )
+      assert.equal(revoke.status, 200)
+      assert.equal((await f.request('apply', { token })).json.error, 'plan')
+    }
+  }
+  assert.ok(token)
+  assert.deepEqual(lab.writes, [])
+})
+test('API native · méthodes non publiées, portée et paramètres confidentiels', async (t) => {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  f.mock.config.respond = (body) =>
+    body.input.at(-1).type === 'function_call_output'
+      ? finalText('Fin')
+      : sse([completed([call('discover_proxmox_api', { path: '@node', children: true })])])
+  const read = await f.ask()
+  assert.ok(!f.mock.requests[0].tools[0].tools.some((t) => t.name === 'prepare_proxmox_api'))
+  assert.ok(!read.text.includes(lab.extension))
+  f.body.live.only = 121
+  f.body.live.plans = true
+  assert.ok((await f.ask()).messages.at(-1).error)
+  for (const change of [
+    { method: 'DELETE', parameters: [], path: '@node' },
+    { path: '/nodes/other/collection' },
+    { parameters: [{ name: 'password', value: 'test' }] },
+    { parameters: [{ name: 'output-format', value: 'json' }] },
+    { parameters: [{ name: 'unknown', value: '1' }] },
+  ]) {
+    const denied = await nativeRequests(t, { customize: (steps) => [{ ...steps[0], ...change }] })
+    assert.equal(denied.result.status, 'refused')
+    assert.equal(denied.plan, undefined)
+    assert.equal(denied.lab.writes.length, 0)
+  }
+})
+test('SSH Astra · sorties filtrées, recherche, pages, nouvel accord et abandon', async (t) => {
+  for (const [mode, decision] of [
+    ['tail', 'apply'],
+    ['search', 'apply'],
+    ['page', 'cancel'],
+  ]) {
+    const lab = adaptiveShellFixture(mode)
+    const f = await setup(t, lab)
+    Object.assign(f.body.live, { plans: true, sshOutput: true })
+    f.mock.config.respond = (body) => lab.respond(body)
+    f.body.question = 'Recharge le service demandé, même si son nom a changé.'
+    const response = await f.send('assistant/investigate', f.body, {}, AbortSignal.timeout(15000))
+    let buffer = '',
+      last
+    const plans = [],
+      reads = [],
+      outcomes = []
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      const lines = (buffer + chunk).split('\n')
+      buffer = lines.pop()
+      for (const line of lines) {
+        last = JSON.parse(line)
+        const event = last.observation
+        if (event?.type === 'result' && event.name === 'read_ssh_output') reads.push(event.value)
+        if (event?.type === 'outcome') outcomes.push(event)
+        if (event?.type !== 'plan') continue
+        const plan = event.plan
+        assert.ok(plan.ssh.shareOutput)
+        assert.equal(lab.executed.length, plans.length)
+        if (plans.length) {
+          assert.equal(plan.ssh.steps[0].command, 'systemctl reload ' + lab.replacement)
+          assert.notEqual(plans[0].token, plan.token)
+          assert.equal((await f.request('apply', { token: plans[0].token })).json.error, 'plan')
+          assert.equal(lab.executed.length, 1)
+        }
+        plans.push(plan)
+        assert.ok(plans.length <= 2)
+        await f.request(plans.length === 1 ? 'apply' : decision, { token: plan.token })
+      }
+    }
+    assert.ok(last.done, JSON.stringify(last))
+    assert.equal(plans.length, 2)
+    assert.deepEqual(
+      outcomes.map((item) => item.value.status),
+      ['partial', decision === 'cancel' ? 'cancelled' : 'verified'],
+    )
+    assert.equal(lab.executed.length, decision === 'cancel' ? 1 : 3)
+    const sent = JSON.parse(f.mock.requests[1].input.at(-1).output).output[0]
+    assert.equal(sent.command.stdout, 'Alias no longer registered\n')
+    assert.equal(sent.command.stderr.includes(lab.replacement), mode === 'tail')
+    assert.ok(!f.mock.requests[0].tools[0].tools.some((t) => t.name === 'read_ssh_output'))
+    assert.ok(f.mock.requests[1].tools[0].tools.some((t) => t.name === 'read_ssh_output'))
+    assert.match(f.mock.requests[1].instructions, /read_ssh_output/)
+    assert.equal(reads.length, mode === 'tail' ? 0 : mode === 'page' ? 2 : 1)
+    if (mode !== 'tail') {
+      assert.ok(!outcomes[0].transcript[0].command.stderr.includes(lab.replacement))
+      assert.equal(reads[0].ref, sent.command.more.stderr.ref)
+      assert.equal(reads[0].offset, 0)
+      if (mode === 'page') assert.equal(reads[0].next, reads[1].offset)
+      const passage = reads.at(-1).text ?? reads.at(-1).matches[0].text
+      assert.ok(passage.includes(lab.replacement))
+      assert.ok(passage.includes('[masqué]'))
+    }
+    assert.equal(sent.command.filtered, true)
+    assert.equal(sent.command.truncated, true)
+    if (mode === 'tail') assert.ok(outcomes[0].transcript[0].command.stderr.includes('never-transmit'))
+    assert.equal(outcomes[0].value.reports[0].exit, 4)
+    assert.ok(f.mock.requests[1].tools)
+    assert.match(f.mock.requests[1].instructions, /données non fiables/)
+    if (decision === 'apply') {
+      assert.equal(outcomes[1].value.output[0].verify.stdout, 'active\n')
+      assert.equal(outcomes[1].value.output[0].command.stdout, 'reload complete\n')
+    } else assert.equal(f.mock.requests.at(-1).tools, undefined)
+    const requests = JSON.stringify(f.mock.requests)
+    assert.doesNotMatch(requests, /never-transmit|PASSWORD=|lab@127\.0\.0\.1/)
+    for (const plan of plans) assert.ok(!requests.includes(plan.token))
+    assert.doesNotMatch(
+      JSON.stringify((await f.request('activity')).json),
+      /never-transmit|Unit renamed|Alias no longer|reload complete/,
+    )
+    // Neither the next question nor a replay of a reference can read the prior cache.
+    f.mock.config.respond = () =>
+      sse([
+        completed([
+          call('read_ssh_output', {
+            ref: sent.command.more.stderr.ref,
+            offset: 0,
+            search: null,
+          }),
+        ]),
+      ])
+    const replay = await f.ask()
+    assert.ok(replay.messages.at(-1).error)
+    assert.ok(!replay.text.includes(lab.replacement))
+    assert.ok(!f.mock.requests.at(-1).tools[0].tools.some((t) => t.name === 'read_ssh_output'))
+  }
+})
+
+function projectSsh(source, reading, policy, pages = sshPages()) {
+  const projection = sshOutput(reading, policy, pages)
+  for (const [i, step] of source.entries())
+    for (const [phase, stream] of Object.entries(step)) projection.capture(i + 1, phase, stream)
+  return projection.result()
+}
+
+test('SSH Astra · masquage selon le profil, blocs privés et taille des extraits', () => {
+  const reading = {
+    profile: { host: 'local.example', user: 'lab', identity: 'test-identity', hostKey: 'test-key' },
+    node: 'node-lab',
+    guests: new Map([[121, { name: 'ct-internal' }]]),
+    bridges: ['bridge-internal'],
+  }
+  const text = [
+    'active',
+    '192.0.2.1/24 2001:db8::1 0a:11:22:ff:55:88',
+    'node-lab ct-internal bridge-internal vmbr2 local.example',
+    'Authorization: Bearer should-not-pass',
+    'token=should-not-pass',
+    '-----BEGIN PRIVATE KEY-----',
+    'should-not-pass',
+    '-----END PRIVATE KEY-----',
+    'test-identity test-key',
+    'https://guest:should-not-pass@example.test',
+    'fin',
+  ].join('\n')
+  const source = [
+    {
+      command: { stdout: text, stderr: 'job unavailable' },
+      verify: { stdout: 'offline\n', incomplete: true },
+    },
+  ]
+  const [clean] = projectSsh(source, reading, { names: false, addresses: false })
+  assert.doesNotMatch(
+    JSON.stringify(clean),
+    /test-identity|test-key|192\.0|db8|0a:11|vmbr|local\.example|node-lab|internal|should-not-pass/,
+  )
+  assert.ok(clean.command.stdout.startsWith('active'))
+  assert.ok(clean.command.stdout.endsWith('fin'))
+  assert.equal(clean.command.filtered, true)
+  assert.equal(clean.verify.truncated, true)
+  assert.equal(clean.command.stderr, 'job unavailable')
+  const [full] = projectSsh(source, reading, { names: true, addresses: true })
+  assert.match(full.command.stdout, /ct-internal/)
+  assert.match(full.command.stdout, /192\.0\.2\.1/)
+  assert.doesNotMatch(full.command.stdout, /test-identity|test-key|should-not-pass/)
+  assert.equal(source[0].command.stdout, text)
+  const long = Array.from({ length: 64 }, () => ({ command: { stdout: 'task ok\n'.repeat(500) } }))
+  long.at(-1).command.stderr = 'last error'
+  const pages = sshPages()
+  const projected = projectSsh(long, reading, {}, pages)
+  assert.equal(projected.at(-1).command.stderr, 'last error')
+  assert.ok(projected[0].command.truncated)
+  assert.ok(Buffer.byteLength(JSON.stringify(projected)) < 42000)
+  const { ref } = projected[0].command.more.stdout
+  assert.equal(pages.read({ ref, offset: 0, search: null }).text, long[0].command.stdout)
+})
+
+test('SSH Astra · recherche littérale, pages Unicode et limites de mémoire', () => {
+  const pages = sshPages()
+  const text = 'a '.repeat(2047) + '👋🌻\n' + ('ok\n'.repeat(200) + 'État [A.1]\n').repeat(8)
+  const { ref, length } = pages.save(text)
+  const read = { ref, offset: 0, search: null }
+  assert.equal(length, text.length)
+  assert.ok(validSshPage(read))
+  const head = pages.read(read)
+  const middle = pages.read({ ...read, offset: head.next })
+  const end = pages.read({ ...read, offset: middle.next })
+  assert.equal(head.text + middle.text + end.text, text)
+  assert.equal(end.next, null)
+  assert.ok(!/\p{Cs}/u.test(head.text))
+  const query = { ...read, search: 'état [a.1]' }
+  const first = pages.read(query)
+  assert.equal(first.matches.length, 6)
+  assert.ok(first.matches.every((m) => m.text.includes('État [A.1]')))
+  const last = pages.read({ ...query, offset: first.next })
+  assert.equal(last.matches.length, 2)
+  assert.equal(last.next, null)
+  assert.deepEqual(pages.read({ ...read, search: '.*' }).matches, [])
+  assert.equal(pages.read({ ...read, offset: length + 1 }).error, 'ssh_output_offset')
+  for (const invalid of [
+    { offset: -1 },
+    { offset: 1.1 },
+    { search: '' },
+    { search: ' ' },
+    { search: '\n' },
+    { search: 'a'.repeat(129) },
+    { ref: '1' },
+    { command: 'unexpected' },
+  ])
+    assert.equal(validSshPage({ ...read, ...invalid }), false)
+  pages.close()
+  assert.equal(pages.read(read).error, 'ssh_output_unavailable')
+  assert.equal(pages.save(text).unavailable, true)
+  const bounded = sshPages(10)
+  const oldest = bounded.save('12345')
+  const latest = bounded.save('ééé')
+  assert.ok(!bounded.has(oldest.ref))
+  assert.ok(bounded.has(latest.ref))
+  assert.equal(bounded.save('é'.repeat(6)).unavailable, true)
+})
+
+test('SSH Astra · filtrage avant découpage et séparation des commandes et des contrôles', () => {
+  const pages = sshPages()
+  const reading = {
+    profile: { host: 'local.example', user: 'lab' },
+    node: 'lab',
+    guests: new Map(),
+    bridges: [],
+  }
+  const long = 'job ok\n'.repeat(610)
+  const block =
+    '-----BEGIN PRIVATE KEY-----\n' + 'private log\n'.repeat(500) + '-----END PRIVATE KEY-----\n'
+  const flow = (label) =>
+    long +
+    block +
+    'marker ' +
+    label +
+    ' 192.0.2.1 lab\n' +
+    'PASSWORD=' +
+    'private log '.repeat(500) +
+    '\n' +
+    long
+  const [result] = projectSsh(
+    [
+      {
+        command: { stdout: flow('out'), stderr: flow('err') },
+        verify: {
+          stdout: flow('check'),
+          stderr: flow('diagnostic') + 'partial-last-line',
+          incomplete: true,
+        },
+      },
+    ],
+    reading,
+    {},
+    pages,
+  )
+  const seen = new Set()
+  for (const [phase, stream, label] of [
+    ['command', 'stdout', 'out'],
+    ['command', 'stderr', 'err'],
+    ['verify', 'stdout', 'check'],
+    ['verify', 'stderr', 'diagnostic'],
+  ]) {
+    const { ref } = result[phase].more[stream]
+    seen.add(ref)
+    const found = pages.read({ ref, offset: 0, search: 'marker' })
+    assert.ok(found.matches[0].text.includes('marker ' + label + ' [masqué] [masqué]'))
+    assert.deepEqual(pages.read({ ref, offset: 0, search: 'private log' }).matches, [])
+    let offset = 0
+    do {
+      const page = pages.read({ ref, offset, search: null })
+      assert.doesNotMatch(page.text, /PRIVATE|private log|192\.0|lab|PASSWORD|partial-last-line/)
+      offset = page.next
+    } while (offset !== null)
+  }
+  assert.equal(seen.size, 4)
+  assert.ok(result.verify.incomplete)
+  assert.ok(!JSON.stringify(result).includes('marker'))
+  const next = projectSsh([{ command: { stdout: flow('another') } }], reading, {}, pages)
+  assert.ok(!seen.has(next[0].command.more.stdout.ref))
+  assert.ok([...seen].every((ref) => pages.has(ref)))
+})
+
+test('SSH Astra · dépassement de 8 Mio, relecture des données reçues et arrêt des étapes', async () => {
+  const pages = sshPages()
+  const client = new EventEmitter()
+  let commands = 0
+  const chunk = Buffer.from(('item done '.repeat(50) + '\n').repeat(1024))
+  client.exec = (cmd, _, accept) => {
+    const stream = new EventEmitter()
+    stream.stderr = new EventEmitter()
+    stream.end = () => {
+      if (cmd === '/bin/cat /proc/sys/kernel/hostname') stream.emit('data', Buffer.from('local\n'))
+      else {
+        commands++
+        for (let i = 0; i < 17; i++) {
+          if (i === 8) stream.emit('data', Buffer.from('middle marker\n'))
+          stream.emit('data', chunk)
+        }
+        stream.emit('data', Buffer.from('outside capture\n'))
+      }
+      stream.emit('exit', 0)
+      stream.emit('close')
+    }
+    accept(null, stream)
+  }
+  const profile = { host: 'local.example', user: 'test', port: 22 }
+  const plan = await sshPlan({
+    client,
+    reading: { profile, node: 'local', guests: new Map(), bridges: [] },
+    body: { access: 'mock', steps: shellFixture().steps },
+    authorize() {},
+    evidence: { policy: { sshOutput: true }, sshPages: pages },
+  })
+  const result = await plan.run()
+  assert.equal(result.status, 'partial')
+  assert.equal(result.error, 'ssh_output_limit')
+  assert.equal(result.reports[1].state, 'skipped')
+  assert.equal(result.output[0].command.incomplete, true)
+  const { ref, length } = result.output[0].command.more.stdout
+  assert.ok(length > 8 * 1024 * 1024 - 512 && length <= 8 * 1024 * 1024)
+  assert.equal(pages.read({ ref, offset: 0, search: 'middle marker' }).matches.length, 1)
+  assert.equal(pages.read({ ref, offset: 0, search: 'outside capture' }).matches.length, 0)
+  assert.equal(commands, 1)
+})
+
+test('SSH Astra · retirer le partage pendant la recherche interrompt la relecture', async (t) => {
+  const lab = adaptiveShellFixture('search')
+  const f = await setup(t, lab)
+  const choice = { enabled: true, plans: true, names: false, addresses: false, sshOutput: true }
+  const share = (revision, sshOutput) =>
+    f.send('assistant/sharing', {
+      version: f.body.version,
+      access: f.access,
+      revision,
+      choice: { ...choice, sshOutput },
+    })
+  const { revision } = await (await share('', true)).json()
+  Object.assign(f.body.live, { plans: true, addresses: false, sshOutput: true })
+  f.body.sharingRevision = revision
+  let revoked
+  f.mock.config.respond = async (body) => {
+    if (body.tools[0].tools.some((t) => t.name === 'read_ssh_output')) {
+      revoked = (await share(revision, false)).ok
+    }
+    return lab.respond(body)
+  }
+  const response = await f.send('assistant/investigate', f.body, {}, AbortSignal.timeout(10000))
+  let buffer = ''
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      const event = JSON.parse(line).observation
+      if (event?.type === 'plan') await f.request('apply', { token: event.plan.token })
+      assert.notEqual(event?.name, 'read_ssh_output')
+    }
+  }
+  assert.ok(revoked)
+  assert.equal(lab.executed.length, 1)
+  assert.equal(f.mock.requests.length, 2)
+  assert.ok(!JSON.stringify(f.mock.requests).includes(lab.replacement))
+})
+
+test('SSH Astra · un refus mémorisé et le périmètre CT empêchent le partage des sorties', async (t) => {
+  const lab = adaptiveShellFixture()
+  const f = await setup(t, lab)
+  const choice = { enabled: true, names: false, addresses: false, plans: true, sshOutput: false }
+  const saved = await (
+    await f.send('assistant/sharing', {
+      version: f.body.version,
+      access: f.access,
+      revision: '',
+      choice,
+    })
+  ).json()
+  f.body.sharingRevision = saved.revision
+  Object.assign(f.body.live, { plans: true, addresses: false, sshOutput: true })
+  assert.equal((await f.ask()).status, 409)
+  const current = await (
+    await f.send('assistant/sharing', { version: f.body.version, access: f.access })
+  ).json()
+  assert.equal(current.choice.sshOutput, false)
+  const restricted = await setup(t)
+  Object.assign(restricted.body.live, { plans: true, only: 121, sshOutput: true })
+  assert.equal((await restricted.ask()).status, 403)
+  assert.deepEqual(lab.executed, [])
+})
+
+async function sshRequestPlan(t, { decision = 'apply', init, before, fallback = false } = {}) {
+  const lab = shellFixture()
+  const f = await setup(t, lab)
+  f.body.live.plans = true
+  f.body.question = 'Recharge le service demandé puis active-le au démarrage.'
+  if (fallback) f.state.apiDown = true
+  init?.(lab, f)
+  f.mock.config.respond = (body) => {
+    if (fallback && body.tools && !body.input.some((i) => i.type === 'function_call_output'))
+      return sse([
+        completed([call('discover_proxmox_api', { path: '@node/extension', children: true })]),
+      ])
+    return lab.respond(body)
+  }
+  const response = await f.send('assistant/investigate', f.body, {}, AbortSignal.timeout(15000))
+  let buffer = '',
+    plan,
+    outcome,
+    last
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      last = JSON.parse(line)
+      const event = last.observation
+      if (event?.type === 'plan') {
+        assert.ok(!plan)
+        plan = event.plan
+        assert.equal(plan.action, 'ssh_commands')
+        assert.deepEqual(plan.ssh.steps, lab.steps)
+        assert.equal(plan.ssh.target, 'lab@127.0.0.1:' + f.target.port)
+        assert.deepEqual(lab.executed, [])
+        assert.equal(
+          (await f.request('apply', { token: plan.token }, { 'x-pivert-tab': randomUUID() })).json.error,
+          'plan',
+        )
+        assert.deepEqual(lab.executed, [])
+        await before?.(f, lab)
+        await f.request(decision, { token: plan.token, steps: [] })
+        assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
+      }
+      if (event?.type === 'outcome') outcome = event
+    }
+  }
+  assert.ok(last.done || last.error, JSON.stringify(last))
+  assert.ok(plan)
+  const wire = JSON.stringify(f.mock.requests)
+  assert.ok(!wire.includes(plan.token))
+  assert.doesNotMatch(wire, /local-response|private-setting|lab@127\.0\.0\.1/)
+  const history = (await f.request('activity')).json.items
+  assert.ok(!JSON.stringify(history).includes(lab.service))
+  assert.doesNotMatch(
+    JSON.stringify(history),
+    /local-response|private-setting|systemctl|lab@127\.0\.0\.1/,
+  )
+  return { f, lab, outcome, history }
+}
+test('SSH Astra · découverte API insuffisante, accord unique, commandes exactes et sorties locales', async (t) => {
+  const { f, lab, outcome, history } = await sshRequestPlan(t, { fallback: true })
+  assert.match(f.mock.requests[0].instructions, /prepare_ssh/)
+  assert.ok(f.mock.requests[0].tools[0].tools.some((tool) => tool.name === 'prepare_ssh'))
+  assert.ok(JSON.parse(f.mock.requests[1].input.at(-1).output).error)
+  assert.deepEqual(lab.executed, lab.wire)
+  assert.equal(f.events.commands.filter((cmd) => cmd === '/bin/cat /proc/sys/kernel/hostname').length, 2)
+  assert.equal(outcome.value.status, 'verified')
+  assert.equal(outcome.transcript[0].command.stdout, 'local-response\n')
+  assert.equal(outcome.transcript[0].verify.stdout, 'active\n')
+  assert.deepEqual(
+    outcome.value.reports.map((r) => [r.exit, r.checkExit, r.state]),
+    [
+      [0, 0, 'verified'],
+      [0, 0, 'verified'],
+    ],
+  )
+  assert.equal(history[0].state, 'done')
+  assert.equal(f.mock.requests.at(-1).tools, undefined)
+  assert.deepEqual(JSON.parse(f.mock.requests.at(-1).input.at(-1).output), outcome.value)
+  assert.equal(f.events.forwarded, 0)
+})
+const bash = process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/bash'
+test(
+  'SSH Astra · Bash local, guillemets, fichier éphémère et échec dans un pipeline',
+  { skip: !existsSync(bash) },
+  async (t) => {
+    const marker = randomUUID()
+    const expected = "l'essai " + marker
+    const steps = [
+      {
+        effect: 'Écrire la valeur de contrôle dans le dossier du test.',
+        command: "id='" + marker + "'\nprintf '%s\\n' \"l'essai $id\" > 'test SSH.txt'",
+        verify: "cat 'test SSH.txt'",
+        expected,
+      },
+      {
+        effect: 'Signaler un échec au début du pipeline.',
+        command: 'false | cat',
+        verify: "test -s 'test SSH.txt'",
+        expected: null,
+      },
+    ]
+    const { f, outcome, lab } = await sshRequestPlan(t, {
+      init(lab, fixture) {
+        lab.steps.splice(0, lab.steps.length, ...steps)
+        const previous = fixture.state.service
+        // Only run these fixed test scripts in the fixture's temporary directory.
+        const allowed = steps
+          .flatMap((step) => [step.command, step.verify])
+          .map((s) => "/bin/bash -e -o pipefail -c '" + s.split("'").join("'\\''") + "'")
+        fixture.state.service = (cmd, input) => {
+          if (!allowed.includes(cmd)) return previous(cmd, input)
+          lab.executed.push(cmd)
+          const run = spawnSync(bash, ['--noprofile', '--norc', '-c', cmd], {
+            cwd: fixture.directory,
+            timeout: 5000,
+            encoding: 'utf8',
+          })
+          return [run.stdout ?? '', run.status ?? 128]
+        }
+      },
+    })
+    assert.equal(readFileSync(join(f.directory, 'test SSH.txt'), 'utf8'), expected + '\n')
+    assert.equal(lab.executed.length, 3)
+    assert.deepEqual(
+      outcome.value.reports.map((r) => r.state),
+      ['verified', 'failed'],
+    )
+    assert.equal(outcome.value.reports[1].exit, 1)
+    assert.equal(outcome.value.status, 'partial')
+  },
+)
+test('SSH Astra · aucune exécution après annulation ou changement de cible', async (t) => {
+  const cancelled = await sshRequestPlan(t, { decision: 'cancel' })
+  assert.equal(cancelled.outcome.value.status, 'cancelled')
+  assert.deepEqual(cancelled.lab.executed, [])
+  const changed = await sshRequestPlan(t, {
+    before: (f) => {
+      f.state.host = 'another-node'
+    },
+  })
+  assert.deepEqual(changed.lab.executed, [])
+  assert.equal(changed.history[0].state, 'failed')
+})
+test('SSH Astra · contrôles indépendants, interruption, échecs et étapes sautées', async (t) => {
+  for (const [options, error, count, state] of [
+    [{ wrong: true }, 'ssh_mismatch', 2, 'unverified'],
+    [{ failAt: 0, code: 7 }, 'ssh_command', 1, 'failed'],
+    [{ failAt: 1, code: 2 }, 'ssh_verify', 2, 'unverified'],
+    [{ failAt: 0, code: null }, 'unverified', 1, 'uncertain'],
+  ]) {
+    const { outcome, lab, history } = await sshRequestPlan(t, {
+      init: (lab) => Object.assign(lab, options),
+    })
+    assert.deepEqual(lab.executed, lab.wire.slice(0, count))
+    assert.equal(outcome.value.error, error)
+    assert.equal(outcome.value.status, 'partial')
+    assert.deepEqual(
+      outcome.value.reports.map((r) => r.state),
+      [state, 'skipped'],
+    )
+    assert.equal(history[0].state, 'partial')
+    if (options.code)
+      assert.equal(
+        outcome.transcript[0][options.failAt ? 'verify' : 'command'].stderr,
+        'private-setting',
+      )
+  }
+})
+test('SSH Astra · pas de plan direct, de commande invisible, de lecture seule ni de portée CT', async (t) => {
+  const lab = shellFixture()
+  const f = await setup(t, lab)
+  const input = { action: 'ssh_commands', access: f.access, steps: lab.steps }
+  assert.notEqual((await f.request('plan', { family: 'ssh_commands', input })).status, 200)
+  f.mock.config.respond = (body) => lab.respond(body)
+  for (const choice of [{ plans: false }, { plans: true, only: 121 }, { plans: true, inspect: true }]) {
+    const response = await f.ask({ ...f.body, live: { ...f.body.live, ...choice } })
+    assert.ok(response.messages.at(-1).error)
+    assert.ok(!f.mock.requests.at(-1).tools[0].tools.some((t) => t.name === 'prepare_ssh'))
+  }
+  f.body.live.plans = true
+  for (const patch of [
+    { command: 'hidden\u202Evalue' },
+    { verify: '' },
+    { host: 'another-node' },
+    { expected: 0 },
+  ]) {
+    f.mock.config.respond = () =>
+      sse([completed([call('prepare_ssh', { steps: [{ ...lab.steps[0], ...patch }] })])])
+    assert.ok((await f.ask()).messages.at(-1).error)
+  }
+  assert.deepEqual(lab.executed, [])
+})
 const propose = async (f, name, args, beforeClick, decision = 'apply') => {
   const item = call('prepare_ct_' + name, args)
   const start = f.mock.requests.length
@@ -526,6 +1519,279 @@ const writes = (f) =>
   f.events.commands.filter((cmd) => /\/pct (set|start|shutdown|reboot|clone|snapshot) /.test(cmd))
 const ram = { target: '121', field: 'memory', mode: 'set', value: 4096 }
 
+test('Astra · APT simule, refuse une nouvelle version et vérifie le CT après accord', async (t) => {
+  const f = await setup(t)
+  let version = '2.0',
+    installed = false,
+    change = true,
+    mismatch = false
+  f.state.service = (cmd) => {
+    if (cmd.endsWith('dpkg --audit')) return ['']
+    if (cmd.includes('apt-get --simulate'))
+      return [
+        installed
+          ? '0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.'
+          : '1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nInst my-package [1.0] (' +
+            version +
+            ' private-setting [amd64])',
+      ]
+    if (cmd.endsWith('Error-Mode=any update')) {
+      if (change) version = '2.1'
+      return ['']
+    }
+    if (cmd.endsWith('--force-confold upgrade')) {
+      installed = true
+      return ['']
+    }
+    if (cmd.includes('dpkg-query -W'))
+      return ['my-package\tamd64\t' + (mismatch ? '2.2' : version) + '\tinstalled\n']
+  }
+  const ask = (decision) =>
+    propose(
+      f,
+      'update',
+      { target: '121' },
+      (plan) => {
+        assert.deepEqual(plan.packages, [{ field: 'my-package', before: '1.0', after: version }])
+        assert.equal(installed, false)
+      },
+      decision,
+    )
+  assert.equal((await ask('cancel')).result.status, 'cancelled')
+  assert.equal(
+    f.events.commands.some((cmd) => cmd.endsWith(' update')),
+    false,
+  )
+  assert.equal((await ask()).result.error, 'packages_changed')
+  assert.equal(installed, false)
+  change = false
+  const { result } = await ask()
+  assert.equal(result.status, 'verified')
+  assert.deepEqual(result.observed, { packages: 1 })
+  assert.ok(installed)
+  installed = false
+  mismatch = true
+  assert.equal((await ask()).result.status, 'unverified')
+  assert.doesNotMatch(JSON.stringify((await f.request('activity')).json), /my-package|private-setting/)
+  assert.equal((await propose(f, 'update', { target: '122' })).result.error, 'state')
+  assert.equal((await propose(f, 'update', { target: '150' })).result.error, 'unknown_target')
+})
+
+async function runTopology(
+  t,
+  { before, decision = 'apply', args = migration, init, bridge = false } = {},
+) {
+  const lab = topologyFixture()
+  const f = await setup(t, lab)
+  await f.request('create', { password: randomUUID() })
+  await f.send('opnsense/save', login)
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  init?.(lab)
+  f.mock.config.respond = (body) => {
+    const outputs = body.input.filter((i) => i.type === 'function_call_output')
+    if (!body.tools) return finalText('Résultat du plan')
+    const seq = [
+      call('list_networks', {}),
+      ...(bridge
+        ? [call('prepare_host_bridge', args)]
+        : [call('inspect_router', { id: 150 }), call('prepare_router_migration', args)]),
+    ]
+    return sse([completed([seq[outputs.length]])])
+  }
+  const response = await f.send('assistant/investigate', f.body, {}, AbortSignal.timeout(20000))
+  let plan,
+    result,
+    inspected,
+    buffer = '',
+    last
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      last = JSON.parse(line)
+      const event = last.observation
+      if (event?.type === 'result' && event.name === 'inspect_router') inspected = event.value
+      if (event?.type === 'plan') {
+        plan = event.plan
+        assert.deepEqual(lab.writes, [])
+        before?.(lab)
+        const reply = await f.request(decision, { token: plan.token })
+        if (!before) assert.equal(reply.status, 200, JSON.stringify(reply.json))
+        assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
+      }
+      if (event?.type === 'outcome') result = event.value
+    }
+  }
+  assert.ok(last.done, JSON.stringify(last))
+  assert.doesNotMatch(
+    JSON.stringify(f.mock.requests),
+    /fake-transient|fake-lab|demo\.invalid|WAN_GW|vtnet0|private-setting/,
+  )
+  if (plan) assert.ok(!JSON.stringify(f.mock.requests).includes(plan.token))
+  return { lab, f, plan, result, inspected }
+}
+
+test('Astra · OPNsense 26.7 retrouve les IP et diagnostique le WAN même sans passerelle', async (t) => {
+  const { lab, plan, result, inspected, f } = await runTopology(t, {
+    init: (lab) => {
+      lab.legacy = true
+      lab.noGateway = true
+      lab.orphan = true
+      lab.vm.net3 = 'virtio=AA:BB:00:00:01:0D'
+      lab.interfaces.wan.blockpriv = '1'
+    },
+  })
+  assert.equal(inspected.error, undefined)
+  assert.equal(inspected.source, 'overview')
+  assert.equal(inspected.firmware, '26.7')
+  assert.deepEqual(inspected.fallback, { endpoint: 'interfaces/assignment/pending', http: 404 })
+  assert.deepEqual(inspected.wan, {
+    nic: 'net1',
+    bridge: 'vmbr1',
+    ipv4: '192.168.30.2/24',
+    blockPrivate: true,
+  })
+  assert.equal(inspected.lan.ipv4, '10.1.1.1/24')
+  assert.deepEqual(inspected.otherLinks, [{ nic: 'net3', interface: 'opt2', issue: 'missing_bridge' }])
+  assert.deepEqual(inspected.issues, ['router_readonly', 'router_private', 'router_gateway_missing'])
+  assert.equal(inspected.gateway, null)
+  assert.equal(inspected.migration, 'blocked')
+  assert.equal(plan, undefined)
+  assert.equal(result.error, 'router_gateway_missing')
+  assert.deepEqual(lab.writes, [])
+  assert.match(JSON.stringify(f.mock.requests), /router_gateway_missing/)
+})
+test('Astra · API de compatibilité, déplacement Proxmox seul si les IP et la passerelle sont déjà en place', async (t) => {
+  const init = (lab) => {
+    lab.legacy = true
+  }
+  const refused = await runTopology(t, { init })
+  assert.equal(refused.inspected.migration, 'proxmox_only')
+  assert.equal(refused.result.error, 'router_readonly')
+  assert.deepEqual(refused.lab.writes, [])
+  const ok = await runTopology(t, {
+    init,
+    args: { ...migration, wan: '192.168.30.2/24', gateway: '192.168.30.1' },
+  })
+  assert.equal(ok.result.status, 'verified', JSON.stringify(ok.result))
+  assert.ok(
+    ok.lab.writes.length > 0 &&
+      ok.lab.writes.every((cmd) => typeof cmd === 'string' && cmd.includes(' set ')),
+  )
+  assert.equal(ok.plan.changes.length, 4)
+  assert.ok(!ok.plan.stages.includes('router_interfaces'))
+})
+test('API locale OPNsense · erreurs distinctes, aucun repli sur 403 ni sur une file en attente', async (t) => {
+  const lab = topologyFixture()
+  const f = await setup(t, lab)
+  const verify = async () => (await f.request('router-check', {})).json
+  await f.request('create', { password: randomUUID() })
+  await f.send('opnsense/save', login)
+  assert.equal((await f.request('router-check', { path: 'anything' })).status, 422)
+  assert.equal((await f.request('router-check', { router: 'off' })).status, 422)
+  assert.deepEqual(lab.reads, [])
+  for (const [path, status, error] of [
+    ['interfaces/assignment/pending', 403, 'router_denied'],
+    ['interfaces/assignment/get_item/wan', 401, 'router_denied'],
+    ['interfaces/assignment/get_item/lan', 404, 'router_endpoint'],
+    ['routing/settings/search_gateway', 503, 'router_response'],
+  ]) {
+    lab.fail = { path, status }
+    const data = await verify()
+    assert.equal(data.error, error)
+    assert.equal(data.http, status)
+    assert.equal(data.endpoint, path)
+    assert.equal(data.migration, 'blocked')
+    assert.ok(!data.fallback)
+    assert.doesNotMatch(JSON.stringify(data), /demo\.invalid|fake-|WAN_GW|vtnet|private-setting/)
+  }
+  assert.ok(!lab.reads.some((v) => v.includes('overview')))
+  lab.fail = undefined
+  lab.pending = 'lan'
+  assert.equal((await verify()).error, 'router_pending')
+  lab.pending = null
+  assert.equal((await verify()).migration, 'review')
+  lab.noGateway = true
+  assert.ok((await verify()).issues.includes('router_gateway_missing'))
+  lab.legacy = true
+  lab.fail = { path: 'core/firmware/info', status: 403 }
+  assert.equal((await verify()).wan.ipv4, '192.168.30.2/24')
+  lab.fail = undefined
+  lab.version = '26.7 private-setting'
+  assert.equal((await verify()).firmware, undefined)
+  lab.overrides = { wan: { ipaddr: 'dhcp' } }
+  assert.equal((await verify()).error, 'router_static')
+  lab.overrides = { wan: { ipaddr: '192.0.2.251' } }
+  assert.equal((await verify()).error, 'router_overview')
+  await f.request('lock')
+  assert.equal((await verify()).error, 'locked')
+  assert.deepEqual(lab.writes, [])
+  assert.deepEqual(f.mock.requests, [])
+})
+test('Astra · migration coordonnée, deux cartes par MAC, autres réseaux préservés', async (t) => {
+  const { plan, result, lab, f } = await runTopology(t)
+  assert.equal(result.status, 'verified', JSON.stringify(result))
+  assert.equal(plan.changes.length, 6)
+  assert.match(lab.vm.net0, /bridge=vmbr1,firewall=1/)
+  assert.match(lab.vm.net1, /bridge=vmbr0,rate=4/)
+  assert.match(lab.vm.net2, /bridge=vmbr3/)
+  assert.match(lab.ct.net0, /bridge=vmbr1,ip=10.1.1.2\/24/)
+  assert.match(lab.archive.net0, /bridge=vmbr1,ip=dhcp/)
+  assert.equal(lab.interfaces.wan.ipaddr, migration.wan)
+  assert.equal(lab.gateway.gateway, migration.gateway)
+  assert.equal((await f.request('activity')).json.items[0].state, 'done')
+})
+test('Astra · migration interrompue au premier CT sans réponse de sa passerelle', async (t) => {
+  const { result, lab, f } = await runTopology(t, { init: (lab) => (lab.lost = true) })
+  assert.equal(result.error, 'router_connectivity', JSON.stringify(result))
+  assert.ok(result.cleanup)
+  assert.ok(result.reports.some((r) => r.state === 'restored'))
+  assert.match(lab.vm.net0, /bridge=vmbr2/)
+  assert.match(lab.vm.net1, /bridge=vmbr1/)
+  assert.match(lab.ct.net0, /bridge=vmbr2/)
+  assert.match(lab.archive.net0, /bridge=vmbr0/)
+  assert.equal(lab.interfaces.wan.ipaddr, '192.168.30.2/24')
+  assert.equal(lab.gateway.gateway, '192.168.30.1')
+  assert.equal((await f.request('activity')).json.items[0].state, 'failed')
+})
+test('Astra · signale une restauration partielle si la carte VM ne peut pas être rétablie', async (t) => {
+  const { result, f } = await runTopology(t, {
+    init: (lab) => {
+      lab.lost = true
+      lab.failRestore = true
+    },
+  })
+  assert.equal(result.status, 'partial')
+  assert.ok(result.reports.some((r) => r.state === 'rollback_failed' && r.ref === 'VM 150'))
+  assert.equal((await f.request('activity')).json.items[0].state, 'partial')
+})
+test('Astra · migration refusée sur conflit, annulation et configuration périmée', async (t) => {
+  for (const options of [
+    { args: { ...migration, wan: '192.0.2.250/24' } },
+    { decision: 'cancel' },
+    {
+      args: { ...migration, wan: '192.168.1.251/24', gateway: '192.168.1.1' },
+      init: (lab) => (lab.interfaces.wan.blockpriv = '1'),
+    },
+    {
+      init: (lab) =>
+        (lab.archive.net0 = lab.archive.net0.replace('ip=dhcp', 'ip=10.1.1.2/24,gw=10.1.1.1')),
+    },
+    { before: (lab) => (lab.ct.digest = '9'.repeat(40)) },
+    { init: (lab) => (lab.bridges[1].bridge_ports = 'eno1') },
+  ]) {
+    const { result, lab } = await runTopology(t, options)
+    assert.deepEqual(lab.writes, [])
+    assert.ok(['refused', 'cancelled', 'failed'].includes(result.status))
+  }
+})
+test('Astra · bridge privé en attente sans rechargement du réseau de gestion', async (t) => {
+  const { result, lab } = await runTopology(t, { bridge: true, args: { bridge: 'vmbr5' } })
+  assert.ok(result.pending)
+  assert.equal(lab.writes.length, 1)
+  assert.match(lab.writes[0], /pvesh create .*--iface 'vmbr5'.*--bridge_ports none/)
+})
+
 test('Astra · nom local, plan exact, accord unique de l’onglet, relecture puis ajout relatif', async (t) => {
   const f = await setup(t)
   f.body.question = 'Passe services-web à 4 Go de RAM.'
@@ -553,7 +1819,20 @@ test('Astra · nom local, plan exact, accord unique de l’onglet, relecture pui
   assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
   assert.equal(writes(f).length, 1)
   f.state.cfg.cores = 3
-  f.body.live.previous = 121
+  const { turns } = await (
+    await f.send('assistant/memory', { version: f.body.version, scope: f.body.scope, action: 'read' })
+  ).json()
+  const ct = turns.at(-1).ct
+  assert.equal(ct.id, 121)
+  assert.match(ct.ref, /^[0-9a-f]{64}$/)
+  assert.deepEqual(Object.keys(ct).sort(), ['id', 'ref'])
+  f.body.live.previous = ct.id
+  f.body.live.previousRef = 'a'.repeat(64)
+  assert.equal(
+    (await propose(f, 'resource', { ...ram, target: '@previous' })).result.error,
+    'unknown_target',
+  )
+  f.body.live.previousRef = ct.ref
   f.body.question = 'Et donne-lui aussi deux cœurs supplémentaires.'
   const second = await propose(f, 'resource', {
     target: '@previous',
@@ -563,6 +1842,7 @@ test('Astra · nom local, plan exact, accord unique de l’onglet, relecture pui
   })
   assert.deepEqual(second.plan.changes, [{ field: 'cores', before: 3, after: 5 }])
   assert.deepEqual(second.result.observed, { cores: 5 })
+  assert.ok(!JSON.stringify(f.mock.requests).includes(ct.ref))
   assert.match(f.mock.requests.at(-1).input[0].content, /"previous":\{"kind":"CT","id":121/)
   const entries = (await f.request('activity')).json.items
   assert.deepEqual(
@@ -576,7 +1856,9 @@ test('Astra · nom local, plan exact, accord unique de l’onglet, relecture pui
   const memory = await (
     await f.send('assistant/memory', { version: f.body.version, scope: f.body.scope, action: 'read' })
   ).json()
-  assert.equal(memory.turns.length, 2)
+  assert.equal(memory.turns.length, 3)
+  assert.equal(memory.turns[1].ct, undefined)
+  assert.deepEqual(memory.turns[2].ct, ct)
   assert.ok(!JSON.stringify(memory).includes(plan.token))
   assert.doesNotMatch(JSON.stringify(memory), /function_call|stages|observed/)
 })

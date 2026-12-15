@@ -154,6 +154,10 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
       lock()
       db.close()
     },
+    // Polling the local checklist must not open the vault or extend its lease.
+    readiness(tab) {
+      return { exists: !!current(), expires: active(tab) ? expires : null }
+    },
     status(tab) {
       const unlocked = active(tab)
       return {

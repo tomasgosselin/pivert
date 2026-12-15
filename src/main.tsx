@@ -611,14 +611,8 @@ function App() {
     bridge?.postMessage(library.dirty ? 'dirty' : 'saved')
   }, [library.dirty])
   const fleet = page === 'projects'
-  const chatBoard =
-    demo ||
-    fleet ||
-    library.empty ||
-    page === 'ssh' ||
-    (personal(page) && (page !== 'containers' || !activeHost.profile?.access))
-      ? null
-      : board
+  // Navigation changes the page in the optional activity, never the active host.
+  const chatBoard = demo || library.empty ? null : board
   const chatGuest =
     popup?.type === 'guest'
       ? popup.id
@@ -863,6 +857,7 @@ function App() {
               selectedId={chatGuest}
               project={activeHost.project}
               hostKey={activeHost.profile?.hostKey}
+              host={demo ? undefined : activeHost}
               activity={activityFor(
                 page,
                 chatBoard,

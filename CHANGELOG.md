@@ -1,5 +1,45 @@
 # Journal des versions de PiVErt
 
+## 2.5.19
+
+- **Astra retrouve les passages manquants.** Si l’aperçu d’une sortie SSH ne suffit pas, Astra peut rechercher du texte et lire les pages utiles pendant la demande. Elle utilise la copie filtrée de la commande ou de son contrôle, sans relancer la commande.
+- **Relecture visible dans la discussion.** Déplie la relecture pour voir les passages transmis. Le réglage de partage existant s’applique. Toute nouvelle commande attend ton accord.
+
+## 2.5.18
+
+- **Astra analyse les résultats SSH.** Après ton clic, elle reçoit les extraits filtrés des sorties et des erreurs des commandes et des contrôles. Tu peux consulter les données transmises et retirer ce partage dans **Accès et analyse**.
+- **Suite dans la discussion.** Si un résultat appelle une autre intervention, Astra peut adapter le plan dans le même échange. Tu vois chaque nouvelle commande et tu valides la suite séparément. Les résultats des étapes précédentes restent visibles.
+
+## 2.5.17
+
+- **Commandes SSH dans Astra.** Quand l’API ne suffit pas ou que tu demandes une intervention SSH, Astra peut proposer des commandes sur le nœud connecté. Le plan montre le compte, les commandes exactes, leurs effets et les contrôles. Un clic sur **Appliquer** autorise cette séquence une fois.
+- **Vérification.** PiVErt vérifie le serveur par SSH, exécute les étapes dans l’ordre et s’arrête au premier échec ou résultat inattendu. Les sorties restent dans l’onglet local. Le journal conserve les états et les codes de retour.
+
+## 2.5.16
+
+- **Astra utilise l’API native de Proxmox.** Elle découvre les méthodes et leurs paramètres sur le serveur connecté, y compris pour des opérations sans fonction dédiée dans PiVErt.
+- **Un accord par plan.** Les effets, les appels et les contrôles apparaissent ensemble dans la discussion. PiVErt vérifie les valeurs relues et suit les tâches asynchrones. Un échec arrête la suite du plan natif, sans annuler les étapes déjà réalisées.
+- **Accès.** Un retrait du partage dans un autre onglet invalide aussi les demandes d’approbation encore ouvertes pour ce profil.
+- **Demandes successives.** Tu peux rédiger la suite pendant l’actualisation qui suit une opération. PiVErt signale la lecture en cours et réactive l’envoi dès que le nouvel inventaire est prêt.
+
+## 2.5.15
+
+- **Astra et Proxmox.** Astra peut préparer plusieurs changements sur le nœud, les CT et les VM dans un seul plan. PiVErt présente les valeurs avant et après, attend ton accord, applique puis vérifie chaque ressource. En cas d’échec, le journal indique les modifications rétablies et celles qui restent à vérifier.
+- **Choix de partage.** Le premier envoi propose les accès directement dans la discussion. PiVErt mémorise le choix pour le profil SSH et la session ChatGPT. Tu peux le modifier ou le retirer dans **Accès et analyse**.
+- **Lecture SSH.** Une barre animée et le temps écoulé restent visibles pendant la collecte.
+
+## 2.5.14
+
+- **Compatibilité OPNsense 26.7.** Astra recoupe les affectations avec la vue d’ensemble lorsque le contrôle des changements en attente manque sur l’ancienne API. Les adresses du WAN et du LAN restent consultables même si la liste des passerelles est vide.
+- **Diagnostic local.** Dans Accès et analyse, **Vérifier l’API OPNsense** distingue une fonction absente, un accès refusé, une configuration incohérente et une passerelle manquante. Les cartes optionnelles sans bridge sont identifiées séparément dans Astra.
+- **Migration.** En compatibilité, les écritures OPNsense sont bloquées. Un plan Proxmox seul requiert des IPv4 et une passerelle déjà conformes. Les lectures ont été contrôlées avec les réponses d’un routeur 26.7 réel. Les modifications et restaurations ont été testées sur des équipements simulés.
+
+## 2.5.13
+
+- **Astra garde le fil.** Les pages et onglets d’une même session partagent la discussion du nœud actif. Les relances reprennent jusqu’à six échanges compatibles en mode éco et dix en mode détaillé. Les droits, les relevés détaillés et les validations restent propres à l’onglet.
+- **Accès et analyse.** Le panneau réunit ChatGPT, le déverrouillage du coffre, SSH, la source OPNsense et les choix de partage. L’analyse réseau locale peut précéder l’envoi. PiVErt regroupe les demandes de modèles et parallélise les lectures de l’inventaire SSH.
+- **Actions à approuver.** Astra peut préparer une mise à jour APT, un bridge privé à activer dans Proxmox ou une migration IPv4 coordonnée d’OPNsense et de CT compatibles. Les contrôles et les tentatives de restauration réseau figurent dans Activité. Les essais de cette version ont utilisé des hôtes et des API simulés.
+
 ## 2.5.12
 
 - **Astra dans PiVErt.** Astra garde la même identité dans toutes les conversations. Elle connaît le rôle de SSH pour Proxmox et celui de l’API REST pour OPNsense. Elle distingue les fonctions intégrées, les outils autorisés et les observations obtenues.

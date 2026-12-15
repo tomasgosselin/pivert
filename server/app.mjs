@@ -147,6 +147,7 @@ export function makeServer({
         req.url === '/api/inventory' ||
         (openChatGPT && req.url === '/api/assistant/connect') ||
         req.url === '/api/assistant/investigate' ||
+        req.url === '/api/assistant/sharing' ||
         req.url.startsWith('/api/ssh/') ||
         req.url.startsWith('/api/opnsense/') ||
         req.url === '/api/updates'
@@ -185,7 +186,8 @@ export function makeServer({
           ssh && req.url === '/api/assistant/investigate'
             ? ssh.reader.bind(ssh, req.headers['x-pivert-tab'])
             : undefined
-        return await assistant(req, res, origin, json, personal ? openChatGPT : undefined, read)
+        const sharing = ssh && ssh.sharing.bind(ssh, req.headers['x-pivert-tab'])
+        return await assistant(req, res, origin, json, personal ? openChatGPT : undefined, read, sharing)
       } catch {
         if (!res.headersSent) return json(500, { error: 'Assistant indisponible.' })
         return res.end()

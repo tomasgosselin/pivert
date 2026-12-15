@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
+import threading
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('releve', Path(__file__).resolve().parents[1] / 'scripts/releve.py')
@@ -11,6 +12,21 @@ spec.loader.exec_module(releve)
 
 
 class CollectorTest(unittest.TestCase):
+    def test_live_parallel_bounded_and_ordered(self):
+        batch = threading.Barrier(4, timeout=3)
+        def fake(path, *args):
+            if path == '/cluster/resources':
+                return [{'type': 'node', 'node': 'pve'}] + [
+                    {'type': 'lxc', 'node': 'pve', 'vmid': i} for i in range(108, 100, -1)]
+            if path.endswith('/config'):
+                batch.wait()
+                return {'net0': 'name=eth0,bridge=vmbr0,ip=dhcp'}
+            raise PermissionError()
+        with patch.object(releve, 'get', side_effect=fake), patch.object(releve, 'read_command', side_effect=PermissionError()):
+            result = releve.collect(live=True)
+        self.assertEqual([g['id'] for g in result['guests']], list(range(108, 100, -1)))
+        self.assertEqual(result['live']['ports']['103']['net0']['configured'], 'dhcp')
+
     def test_only_projected_values(self):
         def fake(args, **opts):
             if args == ['/usr/sbin/iptables-save']:

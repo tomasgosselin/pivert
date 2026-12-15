@@ -48,6 +48,7 @@ export async function ctFixture(options) {
   const reply = (cmd, input) => {
     if (cmd === reportCommand && !state.restricted && state.detailed)
       return [JSON.stringify(state.detailed)]
+    if (state.apiDown && cmd.startsWith('/usr/bin/pvesh ')) return ['', 1]
     if (cmd === command || cmd === reportCommand || state.restricted)
       return [
         JSON.stringify([

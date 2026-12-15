@@ -14,6 +14,7 @@ import {
 } from '../src/assistant-data.ts'
 import { rememberSeconds } from './assistant-store.mjs'
 import { astra } from './astra.mjs'
+import { validRouter } from './networks.mjs'
 import { SshError } from './ssh-keys.mjs'
 import { authorization, opaque, openAI, PublicError, ExpiredSession } from './openai.mjs'
 
@@ -58,7 +59,7 @@ async function read(req) {
   const chunks = []
   let length = 0
   for await (const chunk of req) {
-    if ((length += chunk.length) > 192 * 1024)
+    if ((length += chunk.length) > 512 * 1024)
       throw new PublicError('Message volumineux. Réduis le contexte.', 413)
     chunks.push(chunk)
   }
@@ -133,16 +134,55 @@ export function makeAssistant({ provider = openAI(), registration = registration
     sessions.set(key, s)
   }
   function readThread(key, s, scope) {
-    return (s.persisted ? storage.read(key, scope) : s.threads?.get(scope)) ?? { turns: [], start: 0 }
+    const thread = (s.persisted ? storage.read(key, scope) : s.threads?.get(scope)) ?? {
+      turns: [],
+      start: 0,
+    }
+    thread.revision ??= thread.turns.length ? 'legacy-' + thread.turns.at(-1).at : ''
+    return thread
   }
   function writeThread(key, s, scope, thread) {
+    thread.revision = randomUUID()
     if (s.persisted) return storage.write(key, scope, thread)
     s.threads ??= new Map()
     s.threads.delete(scope)
     s.threads.set(scope, thread)
     if (s.threads.size > 16) s.threads.delete(s.threads.keys().next().value)
   }
-  async function handler(req, res, origin, json, openChatGPT, reader) {
+  function preferences(key, s, source, body) {
+    if (!source) throw new PublicError('Accès privé requis.', 403)
+    const { profile, ct } = source
+    const current = s.persisted ? storage.sharing(key, profile) : s.sharing?.get(profile)
+    const { choice } = body
+    if (choice === undefined) {
+      if (!current) return { revision: '' }
+      if (current.choice.only && ct(current.choice.only) !== current.target)
+        return { revision: current.revision }
+      return { revision: current.revision, choice: current.choice }
+    }
+    if (body.revision !== (current?.revision ?? ''))
+      throw new PublicError('Le partage a changé dans une autre fenêtre. Vérifie les accès.', 409)
+    if (
+      !choice ||
+      typeof choice !== 'object' ||
+      !['enabled', 'plans', 'addresses', 'names'].every((k) => typeof choice[k] === 'boolean') ||
+      (choice.sshOutput !== undefined && typeof choice.sshOutput !== 'boolean') ||
+      !validRouter(choice.router) ||
+      (choice.only !== undefined && (!ct(choice.only) || choice.router !== undefined)) ||
+      Object.keys(choice).some(
+        (k) => !['enabled', 'plans', 'addresses', 'names', 'only', 'router', 'sshOutput'].includes(k),
+      )
+    )
+      throw new PublicError('Choix de partage invalide.')
+    const value = { choice, revision: randomUUID(), target: ct(choice.only) }
+    if (s.persisted) storage.sharing(key, profile, value)
+    else {
+      s.sharing ??= new Map()
+      s.sharing.set(profile, value)
+    }
+    return { choice, revision: value.revision }
+  }
+  async function handler(req, res, origin, json, openChatGPT, reader, sharing) {
     const cookieName = 'pve_manager_' + (openChatGPT ? 'desktop' : new URL(origin).port)
     let key = req.headers.cookie
       ?.split(/;\s*/)
@@ -382,6 +422,14 @@ export function makeAssistant({ provider = openAI(), registration = registration
         return json(200, { revoked: await revoked })
       }
       if (s.persisted) touch(key, s)
+      if (path === 'sharing') {
+        const source = sharing?.(body.access)
+        const settings = preferences(key, s, source, body)
+        // A pending review in a second tab must not survive revocation.
+        // An operation already approved finishes its local checks in Activity.
+        if (body.choice && s.requestProfile === source.profile) s.request?.abort()
+        return json(200, settings)
+      }
       if (path === 'welcome') {
         s.showWelcome = false
         return json(200, { ok: true })
@@ -406,18 +454,48 @@ export function makeAssistant({ provider = openAI(), registration = registration
         return json(200, thread)
       }
       if (path === 'models') {
-        s.models = await provider.models(s.account)
+        if (body.refresh || !s.models || s.listedAt + 300000 < Date.now()) {
+          s.listing ??= provider
+            .models(s.account)
+            .then((models) => {
+              s.models = models
+              s.listedAt = Date.now()
+            })
+            .finally(() => {
+              s.listing = undefined
+            })
+          await s.listing
+        }
         return json(200, { models: s.models })
       }
       const live = path === 'investigate' ? body.live : undefined
       if (path !== 'ask' && !live) throw new PublicError('Action inconnue.', 404)
       if (path === 'ask' && body.live !== undefined) throw new PublicError('Accès privé requis.', 403)
+      const source = live && sharing?.(live.access)
+      if (live && sharing) {
+        const { choice, revision } = preferences(key, s, source, {})
+        if (
+          (revision || body.sharingRevision !== undefined) &&
+          (!choice?.enabled ||
+            body.sharingRevision !== revision ||
+            (live.sshOutput === true && choice.sshOutput === false) ||
+            ['names', 'addresses', 'plans', 'only', 'router'].some((k) => live[k] !== choice[k]))
+        )
+          throw new PublicError('Le partage a changé. Vérifie les accès avant de renvoyer.', 409)
+      }
       if (s.request) throw new PublicError('Une réponse est déjà en cours.', 409)
       const input = askPayload(body, s)
+      if (
+        body.scope &&
+        body.revision !== undefined &&
+        body.revision !== readThread(key, s, body.scope).revision
+      )
+        throw new PublicError('Le fil a changé dans un autre onglet. Relis-le avant de renvoyer.', 409)
       if (live?.only !== undefined && (input.context || input.activity))
         throw new PublicError('Partage incompatible avec la lecture limitée à un CT.', 403)
       const controller = new AbortController()
       s.request = controller
+      s.requestProfile = source?.profile
       const stream = (event) => {
         if (res.destroyed || res.writableEnded) return
         if (!res.headersSent)
@@ -425,9 +503,10 @@ export function makeAssistant({ provider = openAI(), registration = registration
         res.write(JSON.stringify(event) + '\n')
       }
       res.once('close', () => controller.abort())
+      let tools
       try {
         let text = ''
-        const tools =
+        tools =
           live &&
           astra(reader, live, (observation) => {
             if (observation.type === 'reset') text = ''
@@ -444,7 +523,9 @@ export function makeAssistant({ provider = openAI(), registration = registration
           tools,
         )
         if (controller.signal.aborted || sessions.get(key) !== s) return res.end()
-        let saved
+        let saved, revision
+        const ct = tools?.reference()
+        const at = Date.now()
         if (body.scope) {
           try {
             const thread = readThread(key, s, body.scope)
@@ -452,24 +533,28 @@ export function makeAssistant({ provider = openAI(), registration = registration
             thread.turns.push({
               question: input.question,
               answer: rememberedAnswer(text),
-              at: Date.now(),
+              at,
               sharing: sharingMode(input.context, input.activity, live),
               activity: input.activity,
+              ct,
             })
             if (thread.turns.length > maxTurns) {
               thread.turns.shift()
               thread.start = Math.max(0, thread.start - 1)
             }
             writeThread(key, s, body.scope, thread)
+            revision = thread.revision
             saved = true
           } catch {
             saved = false
           }
         }
-        stream({ done: true, saved })
+        stream({ done: true, saved, revision, at, ct })
         res.end()
       } finally {
+        tools?.close()
         s.request = null
+        s.requestProfile = undefined
       }
     } catch (error) {
       if (error instanceof ExpiredSession && s?.account && sessions.get(key) === s) {

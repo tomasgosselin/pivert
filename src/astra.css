@@ -13,10 +13,38 @@
   font-size: 17px;
   letter-spacing: -0.02em;
 }
+.astra-api,
+.astra-api section {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.astra-api section {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px;
+  font-size: 12px;
+}
+.astra-api code {
+  white-space: pre-wrap;
+  font-size: 12px;
+}
 .astra-plan p {
   margin: 0;
   font-size: 12.5px;
   color: var(--secondary-text);
+}
+.astra-ssh code {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  font-variant-ligatures: none;
+  user-select: text;
+}
+.astra-ssh section {
+  grid-template-columns: minmax(0, 1fr);
 }
 .astra-plan small,
 .astra-outcome b {
@@ -73,6 +101,7 @@
 }
 .astra-outcome {
   display: grid;
+  overflow-wrap: anywhere;
   gap: 7px;
   padding-block: 4px;
   min-width: 0;
@@ -210,6 +239,7 @@
   text-align: left;
 }
 .astra-access span {
+  flex: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -217,6 +247,80 @@
 .astra-access small {
   flex-shrink: 0;
   font-size: 11px;
+}
+.astra-access span small {
+  display: block;
+  margin-top: 3px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--secondary-text);
+}
+.astra-checklist {
+  padding: 12px 14px;
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.astra-checklist > .actions {
+  justify-content: space-between;
+}
+.astra-router-facts {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent-line);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.astra-router-facts small {
+  word-break: normal;
+  color: var(--secondary-text);
+}
+.astra-router-facts[data-blocked='true'] {
+  border-color: var(--warning-line);
+  background: var(--warning-soft);
+}
+.astra-router-facts[data-blocked='true'] > b:last-child {
+  color: var(--warning);
+}
+.astra-requirement {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.astra-requirement > svg {
+  flex: none;
+  color: var(--muted);
+}
+.astra-requirement[data-ok='true'] > svg {
+  color: var(--accent-text);
+}
+.astra-requirement > div {
+  flex: 1;
+}
+.astra-requirement small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.astra-unlock {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.astra-unlock input {
+  flex: 1 1 130px;
+  min-width: 0;
 }
 .astra-consent .ai-check {
   align-items: flex-start;

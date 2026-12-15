@@ -116,6 +116,7 @@ export async function fakeOpenAI() {
       return config.respond(body, opts.signal)
     assert.equal(body.tools, undefined)
     assert.ok(body.input.every((i) => i.role === 'user' || i.role === 'assistant'))
+    if (config.chat) return config.chat(body, opts.signal)
     const chunks = [
       { type: 'response.output_text.delta', delta: '**Proposition**\n' },
       {

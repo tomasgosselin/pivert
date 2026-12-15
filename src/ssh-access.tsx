@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { l } from './locale.ts'
 import { inventoryCommand, reportCommand } from './host.ts'
+import { InventoryProgress } from './InventoryProgress.tsx'
 import collector from '../scripts/releve.py?raw'
 import { Notice, useUI } from './ui.tsx'
 import {
@@ -716,14 +717,17 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
           <code>{detailed ? reportCommand : inventoryCommand}</code>
         </div>
         <button form="ssh-connect" className="primary" type="submit" disabled={!ready || !!adding}>
-          {busy ? <RefreshCw size={16} /> : <Check size={16} />}
+          {busy ? <RefreshCw className="spin" size={16} /> : <Check size={16} />}
           {busy
-            ? l('Vérification…', 'Checking…')
+            ? busy === 'inventory'
+              ? l('Lecture des CT et VM…', 'Reading CTs and VMs…')
+              : l('Vérification…', 'Checking…')
             : method === 'once'
               ? l('Lire l’inventaire', 'Read inventory')
               : l('Connecter le nœud', 'Connect node')}
         </button>
       </div>
+      {busy === 'inventory' && <InventoryProgress />}
     </fieldset>
   )
 }

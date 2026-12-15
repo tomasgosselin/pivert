@@ -143,7 +143,7 @@ try {
   assert.equal(await share.isChecked(), false)
   await share.check()
   await page.getByLabel(/Inclure les noms du nœud/).check()
-  assert.ok(await page.locator('.astra-consent select').evaluate((s) => s.clientHeight < 50))
+  assert.ok(await page.locator('.astra-checklist select').evaluate((s) => s.clientHeight < 50))
   await photo('sharing')
   await click('Envoyer avec lecture')
   await done(1)
@@ -157,9 +157,11 @@ try {
   await share.uncheck()
   await click('Terminé')
   await ask('Et combien de cartes ?')
-  // Changing consent starts a new thread and prevents reusing the IP-bearing answer.
+  // Keep the prior answer on screen but never resend it without consent.
   await page.getByText('CT 121 · deux interfaces', { exact: true }).waitFor()
-  await done(1)
+  await done(2)
+  assert.equal(await page.locator('.ai-question').count(), 2)
+  assert.match(await page.locator('.ai-turn .ai-text').first().innerText(), /10\.0\.2\.23/)
   assert.doesNotMatch(
     JSON.stringify(f.mock.requests.slice(2)),
     /10\.0\.2\.|10\.1\.1\.|aa:bb:|2001:db8|private-setting|cipassword|demo\.invalid/,

@@ -49,6 +49,10 @@ export function assistantStore(directory = dataDir()) {
       CREATE TABLE IF NOT EXISTS threads (
         id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
         scope TEXT NOT NULL, updated INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(id,scope)
+      );
+      CREATE TABLE IF NOT EXISTS sharing (
+        id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        profile TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(id,profile)
       );`)
     connection = sql
     return sql
@@ -103,6 +107,19 @@ export function assistantStore(directory = dataDir()) {
     },
     forget(key) {
       db().prepare('DELETE FROM sessions WHERE id=?').run(digest(key))
+    },
+    sharing(key, profile, value) {
+      const context = 'sharing/' + profile
+      if (value) {
+        db()
+          .prepare('INSERT OR REPLACE INTO sharing VALUES(?,?,?)')
+          .run(digest(key), profile, seal(key, value, context))
+        return value
+      }
+      const row = db()
+        .prepare('SELECT payload FROM sharing WHERE id=? AND profile=?')
+        .get(digest(key), profile)
+      return row && open(key, row.payload, context)
     },
     read(key, scope) {
       const row = db()

@@ -6,6 +6,7 @@ import {
   type Review,
   operations,
   privateRequest,
+  sshMessage,
   launched,
 } from './ssh-client.ts'
 import { MoveInfo, MoveResult, moveLabel } from './MoveInfo.tsx'
@@ -42,6 +43,30 @@ export { label as operationLabel, warning as operationWarning, reason as operati
 function label(key: string) {
   const values: Record<string, string> = {
     settings: l('Modifier les ressources', 'Change resources'),
+    proxmox_config: l('Modifier la configuration Proxmox', 'Change Proxmox configuration'),
+    proxmox_api: l('Opérations de l’API Proxmox', 'Proxmox API operations'),
+    ssh_commands: l('Commandes SSH sur le nœud', 'SSH commands on the node'),
+    host_bridge: l('Préparer un bridge privé sur l’hôte', 'Stage a private host bridge'),
+    router_migration: l('Migrer OPNsense et ses CT', 'Migrate OPNsense and its CTs'),
+    router_interfaces: l(
+      'Configurer les IP et la passerelle dans OPNsense',
+      'Configure IPs and the gateway in OPNsense',
+    ),
+    router_cards: l(
+      'Raccorder les cartes de la VM et vérifier les accès',
+      'Connect VM adapters and check access',
+    ),
+    router_cts: l(
+      'Raccorder les CT et tester leur passerelle en marche',
+      'Connect CTs and test the gateway on running CTs',
+    ),
+    update: l('Mettre à jour les paquets du CT', 'Update CT packages'),
+    packages: l('Paquets APT', 'APT packages'),
+    apt_index: l(
+      'Actualiser les index et comparer les versions',
+      'Refresh indexes and compare versions',
+    ),
+    apt_upgrade: l('Mettre à niveau les paquets approuvés', 'Upgrade approved packages'),
     move: l('Déplacer entre zones', 'Move between zones'),
     move_stage: l('Préparer les règles désactivées', 'Stage disabled rules'),
     move_nic: l('Changer la carte et son adressage', 'Change NIC and addressing'),
@@ -120,6 +145,8 @@ function label(key: string) {
   return values[key] ?? key
 }
 function stage(action: string, key: string) {
+  if (action === 'ssh_commands' && key === 'checks')
+    return l('Vérifier le serveur et le profil SSH', 'Check the server and SSH profile')
   if (action === 'deploy' || action === 'retry') return stepNames()[key] ?? key
   return label(key === 'execute' ? action : key)
 }
@@ -176,6 +203,36 @@ export function PlanStages({ plan }: { plan: Plan }) {
   )
 }
 function warning(action: string, changes: Field[] = []) {
+  if (action === 'ssh_commands')
+    return l(
+      '« Appliquer » exécute les commandes et les contrôles ci-dessus avec les droits de ce compte. Au premier échec, PiVErt s’arrête. Les changements effectués restent en place.',
+      'Apply runs the commands and checks above with this account’s privileges. PiVErt stops at the first failure. Changes already made remain in place.',
+    )
+  if (action === 'proxmox_api')
+    return l(
+      'PiVErt exécute ces appels dans l’ordre et vérifie chaque étape. En cas d’échec, il s’arrête. Les changements effectués restent en place.',
+      'PiVErt runs these requests in order and checks each step. On failure it stops. Changes already made remain in place.',
+    )
+  if (action === 'proxmox_config')
+    return l(
+      'PiVErt vérifie chaque modification et tente de restaurer les précédentes en cas d’échec. Une coupure peut empêcher la restauration. Les contrôles portent sur la configuration Proxmox.',
+      'PiVErt checks each change and tries to roll back earlier changes on failure. Disconnection can prevent recovery. Checks cover Proxmox configuration.',
+    )
+  if (action === 'host_bridge')
+    return l(
+      'Configuration en attente, sans port physique ni adresse. Vérifie et applique le changement dans Proxmox pour activer le bridge. PiVErt ne recharge pas le réseau de gestion.',
+      'Staged configuration without physical ports or addresses. Review and apply in Proxmox to activate the bridge. PiVErt does not reload the management network.',
+    )
+  if (action === 'router_migration')
+    return l(
+      'Une coupure est possible. Les IP de gestion Proxmox, règles et NAT restent inchangés. Le plan conserve les IP statiques et le mode DHCP des CT. Il vérifie SSH, l’API et la passerelle des CT déplacés en marche. L’accès Internet et la console sur le port 8006 restent à tester. En cas d’échec, PiVErt tente de restaurer les changements en sens inverse. Une rupture d’accès, un arrêt de PiVErt ou une modification concurrente peut empêcher ce retour.',
+      'An outage is possible. Proxmox management IPs, rules and NAT stay unchanged. CTs keep static IPs or DHCP. The plan checks SSH, the API and the gateway of moved running CTs. Internet access and the web console on port 8006 need separate tests. On failure PiVErt tries to restore changes in reverse order. Access loss, closing PiVErt or concurrent edits can prevent recovery.',
+    )
+  if (action === 'update')
+    return l(
+      'PiVErt actualise les index. Si la liste ou les versions changent, l’installation attendra un nouveau plan. Certains services peuvent redémarrer. Prévois une sauvegarde. Aucun redémarrage du CT ni retour arrière automatique.',
+      'PiVErt refreshes indexes. If packages or versions change, installation requires a new plan. Services may restart. Make a backup first. No CT reboot or automatic rollback.',
+    )
   if (action === 'move')
     return l(
       'En cas d’échec, PiVErt tente de restaurer la carte, les règles et les alias modifiés après relecture. Une écriture concurrente ou une perte de liaison peut empêcher cette restauration. Pas de transaction atomique.',
@@ -303,12 +360,34 @@ function warning(action: string, changes: Field[] = []) {
   )
 }
 function reason(e: Pick<Entry, 'error' | 'detail'>) {
+  if (e.error?.startsWith('router_') || e.error?.startsWith('pve_') || e.error?.startsWith('packages'))
+    return sshMessage(e.error)
   const messages: Record<string, string> = {
     denied: l(
       'Accès refusé. Vérifie les droits du compte.',
       'Permission denied. Check account permissions.',
     ),
     space: l('Espace libre insuffisant.', 'Not enough free space.'),
+    ssh_target: l(
+      'PiVErt n’a pas pu identifier le nœud par SSH.',
+      'PiVErt could not identify the node over SSH.',
+    ),
+    ssh_command: l(
+      'La commande SSH a échoué. Vérifie les changements éventuels.',
+      'SSH command failed. Check for possible changes.',
+    ),
+    ssh_verify: l(
+      'La commande a terminé. Le contrôle SSH a échoué.',
+      'The command completed. The SSH check failed.',
+    ),
+    ssh_output_limit: l(
+      'La collecte SSH a atteint 8 Mio. La fin de la sortie et le résultat restent inconnus.',
+      'SSH capture reached 8 MiB. The end of the output and the outcome are unknown.',
+    ),
+    ssh_mismatch: l(
+      'Le résultat du contrôle diffère de la valeur attendue.',
+      'The check returned a different value than expected.',
+    ),
     command: l(
       'Une commande requise est indisponible sur ce système.',
       'Required command unavailable on this system.',
@@ -398,7 +477,7 @@ function RecordView({ entry: e }: { entry: Entry }) {
       )}
       {(e.cleanup === false || e.stopFailed) && (
         <Notice error>
-          {e.action === 'move'
+          {e.action === 'move' || e.action === 'router_migration'
             ? l(
                 'Restauration incomplète. Contrôle les éléments signalés et les adresses actives de la carte.',
                 'Incomplete recovery. Check flagged items and live IPs.',

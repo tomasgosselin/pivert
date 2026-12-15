@@ -3,11 +3,13 @@ import { SshError, requireValue as check } from './ssh-keys.mjs'
 import { checkGuestAction, guestAction, validateEdit } from './guests.mjs'
 import { checkAction, manage } from './containers.mjs'
 import { checkProvision } from './provision.mjs'
+import { inspectUpdate } from './ct-update.mjs'
 
 const power = ['start', 'shutdown', 'reboot']
 const actions = {
   guest: [
     ...power,
+    'update',
     'settings',
     'network',
     'snapshot',
@@ -56,7 +58,7 @@ export function validateInput(family, input, reading) {
 }
 
 export function resources(reading, body) {
-  const keys = [reading.profile.hostKey + '/' + body.id]
+  const keys = [reading.profile.hostKey + '/' + (body.id ?? 'node')]
   if (body.action === 'clone') keys.push(reading.profile.hostKey + '/' + body.newId)
   if (body.action === 'opnKey' || body.action === 'opnAgent') keys.push('opnsense')
   return keys
@@ -95,7 +97,13 @@ export async function inspect(client, reading, current, family, body) {
     guard.digest = cfg.digest
     guard.state = cfg.state
   }
-  if (power.includes(action)) {
+  if (action === 'update') {
+    check(cfg.state === 'running', 'state')
+    guard.update = await inspectUpdate(client, id)
+    view.packages = guard.update.packages
+    change('packages', 0, view.packages.length)
+    view.stages = ['checks', 'apt_index', 'apt_upgrade', 'verify']
+  } else if (power.includes(action)) {
     check(cfg.state === (action === 'start' ? 'stopped' : 'running'), 'state')
     change('state', cfg.state, action === 'shutdown' ? 'stopped' : 'running')
   } else if (action === 'settings' || action === 'network') {

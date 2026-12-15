@@ -24,15 +24,18 @@ import {
 } from 'lucide-react'
 import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
 import { ask, failure, useChatGPT } from './chatgpt.ts'
-import { NetworkSource } from './LiveNetworks.tsx'
 import { Trace, CtReview, type Observation } from './Astra.tsx'
-import { moved, type Plan } from './ssh-client.ts'
+import { launched, moved, type Plan } from './ssh-client.ts'
+import { AccessChecklist, accessTitle, useReadiness, useSharing } from './AstraAccess.tsx'
+import { NetworkSource } from './LiveNetworks.tsx'
 import { useMemory } from './assistant-memory.ts'
 import { language, l, locale } from './locale.ts'
 import {
   maxContext,
   contextPayload,
   maxHistory,
+  compatibleSharing,
+  excerpt,
   maxQuestion,
   proposal,
   snapshot,
@@ -51,6 +54,7 @@ type Props = {
   close: () => void
   source: Source
   project?: string
+  host?: import('./useHost.tsx').Host
   hostKey?: string
   access?: string
   selectedId?: number
@@ -240,6 +244,7 @@ export default function Assistant({
   source,
   update,
   project,
+  host,
   hostKey,
   activity,
   access,
@@ -253,16 +258,17 @@ export default function Assistant({
   const scroll = useRef<HTMLDivElement>(null)
   const request = useRef<AbortController | null>(null)
   const [observations, observe] = useState<Observation[]>([])
-  const [enabled, enable] = useState(false)
-  const [plans, allowPlans] = useState(true)
   const [pending, review] = useState<Plan>()
-  const revision = useRef<{ prompt: string; access?: string; token: string; ready?: boolean }>(undefined)
+  const revision = useRef<{
+    prompt: string
+    access?: string
+    grant?: string
+    token: string
+    ready?: boolean
+  }>(undefined)
   const settled = useRef(false)
-  const [reviewed, markReviewed] = useState(false)
-  const [only, restrict] = useState<number>()
-  const [guestNames, includeGuestNames] = useState(false)
-  const [addresses, shareAddresses] = useState(false)
-  const [router, selectRouter] = useState('')
+  const [firstChoice, askChoice] = useState(false)
+  const [sendPreset, setSendPreset] = useState(false)
   const [inspection, selectInspection] = useState<number>()
   const [preview, showPreview] = useState(false)
   const [attach, share] = useState(false)
@@ -275,6 +281,7 @@ export default function Assistant({
   const [shareActivity, track] = useState(false)
   const [simulations, log] = useState<ActivityEvent[]>([])
   const [question, write] = useState('')
+  const [beforeConnection, offerQuestion] = useState('')
   const [working, run] = useState(false)
   const [partial, stream] = useState('')
   const [error, warn] = useState('')
@@ -294,6 +301,7 @@ export default function Assistant({
     ])
   }, [board?.report, !!source, project, hostKey, !!access])
   const lastVersion = useRef<string | undefined>(undefined)
+  const lastScope = useRef(scope)
   const active = session?.enabled
   const thread = useMemory(scope, active ? session.version : undefined)
   const turns = thread.turns.slice(thread.start)
@@ -309,8 +317,17 @@ export default function Assistant({
         events: [...activity.events, ...simulations].sort((a, b) => b.at - a.at).slice(0, 8),
       }
     : undefined
-  const selectedGuest = board?.report.guests.find((g) => g.id === selectedId)
   const canRead = !!access && board?.origin === 'ssh' && !board.report.sample
+  const refreshing = canRead && (host?.syncing || host?.busy)
+  const permissions = useSharing(active ? session.version : undefined, canRead ? access : undefined)
+  const { enabled, plans, names: guestNames, addresses, router = '', only } = permissions.choice
+  const shareOutput = permissions.choice.sshOutput !== false
+  const selectRouter = (id: string) => permissions.change({ router: id || undefined })
+  // Keep the explicit CT restriction while navigating pages without a selection.
+  const selectedGuest = board?.report.guests.find((g) => g.id === (selectedId ?? only))
+  const checklist = host && launched && auth.chatGPT
+  const readiness = useReadiness(!!checklist && open, access, router, preview)
+  const blocked = canRead && !!readiness.state && readiness.state.ssh !== 'ready'
   const restricted = only !== undefined && only !== selectedGuest?.id
   const live: LiveRequest | undefined =
     canRead && access && enabled && !restricted
@@ -323,16 +340,20 @@ export default function Assistant({
           router: only === undefined ? router || undefined : undefined,
           only,
           plans,
+          sshOutput: plans && only === undefined && shareOutput ? true : undefined,
         }
       : undefined
   const sharing = sharingMode(context, shared, live)
-  const compatible = turns.filter((t) => t.sharing === sharing)
-  const limit = eco ? 1 : maxHistory / 2
+  const compatible = turns.filter((t) => compatibleSharing(t.sharing, sharing))
+  const excluded = turns.at(-1) && turns.at(-1) !== compatible.at(-1)
+  const limit = eco ? 6 : maxHistory / 2
   const recent = compatible.slice(-limit)
   const best =
     !live && follow && recall && question.trim()
       ? similarTurn(
-          thread.turns.slice(archives ? 0 : thread.start).filter((t) => t.sharing === sharing),
+          thread.turns
+            .slice(archives ? 0 : thread.start)
+            .filter((t) => compatibleSharing(t.sharing, sharing)),
           question,
           shared,
         )
@@ -349,18 +370,14 @@ export default function Assistant({
             ? 'Past PiVErt activity (JSON)\n' + JSON.stringify(t.activity) + '\n' + t.question
             : t.question,
         },
-        { role: 'assistant', content: t.answer.slice(0, eco ? 1500 : 6000) },
+        { role: 'assistant', content: excerpt(t.answer, eco ? 1500 : 6000) },
       ])
     : []
-  const lastCt = follow && live?.plans ? recent.at(-1)?.ct : undefined
+  const lastCt = follow && !excluded && live?.plans ? recent.at(-1)?.ct : undefined
   const previous =
     lastCt &&
     board?.report.guests.some(
-      (g) =>
-        g.kind === 'CT' &&
-        g.id === lastCt.id &&
-        g.name === lastCt.name &&
-        (only === undefined || g.id === only),
+      (g) => g.kind === 'CT' && g.id === lastCt.id && (only === undefined || g.id === only),
     )
       ? lastCt.id
       : undefined
@@ -426,6 +443,10 @@ export default function Assistant({
         ]
 
   function reset() {
+    revision.current = undefined
+    askChoice(false)
+    permissions.clear()
+    offerQuestion('')
     request.current?.abort()
     request.current = null
     review(undefined)
@@ -454,17 +475,20 @@ export default function Assistant({
       )
     )
       return
-    if (await thread.change(action)) reset()
+    if (await thread.change(action)) {
+      reset()
+    }
   }
   useEffect(() => {
     reset()
-    markReviewed(false)
-    enable(false)
-    allowPlans(true)
-    restrict(undefined)
-    includeGuestNames(false)
-    shareAddresses(false)
-    selectRouter('')
+    // Let the user bring a plain question to the first live host. Never
+    // silently transfer history, grants, or a request from another host.
+    if (lastScope.current === 'general' && canRead && session?.version === lastVersion.current) {
+      const last = turns.at(-1)
+      offerQuestion(question.trim() || (last?.sharing === 'none' ? last.question : ''))
+    }
+    lastScope.current = scope
+    askChoice(false)
     name(false)
     share(!personal)
     track(false)
@@ -478,14 +502,11 @@ export default function Assistant({
       // while the final explanation is still streaming on this same host.
       if (!settled.current) request.current?.abort()
     },
-    [access, selectedId],
+    [access],
   )
   useEffect(() => {
     if (restricted) {
-      markReviewed(false)
-      enable(false)
-      shareAddresses(false)
-      restrict(undefined)
+      if (!settled.current) request.current?.abort()
       selectInspection(undefined)
     }
     if (inspection !== selectedId) selectInspection(undefined)
@@ -493,18 +514,14 @@ export default function Assistant({
   useEffect(() => {
     if (!open) {
       request.current?.abort()
-      shareAddresses(false)
+      askChoice(false)
+      permissions.clear()
     }
   }, [open])
   useEffect(() => {
     if (lastVersion.current && lastVersion.current !== session?.version) {
       reset()
-      markReviewed(false)
-      enable(false)
-      restrict(undefined)
-      includeGuestNames(false)
-      shareAddresses(false)
-      selectRouter('')
+      askChoice(false)
       name(false)
       share(!personal)
       track(false)
@@ -548,13 +565,29 @@ export default function Assistant({
   }, [open, close])
   useEffect(() => {
     const el = scroll.current
-    if (el && pending?.move) {
+    if (
+      el &&
+      (pending?.ssh ||
+        pending?.api ||
+        pending?.move ||
+        pending?.action === 'router_migration' ||
+        pending?.action === 'proxmox_config')
+    ) {
       el.querySelector('.astra-plan')?.scrollIntoView({ block: 'start' })
-    } else if (el && (turns.length || working || error)) el.scrollTop = el.scrollHeight
-  }, [partial, thread.turns, working, error, open, observations, pending])
+    } else if (el && (turns.length || working || error || firstChoice)) el.scrollTop = el.scrollHeight
+  }, [partial, thread.turns, working, error, open, observations, pending, firstChoice, enabled])
   useEffect(() => {
     const el = scroll.current
-    if (!pending || !el || pending.move) return
+    if (
+      !pending ||
+      !el ||
+      pending.ssh ||
+      pending.api ||
+      pending.move ||
+      pending.action === 'router_migration' ||
+      pending.action === 'proxmox_config'
+    )
+      return
     const resize = new ResizeObserver(() => {
       el.scrollTop = el.scrollHeight
     })
@@ -564,27 +597,80 @@ export default function Assistant({
   const pick = (prompt: string) => {
     write(prompt)
     selectInspection(undefined)
-    if (canRead ? !live : source && !attach) showPreview(true)
+    if (!canRead && source && !attach) showPreview(true)
     else field.current?.focus()
   }
   useEffect(() => {
-    if (working || !revision.current) return
+    if (working || !revision.current || refreshing || permissions.busy) return
     const next = revision.current
     revision.current = undefined
-    if (open && next.ready && access === next.access && live?.plans) {
+    // Cancelling a follow-up to revise it may release a deferred inventory
+    // refresh. Only resume with this same profile's unchanged sharing grant.
+    const sameGrant = next.grant && next.grant === permissions.revision
+    if (open && next.ready && (access === next.access || sameGrant) && live?.plans) {
       write(next.prompt)
       if (!busy && !thread.loading && next.prompt.length <= maxQuestion)
         void send(undefined, next.prompt, false, true)
     }
-  }, [working])
-  async function send(event?: FormEvent, direct?: string, fromPreview = false, revised = false) {
+  }, [working, refreshing, permissions.busy, permissions.revision])
+  function dismissSharing() {
+    showPreview(false)
+    askChoice(false)
+    permissions.clear()
+    field.current?.focus()
+  }
+  async function confirmSharing(submit: boolean) {
+    const saved = canRead && active ? await permissions.save() : undefined
+    if (canRead && active && !saved) return
+    showPreview(false)
+    askChoice(false)
+    if (submit) void send(undefined, undefined, true, false, saved)
+  }
+  // Render the explicitly chosen scope before selecting compatible history.
+  useEffect(() => {
+    if (!sendPreset) return
+    setSendPreset(false)
+    if (open && firstChoice && !preview && live?.plans && live.names && live.addresses && !blocked)
+      void confirmSharing(true)
+  }, [sendPreset])
+  async function send(
+    event?: FormEvent,
+    direct?: string,
+    fromPreview = false,
+    revised = false,
+    sharingRevision = permissions.revision,
+  ) {
     event?.preventDefault()
     const prompt = direct ?? data.question
     const inspect =
       (!revised && !!direct) || (inspection !== undefined && inspection === selectedGuest?.id)
-    if (!active || busy || thread.loading || !model || !prompt || tooLarge || request.current) return
-    if (canRead && !live && (inspect || (!reviewed && !fromPreview))) {
-      showPreview(true)
+    if (
+      !active ||
+      busy ||
+      refreshing ||
+      permissions.busy ||
+      thread.loading ||
+      !model ||
+      !prompt ||
+      tooLarge ||
+      request.current
+    )
+      return
+    if (canRead && !fromPreview && (!permissions.reviewed || (inspect && !live))) {
+      askChoice(true)
+      return
+    }
+    if (restricted || (live && blocked)) {
+      warn(
+        restricted
+          ? l('Lecture limitée au CT ', 'Reads limited to CT ') +
+              only +
+              l(
+                '. Modifie le périmètre dans Accès et analyse.',
+                '. Change the scope in Access and analysis.',
+              )
+          : accessTitle(readiness.state),
+      )
       return
     }
     const controller = new AbortController()
@@ -594,46 +680,47 @@ export default function Assistant({
     warn('')
     stream('')
     const trace: Observation[] = []
+    let resumeRefresh: (() => void) | undefined
     let tokenSeen: string | undefined
+    let saved: Awaited<ReturnType<typeof ask>> | undefined
     let view: Omit<Plan, 'token'> | undefined
     function append(answer: string, plan?: Proposal | null, legend?: string[]) {
-      const inspected = trace.filter((o) => o.type === 'result' && o.id !== undefined && !o.value.error)
-      const target =
-        view?.guest ??
-        (inspected.length === 1 && inspected[0].type === 'result' ? inspected[0].id : undefined)
-      const ct = board?.report.guests.find((g) => g.kind === 'CT' && g.id === target)
       thread.append(
         {
           question: prompt,
           answer,
           plan,
           legend,
-          at: Date.now(),
+          at: saved?.at ?? Date.now(),
           sharing,
           activity: shared,
-          ct: ct && { id: ct.id, name: ct.name },
+          ct: saved?.ct,
           observations: trace.filter(
             (o) => o.type === 'input' || o.type === 'result' || o.type === 'outcome',
           ),
         },
-        !follow,
+        saved?.revision,
       )
       observe([])
       selectInspection(undefined)
       remember(true)
+      offerQuestion('')
       write('')
     }
 
     observe([])
     let text = ''
     try {
-      const saved = await ask(
+      saved = await ask(
         {
           ...data,
           question: prompt,
+          sharingRevision: live ? sharingRevision : undefined,
           live: live && {
             ...live,
+            sshOutput: inspect ? undefined : live.sshOutput,
             previous: inspect ? undefined : previous,
+            previousRef: inspect || !previous ? undefined : lastCt?.ref,
             inspect: inspect ? true : undefined,
           },
           version: session.version,
@@ -641,7 +728,7 @@ export default function Assistant({
           eco,
           language,
           scope: thread.scope,
-          fresh: !follow,
+          revision: thread.revision,
         },
         controller.signal,
         (chunk) => {
@@ -656,6 +743,7 @@ export default function Assistant({
             return
           }
           if (item.type === 'plan') {
+            if (item.plan.ssh?.shareOutput) resumeRefresh ??= host?.deferRefresh()
             const { token: _token, ...description } = item.plan
             view = description
             tokenSeen = item.plan.token
@@ -673,6 +761,8 @@ export default function Assistant({
             settled.current = true
             review(undefined)
             item.view = view
+            view = undefined
+            tokenSeen = undefined
           }
           if (item.type === 'part' && trace.at(-1)?.type === 'part') trace.pop()
           trace.push(item)
@@ -695,7 +785,7 @@ export default function Assistant({
         }
       }
       append(answer, plan, legend)
-      if (!saved)
+      if (saved.saved === false)
         warn(
           l(
             'Réponse reçue, mais la mémoire locale n’a pas pu être mise à jour.',
@@ -714,10 +804,13 @@ export default function Assistant({
         )
       } else if (!controller.signal.aborted) {
         warn(failure(e))
+        if (live) permissions.reload()
+        thread.refresh.current()
         void auth.sync().catch(() => {})
       } else if (request.current === controller)
         warn(tr('Réponse arrêtée. Ta question reste modifiable.'))
     } finally {
+      resumeRefresh?.()
       if (request.current === controller) {
         request.current = null
         review(undefined)
@@ -725,10 +818,6 @@ export default function Assistant({
         stream('')
       }
     }
-  }
-  const change = (value: boolean, f: (v: boolean) => void) => {
-    f(value)
-    if (thread.turns.length) remember(false)
   }
   const apply = (b: Board) => {
     const event: ActivityEvent = {
@@ -752,7 +841,7 @@ export default function Assistant({
     write(prompt)
     selectInspection(selectedGuest.id)
     if (live) void send(undefined, prompt)
-    else showPreview(true)
+    else askChoice(true)
   }
   const dismiss = () => {
     greet(false)
@@ -823,27 +912,38 @@ export default function Assistant({
               ? l('Ouverture du fil…', 'Opening chat…')
               : l('Mémoire locale', 'Local memory')}
             <small>
-              {sourceName} · {thread.turns.length}
+              {sourceName} · {turns.length}
             </small>
             <ChevronRight size={14} />
           </button>
         )}
         <div className="ai-thread" ref={scroll}>
-          {!turns.length && !working && (
+          {!turns.length && !working && !firstChoice && (
             <>
               <div className="ai-intro">
-                <h3>{source ? tr('Que veux-tu vérifier ?') : tr('Comment puis-je t’aider ?')}</h3>
+                <h3>
+                  {live?.plans
+                    ? l('Que veux-tu faire ?', 'What would you like to do?')
+                    : source
+                      ? tr('Que veux-tu vérifier ?')
+                      : tr('Comment puis-je t’aider ?')}
+                </h3>
                 <p>
                   {canRead
-                    ? live
+                    ? live?.plans
                       ? l(
-                          'Je peux relire les réseaux, les invités, les pare-feu, les ressources et les services sur le nœud connecté.',
-                          'I can read networks, guests, firewalls, resources and services on this node.',
+                          'Décris le résultat voulu. Je vérifierai l’état actuel et te présenterai les changements à approuver ici.',
+                          'Describe the outcome you want. I’ll check the current state and show the proposed changes here for approval.',
                         )
-                      : l(
-                          'Pour examiner tes CT, autorise la lecture du nœud. Tu peux choisir les données partagées.',
-                          'Enable node reads to inspect CTs. Choose what to share.',
-                        )
+                      : live
+                        ? l(
+                            'Je peux relire les réseaux, les invités, les pare-feu, les ressources et les services sur le nœud connecté.',
+                            'I can read networks, guests, firewalls, resources and services on this node.',
+                          )
+                        : l(
+                            'Pour examiner tes CT, autorise la lecture du nœud. Tu peux choisir les données partagées.',
+                            'Enable node reads to inspect CTs. Choose what to share.',
+                          )
                     : activity.page === 'containers' && selectedGuest
                       ? l(
                           'Je peux examiner les dernières opérations du CT. Vérifie les données proposées avant d’envoyer ta question.',
@@ -861,9 +961,14 @@ export default function Assistant({
                             ? tr(
                                 'Je peux examiner les zones et les accès de la simulation. Pour un relevé réel, ouvre Exploration.',
                               )
-                            : tr(
-                                'Aucun accès SSH depuis la discussion. Ouvre Exploration pour choisir un relevé à partager.',
-                              )}
+                            : checklist
+                              ? l(
+                                  'Ouvre Accès et analyse pour connecter Proxmox, vérifier le coffre et choisir ce que tu partages.',
+                                  'Open Access and analysis to connect Proxmox, check the vault and choose what to share.',
+                                )
+                              : tr(
+                                  'Aucun accès SSH depuis la discussion. Ouvre Exploration pour choisir un relevé à partager.',
+                                )}
                 </p>
               </div>
               {source ? (
@@ -938,6 +1043,7 @@ export default function Assistant({
                     revision.current = {
                       prompt: data.question + '\n' + value,
                       access,
+                      grant: permissions.revision,
                       token: pending.token,
                     }
                   }}
@@ -957,8 +1063,153 @@ export default function Assistant({
               )}
             </Notice>
           )}
+          {firstChoice && !preview && active && canRead && (
+            <div className="ai-turn">
+              <div className="ai-question">{data.question}</div>
+              <section
+                className="astra-consent astra-first"
+                aria-label={l('Choix de partage', 'Sharing options')}
+              >
+                <strong>
+                  {l('Quel accès pour Astra sur ', 'Which access for Astra on ')}
+                  {board?.report.name} ?
+                </strong>
+                <small>
+                  {l(
+                    'PiVErt retiendra ton choix pour ce profil. Tu peux le changer dans Accès et analyse. Seul ton clic sur « Appliquer » autorise une modification.',
+                    'PiVErt will remember this choice for this profile. Change it in Access and analysis. Only Apply authorizes changes.',
+                  )}
+                </small>
+                {!enabled && (
+                  <>
+                    <p>
+                      {l(
+                        'OpenAI reçoit les données utiles de Proxmox et des sources connectées, y compris les noms, IP et MAC. Après approbation d’un plan SSH, Astra reçoit aussi les sorties filtrées.',
+                        'OpenAI receives relevant Proxmox and connected source data, including names, IPs and MACs. After SSH plan approval, Astra also receives filtered output.',
+                      )}
+                    </p>
+                    <button
+                      className="primary"
+                      disabled={refreshing || permissions.busy || blocked || !!permissions.error}
+                      onClick={() => {
+                        permissions.change({ enabled: true, names: true, addresses: true, plans: true })
+                        setSendPreset(true)
+                      }}
+                    >
+                      {l('Autoriser et envoyer', 'Allow and send')}
+                    </button>
+                  </>
+                )}
+                <label className="ai-check">
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    disabled={permissions.busy}
+                    onChange={(e) =>
+                      permissions.change({
+                        enabled: e.target.checked,
+                        names: false,
+                        addresses: false,
+                        only: undefined,
+                        router: undefined,
+                      })
+                    }
+                  />
+                  {l('Autoriser Astra à lire ', 'Allow Astra to read ')}
+                  {board?.report.name}
+                  {l(' avec mes réglages', ' with custom settings')}
+                </label>
+                {enabled ? (
+                  <>
+                    <small>
+                      {l(
+                        'OpenAI reçoit les données utiles sur les invités, services, réseaux et règles.',
+                        'OpenAI receives relevant guest, service, network and rule details.',
+                      )}
+                    </small>
+                    <label className="ai-check">
+                      <input
+                        type="checkbox"
+                        checked={plans}
+                        onChange={(e) => permissions.change({ plans: e.target.checked })}
+                      />
+                      {l('Préparer des plans à approuver', 'Prepare plans for review')}
+                    </label>
+                    {plans && only === undefined && (
+                      <label className="ai-check">
+                        <input
+                          type="checkbox"
+                          checked={shareOutput}
+                          onChange={(e) => permissions.change({ sshOutput: e.target.checked })}
+                        />
+                        {l(
+                          'Partager les sorties SSH filtrées avec Astra',
+                          'Share filtered SSH output with Astra',
+                        )}
+                      </label>
+                    )}
+                    <label className="ai-check">
+                      <input
+                        type="checkbox"
+                        checked={guestNames}
+                        onChange={(e) => permissions.change({ names: e.target.checked })}
+                      />
+                      {l(
+                        'Inclure les noms du nœud, des invités et des réseaux',
+                        'Include node, guest and network names',
+                      )}
+                    </label>
+                    <label className="ai-check">
+                      <input
+                        type="checkbox"
+                        checked={addresses}
+                        onChange={(e) => permissions.change({ addresses: e.target.checked })}
+                      />
+                      {l(
+                        'Partager les adresses IP et MAC avec OpenAI',
+                        'Share IP and MAC addresses with OpenAI',
+                      )}
+                    </label>
+                    <div className="astra-checklist">
+                      <NetworkSource value={router} choose={selectRouter} disabled={permissions.busy} />
+                    </div>
+                  </>
+                ) : null}
+                <button className="link" onClick={() => showPreview(true)}>
+                  {blocked ? accessTitle(readiness.state) : l('Accès et analyse', 'Access and analysis')}
+                </button>
+                {permissions.error && (
+                  <Notice error>
+                    {permissions.error}{' '}
+                    <button className="link" onClick={permissions.reload}>
+                      {tr('Actualiser la connexion')}
+                    </button>
+                  </Notice>
+                )}
+                <div className="actions">
+                  <button className="link" disabled={permissions.busy} onClick={dismissSharing}>
+                    {tr('Annuler')}
+                  </button>
+                  <button
+                    className={enabled ? 'primary' : 'secondary'}
+                    disabled={
+                      refreshing ||
+                      permissions.busy ||
+                      (enabled && blocked) ||
+                      (!enabled && inspection !== undefined)
+                    }
+                    onClick={() => void confirmSharing(true)}
+                  >
+                    {enabled
+                      ? l('Envoyer avec lecture', 'Send with reads')
+                      : l('Envoyer sans lecture', 'Send without reads')}
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
         </div>
-        <div className="ai-compose" hidden={!!pending}>
+        <div className="ai-compose" hidden={!!pending || firstChoice}>
           {auth.chatGPT && (
             <div className="ai-settings">
               <label>
@@ -997,17 +1248,17 @@ export default function Assistant({
               <small>
                 {eco
                   ? l(
-                      'Carte compacte, un échange en contexte et réponse courte.',
-                      'Compact map, one past exchange and a brief reply.',
+                      'Carte compacte, jusqu’à six échanges et réponse courte.',
+                      'Compact map, up to six exchanges and a brief reply.',
                     )
                   : l(
-                      'Carte détaillée et jusqu’à trois échanges précédents.',
-                      'Detailed map and up to three prior exchanges.',
+                      'Carte détaillée et jusqu’à dix échanges précédents.',
+                      'Detailed map and up to ten prior exchanges.',
                     )}
               </small>
             </div>
           )}
-          {canRead && active && (
+          {checklist && (
             <button
               type="button"
               className="astra-access"
@@ -1016,20 +1267,22 @@ export default function Assistant({
             >
               <ShieldCheck size={15} />
               <span>
-                {live
-                  ? l('Lecture active', 'Reads enabled')
-                  : l('Autoriser les lectures', 'Enable reads')}{' '}
-                · {board?.report.name}
-                {selectedGuest ? ' / ' + selectedGuest.kind + ' ' + selectedGuest.id : ''}
+                {!canRead || blocked ? (
+                  accessTitle(readiness.state)
+                ) : (
+                  <>
+                    {live
+                      ? l('Lecture active', 'Reads enabled')
+                      : l('Autoriser les lectures', 'Enable reads')}{' '}
+                    · {board?.report.name}
+                    {selectedGuest ? ' / ' + selectedGuest.kind + ' ' + selectedGuest.id : ''}
+                    <small>
+                      {only ? l('Ce CT uniquement', 'This CT only') : accessTitle(readiness.state)}
+                    </small>
+                  </>
+                )}
               </span>
-              <small>
-                {live
-                  ? only !== undefined
-                    ? l('Ce CT', 'This CT')
-                    : l('Nœud', 'Node')
-                  : l('Configurer', 'Set up')}{' '}
-                ›
-              </small>
+              <small>{l('Accès et analyse', 'Access and analysis')} ›</small>
             </button>
           )}
           <button className="ai-preview" onClick={() => showPreview(true)}>
@@ -1046,7 +1299,7 @@ export default function Assistant({
             <button
               type="button"
               className="ai-recall"
-              disabled={working || thread.loading || !model}
+              disabled={working || refreshing || permissions.busy || thread.loading || !model}
               onClick={reviewGuest}
             >
               <ScanEye size={15} />
@@ -1065,13 +1318,40 @@ export default function Assistant({
               </span>
             </button>
           )}
+          {beforeConnection && !question && !working && (
+            <button
+              className="ai-recall"
+              onClick={() => {
+                write(beforeConnection)
+                offerQuestion('')
+                field.current?.focus()
+              }}
+            >
+              <History size={14} />
+              <span>
+                {l('Reprendre ma demande avant connexion', 'Reuse my pre-connection question')} ·{' '}
+                {beforeConnection}
+              </span>
+            </button>
+          )}
+          {follow && excluded && !working && (
+            <button className="ai-recall" onClick={() => showPreview(true)}>
+              <ShieldCheck size={14} />
+              <span>
+                {l(
+                  'Dernier échange exclu · Vérifier le partage',
+                  'Last exchange excluded · Review sharing',
+                )}
+              </span>
+            </button>
+          )}
           {tooLarge && (
             <small className="danger">
               {tr('Carte trop grande. Désactive son partage ou importe un extrait.')}
             </small>
           )}
           {turns.length > 0 && !follow && (
-            <small>{tr('Le prochain message ouvrira une nouvelle discussion.')}</small>
+            <small>{l('Prochain envoi sans historique.', 'Next message without history.')}</small>
           )}
           {auth.chatGPT && (
             <form onSubmit={send} className="ai-form">
@@ -1095,15 +1375,21 @@ export default function Assistant({
                 }}
               />
               <div>
-                {active ? (
+                {active && refreshing && !working ? (
+                  <small role="status">
+                    <LoaderCircle size={14} className="spin" />
+                    {l('Actualisation de l’inventaire…', 'Refreshing inventory…')}
+                  </small>
+                ) : active ? (
                   <small>
                     <ShieldCheck size={14} />
-                    {live?.plans
-                      ? l(
-                          'Plans CT, déplacements et pare-feu à approuver',
-                          'CT, move and firewall plans require approval',
-                        )
-                      : l('Lecture seule', 'Read only')}
+                    {live?.plans && inspection === undefined
+                      ? l('Plans à approuver', 'Plans require approval')
+                      : live
+                        ? l('Lecture seule', 'Read only')
+                        : l('Sans lecture SSH', 'No SSH reads')}
+                    {' · '}
+                    {history.length / 2} {l('en contexte', 'in context')}
                   </small>
                 ) : (
                   <small>
@@ -1130,7 +1416,16 @@ export default function Assistant({
                     key="send"
                     className="ai-send"
                     aria-label={tr('Envoyer à l’assistant')}
-                    disabled={!active || !model || busy || thread.loading || !data.question || tooLarge}
+                    disabled={
+                      !active ||
+                      !model ||
+                      busy ||
+                      refreshing ||
+                      permissions.busy ||
+                      thread.loading ||
+                      !data.question ||
+                      tooLarge
+                    }
                   >
                     <ArrowUp size={18} />
                   </button>
@@ -1207,23 +1502,37 @@ export default function Assistant({
                   {i >= turns.length && l(' · Archivé', ' · Archived')}
                 </small>
                 <Answer text={t.answer} />
+                <button
+                  className="link"
+                  disabled={working || !!question.trim()}
+                  onClick={() => {
+                    showJournal(false)
+                    selectInspection(undefined)
+                    write(t.question)
+                    field.current?.focus()
+                  }}
+                >
+                  {l('Reprendre cette question', 'Reuse this question')}
+                </button>
               </details>
             ))}
         </Shell>
       )}
       {open && preview && (
         <Shell
-          title={tr('Données partagées')}
+          title={
+            checklist
+              ? l('Accès, analyse et partage', 'Access, analysis and sharing')
+              : tr('Données partagées')
+          }
           kicker={tr('Aperçu local · Avant envoi')}
-          onClose={() => showPreview(false)}
+          onClose={dismissSharing}
           footer={
             <>
               <button
                 className={live && data.question ? 'secondary' : 'primary'}
-                onClick={() => {
-                  markReviewed(true)
-                  showPreview(false)
-                }}
+                disabled={permissions.busy}
+                onClick={() => void confirmSharing(false)}
               >
                 <Check size={16} />
                 {tr('Terminé')}
@@ -1231,12 +1540,19 @@ export default function Assistant({
               {canRead && data.question && (live || inspection === undefined) && (
                 <button
                   className="primary"
-                  disabled={!active || !model || working || busy || thread.loading || tooLarge}
-                  onClick={() => {
-                    markReviewed(true)
-                    showPreview(false)
-                    void send(undefined, undefined, true)
-                  }}
+                  disabled={
+                    !active ||
+                    !model ||
+                    working ||
+                    busy ||
+                    refreshing ||
+                    permissions.busy ||
+                    restricted ||
+                    thread.loading ||
+                    tooLarge ||
+                    (!!live && blocked)
+                  }
+                  onClick={() => void confirmSharing(true)}
                 >
                   <ArrowUp size={16} />
                   {live
@@ -1253,20 +1569,34 @@ export default function Assistant({
               'OpenAI receives your question, the PiVErt version, whether this view offers Proxmox reads and the items you select. Names you type remain visible. Never paste secrets.',
             )}
           </p>
+          {permissions.error && (
+            <Notice error>
+              {permissions.error}{' '}
+              <button className="link" onClick={permissions.reload}>
+                {tr('Actualiser la connexion')}
+              </button>
+            </Notice>
+          )}
           {canRead && (
             <section className="astra-consent">
               <label className="ai-check">
                 <input
                   type="checkbox"
-                  checked={!!live}
-                  disabled={working}
+                  checked={enabled}
+                  disabled={working || permissions.busy}
                   onChange={(e) => {
-                    change(e.target.checked, enable)
+                    permissions.change(
+                      e.target.checked
+                        ? { enabled: true }
+                        : {
+                            enabled: false,
+                            only: undefined,
+                            names: false,
+                            addresses: false,
+                            router: undefined,
+                          },
+                    )
                     if (!e.target.checked) {
-                      restrict(undefined)
-                      includeGuestNames(false)
-                      shareAddresses(false)
-                      selectRouter('')
                       selectInspection(undefined)
                     }
                   }}
@@ -1276,47 +1606,50 @@ export default function Assistant({
               </label>
               <p>
                 {l(
-                  'Sur demande uniquement. OpenAI recevra la page, la sélection, l’état de la source OPNsense autorisée, les VMID, états, ressources, réseaux et VLAN, règles de pare-feu, groupes et alias sans adresses par défaut, systèmes, services, images, ports et noms Docker/Compose. Aucun terminal, journal brut ni fichier Compose.',
-                  'Only on request. OpenAI receives the page, selection, status of the permitted OPNsense source, VMIDs, states, resources, networks and VLANs, firewall rules, groups and aliases without addresses by default, OS, services, images, ports and Docker/Compose names. No shell, raw logs or Compose files.',
+                  'Choix mémorisé pour ce profil SSH et cette session ChatGPT. Sur demande, OpenAI reçoit la page, la sélection et les données filtrées du nœud, du datacenter et des sources connectées. Décoche puis valide pour retirer l’accès.',
+                  'Saved for this SSH profile and ChatGPT session. On request, OpenAI receives the page, selection and filtered data from the node, datacenter and connected sources. Uncheck and save to revoke access.',
                 )}
               </p>
-              {live && (
+              {enabled && (
                 <>
                   <label className="ai-check">
                     <input
                       type="checkbox"
                       checked={plans}
                       disabled={working}
-                      onChange={(e) => change(e.target.checked, allowPlans)}
+                      onChange={(e) => permissions.change({ plans: e.target.checked })}
                     />
                     {l(
-                      'Préparer des plans CT, déplacements et pare-feu à ma demande',
-                      'Prepare CT, move and firewall plans on request',
+                      'Préparer des plans CT, VM, nœud, réseau et pare-feu à ma demande',
+                      'Prepare CT, VM, node, network and firewall plans on request',
                     )}
                   </label>
                   {plans && (
                     <p>
                       {l(
-                        'Alimentation, RAM, cœurs, swap, démarrage automatique, snapshot, clone, déplacement entre zones, règles de pare-feu CT/VM et alias OPNsense. Seul ton clic sur « Appliquer » autorise le plan affiché. OpenAI reçoit le résultat filtré et, pour une relance, le VMID du CT précédent.',
-                        'Power, RAM, cores, swap, start at boot, snapshots, clones, network moves, CT/VM firewall rules or OPNsense aliases. Only clicking Apply authorizes the displayed plan. OpenAI receives the filtered result and the previous CT ID for follow-ups.',
+                        'Astra peut proposer des appels Proxmox et des commandes SSH sur le nœud. Tu vérifies chaque plan avant de cliquer sur Appliquer. Le mode CT seul exclut les commandes SSH sur le nœud.',
+                        'Astra can propose Proxmox requests and SSH commands on the node. Review each plan before clicking Apply. CT-only mode excludes node SSH commands.',
                       )}
                     </p>
                   )}
-                  {selectedGuest?.kind === 'CT' && (
+                  {(only !== undefined || selectedGuest?.kind === 'CT') && (
                     <label className="ai-check">
                       <input
                         type="checkbox"
                         disabled={working}
                         checked={only !== undefined}
                         onChange={(e) => {
-                          restrict(e.target.checked ? selectedGuest.id : undefined)
+                          permissions.change({
+                            only: e.target.checked ? selectedGuest?.id : undefined,
+                            router: e.target.checked ? undefined : 'off',
+                          })
                           if (e.target.checked) {
                             share(false)
                             track(false)
                           }
                         }}
                       />
-                      {l('Limiter à ce CT', 'Limit to this CT')} · {selectedGuest.id}
+                      {l('Limiter à ce CT', 'Limit to this CT')} · {only ?? selectedGuest?.id}
                     </label>
                   )}
                   <label className="ai-check">
@@ -1324,7 +1657,7 @@ export default function Assistant({
                       type="checkbox"
                       disabled={working}
                       checked={guestNames}
-                      onChange={(e) => change(e.target.checked, includeGuestNames)}
+                      onChange={(e) => permissions.change({ names: e.target.checked })}
                     />
                     {l(
                       'Inclure les noms du nœud, des invités, des bridges, des interfaces et des zones',
@@ -1336,7 +1669,7 @@ export default function Assistant({
                       type="checkbox"
                       checked={addresses}
                       disabled={working}
-                      onChange={(e) => change(e.target.checked, shareAddresses)}
+                      onChange={(e) => permissions.change({ addresses: e.target.checked })}
                     />
                     {l(
                       'Partager les adresses IP et MAC avec OpenAI',
@@ -1345,20 +1678,33 @@ export default function Assistant({
                   </label>
                   <p>
                     {l(
-                      'Inclut les IP configurées et actives, les préfixes et les passerelles. Le choix reste actif jusqu’à la fermeture du panneau. Les messages saisis et les réponses peuvent contenir ces adresses.',
-                      'Includes configured and live IPs, prefixes and gateways. This setting stays on until you close the panel. Messages and replies may contain addresses.',
+                      'Inclut les IP, préfixes et passerelles. Le diagnostic WAN/LAN peut inclure la version et les statuts HTTP des API.',
+                      'Includes IPs, prefixes and gateways. WAN/LAN diagnostics may include the version and API HTTP statuses.',
                     )}
                   </p>
-                  {only === undefined ? (
-                    <NetworkSource
-                      value={router}
-                      disabled={working}
-                      choose={(v) => {
-                        selectRouter(v)
-                        if (thread.turns.length) remember(false)
-                      }}
-                    />
-                  ) : (
+                  {plans && only === undefined && (
+                    <>
+                      <label className="ai-check">
+                        <input
+                          type="checkbox"
+                          checked={shareOutput}
+                          disabled={working}
+                          onChange={(e) => permissions.change({ sshOutput: e.target.checked })}
+                        />
+                        {l(
+                          'Partager les sorties SSH filtrées avec Astra',
+                          'Share filtered SSH output with Astra',
+                        )}
+                      </label>
+                      <p>
+                        {l(
+                          'Après ton accord, OpenAI reçoit des extraits des sorties et des erreurs. Astra peut rechercher et relire d’autres passages pendant la même demande. Des données sensibles peuvent subsister après filtrage.',
+                          'After approval, OpenAI receives output and error excerpts. Astra can search and retrieve more excerpts during this request. Sensitive data may remain after filtering.',
+                        )}
+                      </p>
+                    </>
+                  )}
+                  {only !== undefined && (
                     <p>
                       {l(
                         'Le CT seul exclut les autres invités et la lecture OPNsense.',
@@ -1376,6 +1722,28 @@ export default function Assistant({
               )}
             </section>
           )}
+          {checklist && (
+            <AccessChecklist
+              host={host}
+              status={readiness}
+              chat={!!active}
+              model={model}
+              node={board?.report.name}
+              reads={!!live}
+              names={guestNames}
+              addresses={addresses}
+              plans={!!live?.plans && inspection === undefined}
+              only={only}
+              router={router}
+              selectRouter={selectRouter}
+              busy={working || busy || permissions.busy}
+              visit={(page) => {
+                dismissSharing()
+                if (!matchMedia('(min-width: 1280px)').matches) close()
+                go(page)
+              }}
+            />
+          )}
           {board && (
             <small>
               {l(
@@ -1391,7 +1759,7 @@ export default function Assistant({
                   type="checkbox"
                   checked={attach}
                   disabled={working || only !== undefined}
-                  onChange={(e) => change(e.target.checked, share)}
+                  onChange={(e) => share(e.target.checked)}
                 />
                 {tr('Joindre la carte ·')} {sourceName}
               </label>
@@ -1401,7 +1769,7 @@ export default function Assistant({
                     type="checkbox"
                     checked={includeNames}
                     disabled={working}
-                    onChange={(e) => change(e.target.checked, name)}
+                    onChange={(e) => name(e.target.checked)}
                   />
                   {tr('Inclure les noms des machines et des zones')}
                 </label>
@@ -1413,7 +1781,7 @@ export default function Assistant({
               type="checkbox"
               checked={shareActivity}
               disabled={working || only !== undefined}
-              onChange={(event) => change(event.target.checked, track)}
+              onChange={(event) => track(event.target.checked)}
             />
             {l('Joindre l’activité récente de PiVErt', 'Include recent PiVErt activity')}
           </label>
@@ -1432,13 +1800,17 @@ export default function Assistant({
                   checked={follow}
                   onChange={(e) => remember(e.target.checked)}
                 />
-                {eco
-                  ? l('Joindre un échange précédent', 'Include one past exchange')
-                  : l(
-                      'Joindre jusqu’à trois échanges précédents',
-                      'Include up to three previous exchanges',
-                    )}
+                {l('Joindre les échanges compatibles', 'Include compatible exchanges')} ·{' '}
+                {history.length / 2} / {limit}
               </label>
+              {follow && excluded && (
+                <small>
+                  {l(
+                    'Le dernier échange dépasse le partage actuel et reste sur ce poste. Tu peux reprendre sa question dans Mémoire locale.',
+                    'The latest exchange exceeds current permissions and stays local. You can reuse its question from Local memory.',
+                  )}
+                </small>
+              )}
               {!live && follow && (
                 <label className="ai-check">
                   <input
@@ -1463,8 +1835,8 @@ export default function Assistant({
               )}
               <small>
                 {l(
-                  'Seuls les échanges avec les mêmes choix de partage sont repris.',
-                  'Only exchanges with matching sharing settings are included.',
+                  'Le fil reste visible dans les onglets du même contexte. Retirer un partage exclut les échanges concernés du prochain envoi. Un CT seul et chaque choix de source OPNsense restent séparés.',
+                  'Tabs share the thread for this context. Removing a permission excludes affected exchanges from the next message. CT-only scopes and OPNsense source choices stay separate.',
                 )}
               </small>
             </>

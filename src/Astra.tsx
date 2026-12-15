@@ -6,6 +6,7 @@ import { MoveInfo, MoveResult, moveLabel } from './MoveInfo.tsx'
 import { Changes, PlanStages, operationLabel, operationWarning, operationReason } from './Activity.tsx'
 import { FirewallNotes, FirewallReports } from './FirewallInfo.tsx'
 import { NetworkFacts, type NetworkReading } from './LiveNetworks.tsx'
+import { RouterFacts, type RouterReport } from './RouterFacts.tsx'
 import './astra.css'
 
 type GuestRow = {
@@ -17,6 +18,8 @@ type GuestRow = {
   memoryMiB: number | null
 }
 type Reading = {
+  resources?: string[]
+  configurations?: { resource: string; error?: string; values?: Record<string, unknown> }[]
   at: number
   error?: string
   errors?: Record<string, string>
@@ -54,10 +57,14 @@ type Reading = {
   }
 }
 type PlanView = Omit<Plan, 'token'>
+type ShellOutput = { stdout?: string; stderr?: string; truncated?: boolean; incomplete?: boolean }
+type SshPage = { ref: string; text?: string; matches?: { offset: number; text: string }[] }
+type Transcript = { command: ShellOutput; verify?: ShellOutput }[]
 type Outcome = {
   live?: string
   connectivity?: string
   reports?: import('./ssh-client.ts').FirewallReport[]
+  observations?: { index: number; present: boolean; value?: string | number | boolean }[]
   status: 'partial' | 'verified' | 'failed' | 'unverified' | 'cancelled' | 'expired' | 'refused'
   at: number
   id?: number
@@ -68,9 +75,130 @@ type Outcome = {
   reason?: string
 }
 
+function SshSteps({ plan, transcript }: { plan: NonNullable<Plan['ssh']>; transcript?: Transcript }) {
+  const output = (value?: ShellOutput) =>
+    value && (
+      <>
+        {value.stdout && <pre dir="ltr">{value.stdout}</pre>}
+        {value.stderr && (
+          <pre dir="ltr" className="danger">
+            {value.stderr}
+          </pre>
+        )}
+        {value.incomplete ? (
+          <small>{l('Collecte interrompue', 'Capture interrupted')}</small>
+        ) : (
+          value.truncated && <small>{l('Aperçu abrégé', 'Shortened preview')}</small>
+        )}
+      </>
+    )
+  return (
+    <div className="astra-api astra-ssh">
+      <small>
+        {plan.shareOutput
+          ? l(
+              'Après ton accord, Astra reçoit via OpenAI les sorties et erreurs filtrées. Elle peut en relire des passages pendant cette demande. Toute nouvelle commande attendra ton accord.',
+              'After approval, Astra receives filtered output and errors through OpenAI. It can retrieve more excerpts during this request. Each new command requires approval.',
+            )
+          : l(
+              'Sorties locales. Astra reçoit uniquement les codes et le résultat des contrôles.',
+              'Local output. Astra receives only exit codes and check results.',
+            )}
+      </small>
+      <span>
+        {l(
+          'Chaque bloc utilise son propre Bash avec -e et pipefail.',
+          'Each block runs in a separate Bash with -e and pipefail.',
+        )}
+      </span>
+      {plan.steps.map((item, index) => (
+        <section key={index}>
+          <strong>
+            {index + 1}. {item.effect}
+          </strong>
+          <span>{l('Commande', 'Command')}</span>
+          <code dir="ltr">{item.command}</code>
+          {output(transcript?.[index]?.command)}
+          <span>{l('Contrôle', 'Check')}</span>
+          <code dir="ltr">{item.verify}</code>
+          <span>
+            {item.expected === null
+              ? l('Code attendu · 0', 'Expected exit code · 0')
+              : l('Sortie attendue · ', 'Expected output · ') + JSON.stringify(item.expected)}
+          </span>
+          {output(transcript?.[index]?.verify)}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function ApiSteps({ items }: { items: NonNullable<Plan['api']> }) {
+  const pairs = (entries: { name: string; value: string }[]) =>
+    entries.map((p) => p.name + '=' + JSON.stringify(p.value)).join(' · ')
+  const present = l('Présent', 'Present'),
+    absent = l('Absent', 'Absent')
+  return (
+    <div className="astra-api">
+      {items.map((s, i) => {
+        const v = s.verify
+        const after =
+          v?.test === 'equals'
+            ? v.expected
+            : v?.test === 'changed'
+              ? l('Valeur modifiée', 'Changed value')
+              : v?.test === 'absent'
+                ? absent
+                : present
+        return (
+          <section key={i}>
+            <strong>
+              {i + 1}. {s.effect}
+            </strong>
+            {s.datacenter && <small>{l('Portée datacenter', 'Datacenter scope')}</small>}
+            <code>
+              {s.method} {s.path}
+            </code>
+            {s.parameters.length > 0 && <code>{pairs(s.parameters)}</code>}
+            {v ? (
+              <>
+                <p>
+                  {l('Contrôle', 'Check')} · GET {v.path} {pairs(v.parameters)}
+                </p>
+                {!!v.where.length && <p>{pairs(v.where)}</p>}
+                <div>
+                  {v.field && v.field + ' · '}
+                  {s.previous
+                    ? l('Après l’étape ', 'After step ') + s.previous
+                    : s.before !== undefined
+                      ? String(s.before)
+                      : s.present
+                        ? present
+                        : absent}{' '}
+                  → <b>{after}</b>
+                </div>
+              </>
+            ) : (
+              <p>
+                {l(
+                  'Contrôle du résultat final de la tâche Proxmox.',
+                  'Check the final Proxmox task result.',
+                )}
+              </p>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
 export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string) => void }) {
   const [revision, edit] = useState('')
   const [expired, expire] = useState(false)
+  const [backup, confirmBackup] = useState(false)
+  const migration = plan.action === 'router_migration'
+  const config = plan.action === 'proxmox_config' || !!plan.api
   const [decision, decide] = useState<'apply' | 'cancel'>()
   const [error, fail] = useState('')
   const sent = useRef(false)
@@ -79,7 +207,8 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
     return () => clearTimeout(timer)
   }, [plan])
   async function submit(action: 'apply' | 'cancel') {
-    if (sent.current || (action === 'apply' && plan.expires <= Date.now())) return
+    if (sent.current || (action === 'apply' && (plan.expires <= Date.now() || (migration && !backup))))
+      return
     sent.current = true
     decide(action)
     try {
@@ -94,11 +223,17 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
     <section
       className="astra-plan"
       aria-label={
-        plan.move
-          ? l('Plan de déplacement', 'Move plan')
-          : plan.firewall
-            ? l('Plan de pare-feu', 'Firewall plan')
-            : l('Plan CT', 'CT plan')
+        plan.ssh
+          ? l('Plan SSH', 'SSH plan')
+          : config
+            ? l('Plan Proxmox', 'Proxmox plan')
+            : migration || plan.action === 'host_bridge'
+              ? l('Plan réseau', 'Network plan')
+              : plan.move
+                ? l('Plan de déplacement', 'Move plan')
+                : plan.firewall
+                  ? l('Plan de pare-feu', 'Firewall plan')
+                  : l('Plan CT', 'CT plan')
       }
     >
       <small>
@@ -106,13 +241,42 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
         PiVErt · {plan.node}
       </small>
       <h3>
-        {plan.kind} {plan.guest} — {plan.name}
+        {plan.ssh ? (
+          plan.ssh.target
+        ) : config || plan.action === 'host_bridge' ? (
+          plan.node
+        ) : (
+          <>
+            {plan.kind} {plan.guest} — {plan.name}
+          </>
+        )}
       </h3>
       <strong>{operationLabel(plan.action)}</strong>
-      <Changes items={plan.changes} />
+      {plan.ssh ? (
+        <SshSteps plan={plan.ssh} />
+      ) : plan.api ? (
+        <ApiSteps items={plan.api} />
+      ) : (
+        <Changes items={plan.changes} />
+      )}
+      {!!plan.packages?.length && (
+        <details>
+          <summary>{l('Paquets et versions proposés', 'Proposed packages and versions')}</summary>
+          <Changes items={plan.packages} />
+        </details>
+      )}
       <MoveInfo plan={plan} />
       <FirewallNotes plan={plan} />
       <p>{operationWarning(plan.action, plan.changes)}</p>
+      {migration && !decision && (
+        <label className="ai-check">
+          <input type="checkbox" checked={backup} onChange={(e) => confirmBackup(e.target.checked)} />
+          {l(
+            'J’ai vérifié les adresses disponibles, la configuration DHCP et l’accès de secours indépendant. Je dispose d’une sauvegarde.',
+            'I checked available addresses, DHCP configuration and independent recovery access. I have a backup.',
+          )}
+        </label>
+      )}
       <details>
         <summary>{l('Étapes du plan', 'Plan steps')}</summary>
         <PlanStages plan={plan} />
@@ -135,7 +299,7 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
               ? l('Plan expiré', 'Plan expired')
               : l('Valable jusqu’à ', 'Valid until ') + new Date(plan.expires).toLocaleTimeString()}
           </small>
-          {plan.move && revise && !expired && (
+          {(plan.move || migration || config || plan.ssh) && revise && !expired && (
             <div className="move-revise">
               <label>
                 {l('Modifier la demande', 'Revise the request')}
@@ -168,7 +332,7 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
             <button
               type="button"
               className="primary"
-              disabled={expired || !!revision.trim()}
+              disabled={expired || !!revision.trim() || (migration && !backup)}
               onClick={(event) => {
                 if (event.isTrusted) void submit('apply')
               }}
@@ -182,12 +346,26 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
   )
 }
 
-function OperationResult({ result, view }: { result: Outcome; view?: PlanView }) {
+function OperationResult({
+  result,
+  view,
+  transcript,
+}: {
+  result: Outcome
+  view?: PlanView
+  transcript?: Transcript
+}) {
   const statuses = {
     partial: l('Modifications partielles ou incertaines', 'Partial or uncertain changes'),
-    verified: view?.move
-      ? l('Configuration du déplacement vérifiée', 'Move configuration verified')
-      : l('Résultat vérifié', 'Verified result'),
+    verified: view?.ssh
+      ? l('Contrôles SSH réussis', 'SSH checks passed')
+      : view?.action === 'host_bridge'
+        ? l('Bridge enregistré, activation en attente', 'Bridge staged, activation pending')
+        : view?.action === 'router_migration'
+          ? l('Configuration, API et SSH vérifiés', 'Configuration, API and SSH verified')
+          : view?.move
+            ? l('Configuration du déplacement vérifiée', 'Move configuration verified')
+            : l('Résultat vérifié', 'Verified result'),
     cancelled: l('Plan annulé', 'Plan cancelled'),
     expired: l('Plan expiré', 'Plan expired'),
     unverified: l('Résultat non confirmé', 'Result unconfirmed'),
@@ -225,20 +403,59 @@ function OperationResult({ result, view }: { result: Outcome; view?: PlanView })
       </b>
       {view && (
         <div>
-          {view.kind} {view.guest} · {operationLabel(view.action)}
+          {view.kind && view.kind + ' ' + view.guest + ' · '}
+          {operationLabel(view.action)}
         </div>
       )}
       <MoveResult result={result} />
-      <FirewallReports items={result.reports} />
-      {changes && (verified || result.observed) && <Changes items={changes} />}
-      {view?.move && !verified && result.reports && changes && (
-        <details>
+      <FirewallReports
+        items={
+          view?.api
+            ? result.reports?.map((report) => {
+                const row = view.api?.[report.index - 1]
+                const read = result.observations?.find((r) => r.index === report.index)
+                const ref = row?.path ?? report.ref
+                return {
+                  ...report,
+                  ref,
+                  result:
+                    read?.value !== undefined
+                      ? (row?.verify?.field ?? '') + ' = ' + String(read.value)
+                      : undefined,
+                }
+              })
+            : result.reports
+        }
+      />
+      {view?.ssh && (
+        <details open={!!transcript && !verified}>
           <summary>
-            {l('Plan approuvé à comparer au résultat', 'Compare approved plan to result')}
+            {transcript
+              ? l('Commandes et sorties locales', 'Commands and local output')
+              : l('Commandes proposées', 'Proposed commands')}
           </summary>
-          <Changes items={changes} />
+          <strong>{view.ssh.target}</strong>
+          <SshSteps plan={view.ssh} transcript={transcript} />
         </details>
       )}
+      {view?.api && (
+        <details>
+          <summary>{l('Appels et contrôles approuvés', 'Approved requests and checks')}</summary>
+          <ApiSteps items={view.api} />
+        </details>
+      )}
+      {changes && (verified || result.observed) && <Changes items={changes} />}
+      {(view?.move || view?.action === 'router_migration' || view?.action === 'proxmox_config') &&
+        !verified &&
+        result.reports &&
+        changes && (
+          <details>
+            <summary>
+              {l('Plan approuvé à comparer au résultat', 'Compare approved plan to result')}
+            </summary>
+            <Changes items={changes} />
+          </details>
+        )}
       {result.error && (
         <div>
           {refusal[result.error] ?? operationReason({ error: result.error, detail: result.reason })}
@@ -255,7 +472,7 @@ function OperationResult({ result, view }: { result: Outcome; view?: PlanView })
 export type Observation =
   | { type: 'plan'; plan: Plan }
   | { type: 'preparing' }
-  | { type: 'outcome'; value: Outcome; view?: PlanView }
+  | { type: 'outcome'; value: Outcome; view?: PlanView; transcript?: Transcript }
   | { type: 'input'; input: unknown }
   | { type: 'reset' | 'analyze' }
   | { type: 'read'; id?: number; name: string }
@@ -263,6 +480,10 @@ export type Observation =
   | { type: 'result'; id?: number; name: string; value: Reading }
 
 function errorMessage(code: string) {
+  if (code === 'ssh_output_unavailable') return l('Extrait indisponible', 'Excerpt unavailable')
+  if (code === 'ssh_output_offset') return l('Position hors de la sortie', 'Position outside output')
+  if (code.startsWith('router_') || code.startsWith('pve_') || code === 'tls' || code === 'remote')
+    return sshMessage(code)
   if (code.startsWith('move_')) return moveLabel(code) ?? code
   if (code === 'denied') return l('Accès refusé', 'Access denied')
   if (code === 'unsupported' || code === 'command')
@@ -449,6 +670,14 @@ export function LocalInspection({
 }
 
 function networkTitle(name: string, id?: number) {
+  if (name === 'read_ssh_output') return l('Relecture de la sortie SSH', 'Reviewing SSH output')
+  if (name === 'discover_proxmox_api') return l('Méthodes de l’API Proxmox', 'Proxmox API methods')
+  if (name === 'read_proxmox_api') return l('Lecture de l’API Proxmox', 'Proxmox API read')
+  if (name === 'prepare_proxmox_api')
+    return l('Préparation des appels Proxmox', 'Preparing Proxmox requests')
+  if (name === 'inspect_proxmox') return l('Configuration Proxmox', 'Proxmox configuration')
+  if (name === 'prepare_proxmox') return l('Préparation Proxmox', 'Proxmox review')
+  if (name === 'inspect_router') return l('Affectations WAN/LAN · VM ', 'WAN/LAN assignments · VM ') + id
   if (name === 'inspect_move') return l('Simulation du déplacement · ', 'Move simulation · ') + id
   if (name === 'inspect_firewall') return l('Pare-feu de l’invité ', 'Guest firewall ') + id
   if (name === 'get_guest_network') return l('Réseau de l’invité ', 'Guest network ') + id
@@ -488,7 +717,8 @@ export function Trace({
   if (!events.length) return null
   const first = events.find((e) => e.type === 'input')
   const results = events.filter((e) => e.type === 'result')
-  const outcome = events.find((e) => e.type === 'outcome')
+  const outcomes = events.filter((e) => e.type === 'outcome')
+  const outcome = outcomes.at(-1)
   const guests = results.find((e) => e.value.guests)?.value.guests
   const covered = new Set(results.filter((e) => e.name === 'inspect_ct').map((e) => e.id))
   const remaining = guests?.filter((g) => g.kind === 'CT' && g.state === 'running' && !covered.has(g.id))
@@ -496,6 +726,7 @@ export function Trace({
     <div className="astra-trace">
       {results.map(({ value: v, name, id }, i) => {
         const network = networkTitle(name, id)
+        const router = name === 'inspect_router' ? (v as RouterReport) : undefined
         const denied = Object.values(v.errors ?? {}).includes('denied')
         const filter =
           name === 'inspect_firewall'
@@ -506,9 +737,13 @@ export function Trace({
                 page: number
               })
             : undefined
-        const data = network && !filter ? (v as NetworkReading) : undefined
+        const api = name.endsWith('_proxmox_api')
+        const config = name === 'inspect_proxmox' || api
+        const page = name === 'read_ssh_output' ? (v as Reading & SshPage) : undefined
+        const data = network && !filter && !config && !page ? (v as NetworkReading) : undefined
         const issue =
           !!v.error ||
+          !!v.configurations?.some((c) => c.error) ||
           !!filter ||
           !!Object.keys(v.errors ?? {}).length ||
           !!data?.gaps?.length ||
@@ -519,7 +754,14 @@ export function Trace({
           data?.zones?.some((z) => z.issue) ||
           !!Object.keys(data?.guest?.errors ?? {}).length
         const title = network
-          ? network + (v.error ? ' · ' + errorMessage(v.error) : '')
+          ? network +
+            (v.error
+              ? ' · ' + errorMessage(v.error)
+              : router?.migration === 'blocked'
+                ? l(' · Migration bloquée', ' · Migration blocked')
+                : router?.source === 'overview'
+                  ? l(' · Lecture de compatibilité', ' · Compatibility read')
+                  : '')
           : v.guests
             ? v.total + l(' invités découverts', ' guests found')
             : (id ? 'CT ' + id + ' · ' : '') +
@@ -536,10 +778,37 @@ export function Trace({
           <details key={i} className="astra-result">
             <summary>
               {issue ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
-              <span>{title}</span>
+              <span>
+                {title}
+                {page && ' · ' + page.ref}
+              </span>
               <small>{new Date(v.at).toLocaleTimeString()}</small>
             </summary>
-            {name === 'inspect_move' ? (
+            {page ? (
+              <>
+                {page.text && <pre dir="ltr">{page.text}</pre>}
+                {page.matches?.map((m) => (
+                  <pre dir="ltr" key={m.offset}>
+                    {m.text}
+                  </pre>
+                ))}
+                {page.matches?.length === 0 && <small>{l('Aucune occurrence', 'No matches')}</small>}
+              </>
+            ) : api ? (
+              <small>{(v as { path?: string }).path}</small>
+            ) : config && !v.error ? (
+              <div className="astra-facts">
+                {v.resources?.join(' · ')}
+                {v.configurations?.map((c) => (
+                  <div key={c.resource}>
+                    <b>{c.resource}</b> ·{' '}
+                    {c.error ? errorMessage(c.error) : Object.keys(c.values ?? {}).join(', ')}
+                  </div>
+                ))}
+              </div>
+            ) : router ? (
+              <RouterFacts report={router} />
+            ) : name === 'inspect_move' ? (
               <small>
                 {v.error
                   ? errorMessage(v.error)
@@ -575,8 +844,10 @@ export function Trace({
           </details>
         )
       })}
-      {outcome && <OperationResult result={outcome.value} view={outcome.view} />}
-      {busy && !pending && !outcome && (
+      {outcomes.map((item, index) => (
+        <OperationResult key={index} result={item.value} view={item.view} transcript={item.transcript} />
+      ))}
+      {busy && !pending && (!outcome || (outcome.view?.ssh?.shareOutput && outcome.transcript)) && (
         <div className="astra-stage" role="status">
           <LoaderCircle size={14} className="spin" />
           {stage(events.at(-1))}

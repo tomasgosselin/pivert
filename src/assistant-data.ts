@@ -26,7 +26,7 @@ export type Snapshot = {
   acces?: { source: string; cible: string; tcp: number }[]
 }
 export const maxContext = 60000
-export const maxHistory = 6
+export const maxHistory = 20
 export const maxQuestion = 3000
 export const maxTurns = 24
 const pages = [
@@ -48,6 +48,9 @@ const pages = [
   'firewall',
 ] as const
 const actions = [
+  'proxmox_config',
+  'proxmox_api',
+  'ssh_commands',
   'start',
   'reboot',
   'shutdown',
@@ -56,6 +59,7 @@ const actions = [
   'move',
   'firewall',
   'snapshot',
+  'update',
   'clone',
   'docker',
   'container-start',
@@ -131,13 +135,14 @@ export function validActivity(value: Activity) {
 }
 
 export type MemoryTurn = {
+  ct?: { id: number; ref: string }
   question: string
   answer: string
   at: number
   sharing: string
   activity?: Activity
 }
-export type Thread = { turns: MemoryTurn[]; start: number }
+export type Thread = { turns: MemoryTurn[]; start: number; revision?: string }
 export type LiveRequest = {
   access: string
   page: Activity['page']
@@ -148,6 +153,7 @@ export type LiveRequest = {
   only?: number
   inspect?: true
   plans?: boolean
+  sshOutput?: true
   previous?: number
 }
 export function sharingMode(context: Snapshot | null, activity?: Activity, live?: LiveRequest) {
@@ -161,18 +167,46 @@ export function sharingMode(context: Snapshot | null, activity?: Activity, live?
         (live.only ?? 'node') +
         (live.names ? '/names' : '') +
         (live.plans ? '/plans' : '') +
+        (live.sshOutput ? '/ssh-output' : '') +
         (live.addresses ? '/addresses' : '') +
         (live.router ? '/router/' + live.router : '')
       : '')
   )
 }
 
+// Only reuse information still covered by this request. A new read grant can
+// continue a plain conversation. Never cross a CT boundary or a router choice.
+export function compatibleSharing(previous: string, current: string) {
+  const [before, from] = previous.split('+live/')
+  const [after, to] = current.split('+live/')
+  if (before.includes('+activity') && !after.includes('+activity')) return false
+  const maps = ['none', 'map', 'names']
+  const level = maps.indexOf(before.split('+')[0])
+  if (level < 0 || level > maps.indexOf(after.split('+')[0])) return false
+  if (!from) return !to || to.split('/')[0] === 'node'
+  if (!to) return false
+  const [scope, router] = from.split('/router/')
+  const [next, selected] = to.split('/router/')
+  const [target, ...grants] = scope.split('/')
+  const [destination, ...allowed] = next.split('/')
+  return (
+    target === destination &&
+    router === selected &&
+    grants.every((grant) => grant === 'plans' || allowed.includes(grant))
+  )
+}
+
+// Keep the conclusion of long answers, which often contains choices or a
+// question that a short reply ("oui", ".251", "voilà") is referring to.
+export function excerpt(text: string, size: number) {
+  if (text.length <= size) return text
+  const tail = Math.floor(size / 2)
+  return text.slice(0, size - tail - 5) + '\n[…]\n' + text.slice(-tail)
+}
+
 // Never restore actionable plans, local names from the legend, or raw reports.
 export function rememberedAnswer(text: string) {
-  return text
-    .split(/(?:^|\n)`{3}pveplan\s*/)[0]
-    .trim()
-    .slice(0, 6000)
+  return excerpt(text.split(/(?:^|\n)`{3}pveplan\s*/)[0].trim(), 6000)
 }
 
 export function similarTurn(turns: MemoryTurn[], question: string, activity?: Activity) {

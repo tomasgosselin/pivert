@@ -17,6 +17,20 @@ Les compilations de test se trouvent dans **Actions → PiVErt** sur GitHub. Ell
 
 Les portables contiennent Node.js et les dépendances de production. Le navigateur doit être présent sur le poste. Linux et macOS affichent l’adresse à ouvrir. Le serveur local écoute en boucle locale. Si ton système refuse une application non signée par son éditeur, utilise les sources dans un environnement de confiance. L’attestation GitHub vérifie la provenance de l’archive et ne remplace pas la notarisation macOS.
 
+## Premiers pas sur Windows x64
+
+Depuis la 2.5.3, PiVErt Desktop affiche le numéro d’une nouvelle version Windows à côté de **Mises à jour**. Dans le menu réduit, un point signale sa disponibilité. Clique sur l’entrée pour ouvrir la mise à jour.
+
+Déjà installé ? Dans **Administration → Mises à jour**, clique sur **Vérifier les mises à jour** puis **Mettre à jour et relancer PiVErt**. Depuis la 2.5.0 ou une version antérieure, lance encore une fois le nouveau MSI et laisse cochée l’option **Fermer l’ancienne version et ouvrir PiVErt** au dernier écran. [Le guide d’installation](#pivert-desktop) explique où se trouvent tes projets, tes profils et ton coffre.
+
+1. Télécharge [le MSI pour Windows](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), installe-le et ouvre **Démarrer → PiVErt**. Tu peux aussi lancer [l’exécutable portable](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.exe). Voir les [autres plateformes](#installation-rapide).
+2. Dans **Vue d’ensemble**, choisis **Connexion SSH**. Vérifie l’empreinte du nœud et utilise une clé d’administration de ton agent ou du coffre. Garde **Mémoriser ce profil et reconnecter le nœud au démarrage** et clique sur **Connecter le nœud**. PiVErt relira automatiquement le nœud à la prochaine ouverture.
+3. Dans **Instances**, clique sur **Gérer** ou directement sur l’icône de clé. Tu peux aussi ouvrir la fiche depuis la carte ou la recherche. Pour une modification, vérifie le plan puis clique sur **Appliquer**. Ouvre **Activité** pour suivre ses étapes et son résultat. Les commandes utilisent les droits de ton compte. Le bouton **Proxmox VE** ouvre l’interface complète du nœud ou de l’instance dans une fenêtre Desktop distincte.
+4. Dans [**Catalogue → Déployer une application**](#déployer-une-application-et-ses-accès), choisis ton image, nomme le CT et sélectionne sa zone. Ajoute les réseaux, CT, VM ou IPv4 autorisés sous **Qui peut y accéder ?** Clique sur **Vérifier le déploiement** puis **Appliquer**. PiVErt affiche l’avancement, l’adresse et les règles appliquées.
+5. Pour les accès entre réseaux, connecte OPNsense directement dans le catalogue ou réutilise le profil chiffré de [Règles OPNsense](#règles-opnsense). Vérifie les changements de filtrage en attente avant de lancer un déploiement routé. Retrouve ensuite l’application, ses journaux et ses images dans [CT et Docker](#ct-et-docker).
+
+**Enregistrer** sur la carte crée un projet. **Actualiser par SSH** relit le nœud et conserve les zones et affectations compatibles. Une carte restaurée ne déclenche aucune connexion. Pour y retrouver les commandes, reconnecte le profil du nœud. Avec **Start.cmd**, utilise le lien privé du lanceur. Le serveur personnel écoute en local, par défaut sur `127.0.0.1:4310` pour Start.cmd et `127.0.0.1:4312` pour Desktop.
+
 ## PiVErt Desktop
 
 Le fichier Windows x64 inclut le serveur et l’interface. Il utilise .NET Framework 4.8 et le [runtime WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). PiVErt démarre un serveur personnel local sur le port 4312 ou sur un port libre. Il garde le lien de lancement dans la fenêtre. La fermeture de la fenêtre arrête son serveur. Un seul PiVErt Desktop est ouvert à la fois par compte dans la session Windows.
@@ -33,11 +47,11 @@ L’application décompresse chaque version une seule fois sous `%LOCALAPPDATA%\
 
 ## Administrer un nœud
 
-Depuis **Vue d’ensemble → Connexion SSH**, renseigne le nœud et [vérifie son empreinte](../README.md#inventaire-ssh-facultatif). Sélectionne une identité de l’agent SSH du poste ou du coffre, coche **Mémoriser ce profil et reconnecter le nœud au démarrage** et clique sur **Connecter le nœud**. Un accès limité à la collecte ne permet pas de lancer les commandes d’administration. Utilise un compte autorisé à exécuter `pvesh`, `pct` et `qm` sur ce nœud. Les commandes personnelles par SSH concernent un hôte indépendant à la fois.
+Depuis **Vue d’ensemble → Connexion SSH**, renseigne le nœud et [vérifie son empreinte](inventaire.md#inventaire-ssh-facultatif). Sélectionne une identité de l’agent SSH du poste ou du coffre, coche **Mémoriser ce profil et reconnecter le nœud au démarrage** et clique sur **Connecter le nœud**. Un accès limité à la collecte ne permet pas de lancer les commandes d’administration. Utilise un compte autorisé à exécuter `pvesh`, `pct` et `qm` sur ce nœud. Les commandes personnelles par SSH concernent un hôte indépendant à la fois.
 
 Au prochain lancement, PiVErt vérifie le dernier nœud activé et relit son inventaire. Si le profil dépend de l’agent SSH, la clé doit toujours y être disponible. Si une carte est ouverte, la reprise exige la révision déjà associée à ce profil. Pour choisir un autre hôte, utilise **Autre connexion**. **Déconnecter SSH** interrompt la reprise sans supprimer le profil.
 
-Le coffre est commun à SSH et OPNsense. Après la mise à jour, déverrouille-le une fois avec **Rouvrir le coffre SSH et OPNsense avec mon compte Windows** coché. Toute personne utilisant cette session Windows ouverte pourra retrouver ces accès. **Verrouiller** désactive cette réouverture. Si l’option est décochée ou indisponible, le coffre se verrouille après dix minutes d’inactivité. [Protection et sauvegarde du coffre](../README.md#choisir-une-identité).
+Le coffre est commun à SSH et OPNsense. Après la mise à jour, déverrouille-le une fois avec **Rouvrir le coffre SSH et OPNsense avec mon compte Windows** coché. Toute personne utilisant cette session Windows ouverte pourra retrouver ces accès. **Verrouiller** désactive cette réouverture. Si l’option est décochée ou indisponible, le coffre se verrouille après dix minutes d’inactivité. [Protection et sauvegarde du coffre](inventaire.md#choisir-une-identité).
 
 Dans **Instances**, clique sur **Gérer**. Tu peux aussi partir du nom sur la carte ou de la recherche. Vérifie le nœud, le VMID et le nom de la cible à la confirmation.
 
@@ -51,7 +65,7 @@ Dans **Gérer** ou **CT et Docker**, examine le plan et clique sur **Appliquer**
 
 Le panneau **Activité** affiche les opérations en cours et leur historique sur disque. Déplie une ligne pour suivre les étapes. Après un rechargement, le serveur local continue l’opération et le même onglet peut retrouver le profil actif. Le coffre doit rester déverrouillé et la clé disponible. Les opérations interrompues restent visibles avec un résultat non confirmé. Aucune commande ne repart automatiquement.
 
-Un résultat **non confirmé** signifie que PiVErt n’a pas pu vérifier l’état attendu. Actualise l’instance et consulte les tâches Proxmox avant toute nouvelle tentative. Pour en discuter, ouvre **CT et Docker → Assistant → Examiner le CT** et vérifie l’[aperçu des données](../README.md#reprendre-une-discussion).
+Un résultat **non confirmé** signifie que PiVErt n’a pas pu vérifier l’état attendu. Actualise l’instance et consulte les tâches Proxmox avant toute nouvelle tentative. Pour en discuter, ouvre **CT et Docker → Assistant → Examiner le CT** et vérifie l’[aperçu des données](pili.md#reprendre-une-discussion).
 
 PiVErt compare la version de configuration avant d’écrire les ressources ou le réseau, puis relit le résultat. Si une tâche expire ou si le résultat reste incertain, vérifie la tâche côté Proxmox et clique sur **Actualiser maintenant**. Le bouton **Actualiser** près des commandes de démarrage et d’arrêt recharge l’onglet ouvert sans renvoyer la commande. Dans **Résumé**, il relit l’état, le CPU, la mémoire, les interfaces et les disques.
 

@@ -1,8 +1,14 @@
 # Feuille de route de PiVErt
 
-## Priorité Windows · déployer une application sur Proxmox
+## Cap actuel
 
-**État du parcours complet** · Implémenté, à confirmer sur une installation Proxmox et OPNsense. Le résultat attendu est un nouveau CT dans la zone choisie avec l’application opérationnelle. Un client autorisé peut s’y connecter, un client hors liste est refusé. Les essais sur des services simulés ne suffisent pas à confirmer ce résultat.
+PiVErt permet à Pili d’agir sur un serveur Proxmox, du besoin exprimé jusqu’au résultat vérifié. Chaque modification passe par un plan approuvé. [Le concept en bref](README.md#comment-ça-marche)
+
+**Priorités** · Accomplir la demande de bout en bout, garder un parcours simple et conserver les menus en place.
+
+**Plus tard** · Ouvrir Pili à d’autres fournisseurs d’IA, dont Anthropic, et à des modèles ouverts. Pili utilise aujourd’hui la connexion ChatGPT. Mesurer la réussite des demandes et leur consommation.
+
+**À confirmer sur des installations réelles** · Les parcours sont vérifiés avec des serveurs et un modèle simulés. Le déploiement d’une application avec ses accès Proxmox et OPNsense et les opérations de Pili restent à confirmer sur des configurations variées.
 
 Voir [les commits de chaque version](docs/versions.md), [le journal des versions](CHANGELOG.md) et [le guide de contribution](CONTRIBUTING.md).
 
@@ -28,6 +34,10 @@ Voir [les commits de chaque version](docs/versions.md), [le journal des versions
 | v2.3.0 | PiVErt Desktop, gestion des CT, Docker et Compose, consoles intégrées |
 | v2.4.0 | Administration des CT et VM, clés SSH, ressources, réseau, catalogue sur l’hôte et gestion des accès OPNsense |
 | v2.5.0 | Déploiement d’une application Docker dans un nouveau CT avec configuration automatique de ses accès Proxmox et OPNsense |
+| v2.5.12 à v2.5.15 | Assistante intégrée à PiVErt, lectures du serveur et plans à approuver |
+| v2.5.16 à v2.5.19 | API native de Proxmox, commandes SSH approuvées et analyse de leurs résultats |
+| v2.5.20 à v2.5.24 | Reprise des discussions et des connexions, topologie réorganisable. L’assistante prend le nom de Pili |
+| v2.5.25 à v2.5.27 | Tâches longues, plans successifs dans une demande, interfaces et API OPNsense |
 
 ## Comment lire cette liste
 

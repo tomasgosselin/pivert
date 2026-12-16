@@ -6,7 +6,7 @@ Dans **PiVErt**, les trois majuscules forment **PVE**, les initiales de Proxmox 
 
 ## Présentation du dépôt
 
-PiVErt maps Proxmox VE networks across hosts. Find VMs and LXC containers by VLAN, track configuration changes, and export diagrams and reports. Self-hosted, with an offline demo.
+Ask for a change on your Proxmox VE server. Pili, the built-in AI assistant, prepares a plan, you approve it, and PiVErt runs it and checks the result.
 
 La description anglaise figure aussi dans le champ `description` de [package.json](../../package.json). Le nom technique `pivert` reste celui du dépôt, de la commande et du service.
 

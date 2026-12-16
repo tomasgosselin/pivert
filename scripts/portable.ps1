@@ -32,10 +32,10 @@ if ((Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'node.exe')).Statu
     throw 'Node.js has no valid Authenticode signature.'
 }
 $files = @(
-    'Start.cmd','Inventory.cmd','README.md','LICENSE','host.example.json',
+    'Start.cmd','Inventory.cmd','README.md','README.en.md','LICENSE','host.example.json',
     'docs/brand/banner.png','docs/interconnexions.png',
     'dist/index.html','dist/pivert.svg','dist/PiVErt.html',
-    'docs/parc.md','docs/versions.md','docs/acceptation.md','CHANGELOG.md','ROADMAP.md',
+    'docs/pili.md','docs/inventaire.md','docs/english.md','docs/parc.md','docs/versions.md','docs/acceptation.md','CHANGELOG.md','ROADMAP.md',
     'docs/apercu.png','docs/assistant.png','docs/exploration.png','docs/storage.png',
     'src/compliance.ts','src/ipam.ts','src/infra.ts','src/reports.ts','src/timeline.ts',
     'docs/grafana.json',

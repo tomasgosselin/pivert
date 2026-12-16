@@ -25,6 +25,7 @@ for (const file of [
   'dist/PiVErt.html',
   'LICENSE',
   'README.md',
+  'README.en.md',
   'CHANGELOG.md',
   'ROADMAP.md',
   'SECURITY.md',

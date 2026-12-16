@@ -6,6 +6,8 @@ import { useHost, type Host } from './useHost.tsx'
 import { ActivityCenter } from './Activity.tsx'
 import { PowerCenter } from './CtPower.tsx'
 import type { RuleSeed } from './Opnsense.tsx'
+import { useConnections } from './useConnections.ts'
+import { sshMessage } from './ssh-client.ts'
 import { HostPicker } from './HostPicker.tsx'
 import type { Library } from './useLibrary.tsx'
 import { lazy, Suspense, useContext, useState, useEffect, useRef, useLayoutEffect } from 'react'
@@ -583,10 +585,12 @@ function App() {
       window.removeEventListener('hashchange', hash)
     }
   }, [])
+  const connections = useConnections(ssh && !demo)
   const ui: UI = {
     lab,
+    canPersist: connections.canPersist,
     open,
-    askAstra(id, access) {
+    askPili(id, access) {
       open(null)
       const guest = board.report.guests.find((g) => g.id === id && g.kind === 'CT')
       const profile = activeHost.profile
@@ -604,7 +608,7 @@ function App() {
   }
   const library = useLibrary(notify)
   const { board, update: setBoard } = library
-  const activeHost = useHost(library)
+  const activeHost = useHost(library, connections.ready)
   useEffect(() => {
     const bridge = (window as Window & { chrome?: { webview?: { postMessage: (s: string) => void } } })
       .chrome?.webview
@@ -638,6 +642,8 @@ function App() {
         : board.report.name
   if (library.restoring)
     return <main role="status">{l('Ouverture du projet…', 'Opening project…')}</main>
+  if (connections.starting)
+    return <main role="status">{l('Reprise des connexions…', 'Restoring connections…')}</main>
   return (
     <AppContext.Provider value={ui}>
       <div
@@ -721,13 +727,13 @@ function App() {
             {!user && (
               <button
                 className="ask-assistant"
-                aria-label="Assistant"
-                title="Assistant"
+                aria-label="Pili"
+                title={tr('Pili, l’assistante de PiVErt')}
                 aria-expanded={!!assistant}
                 aria-controls="assistant"
                 onClick={() => showAssistant(!assistant)}
               >
-                <Sparkles size={16} /> <span>Astra</span>
+                <Sparkles size={16} /> <span>Pili</span>
               </button>
             )}
             <button
@@ -773,6 +779,7 @@ function App() {
             </button>
           </header>
           <main>
+            {!demo && connections.error && <Notice error>{sshMessage(connections.error)}</Notice>}
             {library.error && <Notice error>{library.error}</Notice>}
             {library.dialog}
             <Suspense fallback={<p role="status">…</p>}>
@@ -803,7 +810,7 @@ function App() {
                   )}
                 </Notice>
               ) : page === 'opnsense' ? (
-                <Opnsense seed={seed} />
+                <Opnsense seed={seed} resume={connections.router} />
               ) : page === 'catalog' && !demo && ssh ? (
                 <Provision key={adminGuest} guestId={adminGuest} board={board} host={activeHost} />
               ) : page === 'containers' ? (

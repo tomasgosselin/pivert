@@ -8,7 +8,6 @@ import {
   sshRequest,
   sshReport,
   privateRequest,
-  reloaded,
   operations,
   type Reply,
   type ReadProfile,
@@ -30,25 +29,28 @@ export function losesNetwork(before: Report, after: Report) {
   )
 }
 
-export function useHost(library: Library) {
+export function useHost(library: Library, ready: boolean) {
   // A refresh is only possible for this exact reading in this tab. The profile never goes into a project.
   const [reading, remember] = useState<Reading>()
   const activation = useRef<Promise<unknown>>(undefined)
   const { board, update, refreshBoard } = library
-  const activate = (next: Reading, merge = false) => {
+  const revision = library.active && library.active.id + ':' + library.active.rev
+  const activate = (next: Reading, merge = false, resuming = false) => {
     const { report, gateway } = next
     if (merge && (report.name !== board.report.name || library.busy)) return false
     const nextBoard: Board = merge
       ? { ...mergeReport({ board }, report), origin: 'ssh' }
       : withReport(report, board, 'ssh')
     if (gateway !== undefined && nextBoard.gateway === undefined) nextBoard.gateway = gateway
-    if (merge) refreshBoard(nextBoard)
+    if (resuming) library.resumeBoard(nextBoard)
+    else if (merge) refreshBoard(nextBoard)
     else if (!update(nextBoard)) return false
     remember({ report, profile: next.profile })
     if (next.profile?.access || reading?.profile?.access)
-      activation.current = sshRequest('activate', { access: next.profile?.access }).catch((e) =>
-        fail(sshMessage(e.message)),
-      )
+      activation.current = sshRequest('activate', {
+        access: next.profile?.access,
+        project: merge ? revision : undefined,
+      }).catch((e) => fail(sshMessage(e.message)))
     return true
   }
   const [busy, setBusy] = useState(false)
@@ -68,22 +70,67 @@ export function useHost(library: Library) {
     }
   }, [board.report, reading])
   const profile = reading?.report === board.report ? reading.profile : undefined
+  // Save the association only when this live reading itself is saved. A
+  // different revision or imported project can never opt itself into SSH.
+  const previousRevision = useRef(revision)
+  useEffect(() => {
+    if (
+      revision &&
+      revision !== previousRevision.current &&
+      profile?.access &&
+      library.active?.board === board
+    )
+      void sshRequest('activate', { access: profile.access, project: revision }).catch((e) =>
+        fail(sshMessage(e.message)),
+      )
+    previousRevision.current = revision
+  }, [revision, profile, board])
+  useEffect(() => {
+    if (!profile?.access) return
+    const changed = (event: Event) => {
+      const { path, result } = (event as CustomEvent).detail
+      if (
+        path === 'ssh/disconnect' ||
+        (path === 'ssh/lock' && profile.method === 'vault') ||
+        (path === 'ssh/forget' &&
+          !result.profiles.some(
+            (p: ReadProfile) => p.host === profile.host && p.port === profile.port,
+          )) ||
+        (path === 'ssh/remove' &&
+          profile.method === 'vault' &&
+          !result.keys.some((k: { fingerprint: string }) => k.fingerprint === profile.identity))
+      ) {
+        current.current++
+        remember(undefined)
+        setBusy(false)
+        fail('')
+      }
+    }
+    operations.addEventListener('access', changed)
+    return () => operations.removeEventListener('access', changed)
+  }, [profile])
   const restored = useRef(false)
   useEffect(() => {
-    if (!reloaded || restored.current || library.restoring || library.busy) return
+    if (!ready || restored.current || library.restoring || library.busy) return
     restored.current = true
-    // A project (including an imported one) must never silently acquire SSH access.
-    if (!library.empty) return
+    if (!library.empty && (!revision || library.dirty || board.report.sample)) return
     const id = ++current.current
     setBusy(true)
-    void privateRequest<Reply & { profile?: ReadProfile }>('ssh/resume', {})
+    void privateRequest<Reply & { profile?: ReadProfile }>('ssh/resume', { project: revision })
       .then(({ data, profile, access }) => {
         if (!data || !profile || !access || id !== current.current) return
-        activate({
-          report: sshReport(data),
-          profile: { ...profile, access, detailed: true, live: data.live },
-          gateway: data.guests.find((g) => g.firewall)?.id,
-        })
+        const report = sshReport(data)
+        if (revision && (report.name !== board.report.name || losesNetwork(board.report, report)))
+          throw Error('changed')
+        activate(
+          {
+            report,
+            profile: { ...profile, access, live: data.live },
+            gateway: data.guests.find((g) => g.firewall)?.id,
+          },
+          !!revision,
+          true,
+        )
       })
       .catch((e) => {
         if (id === current.current) fail(sshMessage(e.message))
@@ -91,7 +138,7 @@ export function useHost(library: Library) {
       .finally(() => {
         if (id === current.current) setBusy(false)
       })
-  }, [library.restoring, library.busy])
+  }, [ready, library.restoring, library.busy])
   async function refresh(
     p: ReadProfile,
     notify: (message: string) => void,
@@ -158,7 +205,7 @@ export function useHost(library: Library) {
   // Read once after bursts of concurrent changes. A delayed request reads the
   // latest active profile and can never replace a different project.
   const reload = useRef<ReturnType<typeof setTimeout>>(undefined)
-  // The next Astra request must use the new binding. Include the debounce
+  // The next Pili request must use the new binding. Include the debounce
   // window and activation, even if the previous reply has already finished.
   const [syncing, setSyncing] = useState(false)
   const generation = useRef(0)

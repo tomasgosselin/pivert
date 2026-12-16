@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { makeServer } from '../server/app.mjs'
 import { assistantStore } from '../server/assistant-store.mjs'
 import { fakeOpenAI } from './fake-openai.mjs'
-import { finalText } from './astra-fixture.mjs'
+import { finalText } from './pili-fixture.mjs'
 import { ctFixture } from './ct-fixture.mjs'
 
 const mock = await fakeOpenAI()
@@ -28,12 +28,12 @@ try {
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const click = (name, root) => button(name, root).click()
   const nav = (name) => click(name, page.locator('aside'))
-  const question = page.getByLabel('Question à l’assistant')
+  const question = page.getByLabel('Question à Pili')
   const payload = async () => JSON.parse(await page.locator('.ai-json').textContent())
   const see = () => page.getByRole('button', { name: /Voir les données/ }).click()
   const send = async (text, count) => {
     if (text) await question.fill(text)
-    await click('Envoyer à l’assistant')
+    await click('Envoyer à Pili')
     await page
       .locator('.ai-turn .ai-text')
       .nth(count - 1)
@@ -60,7 +60,7 @@ try {
   await button('Démarrer le CT').waitFor()
   await click('Activité')
   await click('Fermer')
-  await click('Assistant')
+  await click('Pili')
   const persist = page.getByLabel(/Garder ma connexion/)
   await persist.waitFor()
   assert.ok(await persist.isChecked())
@@ -109,11 +109,21 @@ try {
   await page.getByText(first, { exact: true }).waitFor()
   await click('Nouvelle discussion')
   await page.locator('.ai-question').first().waitFor({ state: 'hidden' })
+  await question.fill('Proxy Docker au démarrage ?')
+  await see()
+  await page.getByLabel('Joindre l’activité récente de PiVErt').check()
+  assert.deepEqual((await payload()).history, [])
+  await page.getByLabel('Chercher aussi dans les discussions archivées').check()
+  await page.locator('.ai-json').filter({ hasText: first }).waitFor()
+  assert.ok((await payload()).history[0].content.includes(first))
+  await page.getByLabel('Chercher aussi dans les discussions archivées').uncheck()
+  await page.getByLabel('Joindre l’activité récente de PiVErt').uncheck()
+  await click('Terminé')
   const last = 'Pourquoi mon CT ne démarre-t-il plus ?'
   await question.fill(last)
-  await click('Envoyer à l’assistant')
+  await click('Envoyer à Pili')
   // The earlier choice to chat without reads also applies to a new thread.
-  assert.equal(await page.getByLabel(/Autoriser Astra à lire/).count(), 0)
+  assert.equal(await page.getByLabel(/Autoriser Pili à lire/).count(), 0)
   await page.locator('.ai-turn .ai-text').first().waitFor()
   await button('Arrêter la réponse').waitFor({ state: 'hidden' })
   assert.equal(mock.requests.at(-1).tools, undefined)
@@ -129,8 +139,10 @@ try {
   await page.reload()
   await launch()
   await click('Connecter et gérer')
-  await click('Assistant')
+  await click('Pili')
   await page.getByText(last, { exact: true }).waitFor()
+  assert.equal((await page.locator('.ai-reply').innerText()).trim(), 'Pili')
+  assert.equal(await page.getByLabel('Modèle ChatGPT').inputValue(), 'test-model')
   await see()
   const restored = await payload()
   assert.equal(restored.history.length, 2)
@@ -142,19 +154,19 @@ try {
   second.setDefaultTimeout(7500)
   await second.goto(f.base + '/#home?ssh=' + f.headers['x-pivert-ssh'])
   await second.getByRole('button', { name: 'Connecter et gérer' }).click()
-  await second.getByRole('button', { name: 'Assistant', exact: true }).click()
+  await second.getByRole('button', { name: 'Pili', exact: true }).click()
   await second.getByText(last, { exact: true }).waitFor()
   const next = 'et sur mon LAN ?'
   mock.config.respond = () => finalText('Suite de la discussion')
   await question.fill(next)
   await see()
-  await page.getByLabel(/Autoriser Astra à lire/).check()
+  await page.getByLabel(/Autoriser Pili à lire/).check()
   await page.getByLabel(/Partager les adresses/).check()
   assert.equal((await payload()).history[0].content, last)
   await click('Envoyer avec lecture')
   await second.locator('.ai-question').getByText(next).waitFor()
   await second.getByRole('button', { name: /Voir les données/ }).click()
-  assert.equal(await second.getByLabel(/Autoriser Astra à lire/).isChecked(), false)
+  assert.equal(await second.getByLabel(/Autoriser Pili à lire/).isChecked(), false)
   assert.equal(JSON.parse(await second.locator('.ai-json').textContent()).history.length, 2)
   await second.getByRole('button', { name: 'Terminé', exact: true }).click()
   await page.locator('.ai-memory').click()
@@ -162,6 +174,19 @@ try {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.screenshot({ path: '.reports/assistant-memory.png' })
   assert.ok(await page.locator('.modal-body').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await page.locator('.ai-chat-open').filter({ hasText: first }).click()
+  for (const tab of [page, second]) {
+    await tab.locator('.ai-question').getByText(first).waitFor()
+    assert.equal(await tab.locator('.ai-question').getByText(last).count(), 0)
+  }
+  await page.locator('.ai-memory').click()
+  await page.locator('.ai-chat-open').filter({ hasText: last }).click()
+  for (const tab of [page, second]) await tab.locator('.ai-question').getByText(next).waitFor()
+  await page.locator('.ai-memory').click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Effacer la discussion ' + first }).click()
+  await page.locator('.ai-chat-open').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.ai-question').getByText(last).count(), 1)
   page.once('dialog', (dialog) => dialog.accept())
   await click('Effacer ce contexte')
   for (const tab of [page, second]) {
@@ -174,7 +199,7 @@ try {
   await second.getByRole('button', { name: 'Continuer avec ChatGPT' }).waitFor()
   await second.close()
   assert.deepEqual(errors, [])
-  console.log('Assistant · activité CT, confidentialité, rappel, reprise et effacement vérifiés.')
+  console.log('Pili · activité CT, confidentialité, rappel, reprise et effacement vérifiés.')
 } finally {
   await browser.close()
   await f.close()

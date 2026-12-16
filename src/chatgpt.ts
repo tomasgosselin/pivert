@@ -60,15 +60,22 @@ export async function memoryScope(label: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(label))
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
-export function memory(version: string, scope: string, action: 'read' | 'new' | 'clear' | 'clearAll') {
-  return request<Thread>('memory', { version, scope, action })
+export type MemoryChange = 'new' | 'resume' | 'delete' | 'clear' | 'clearAll'
+export function memory(
+  version: string,
+  scope: string,
+  action: 'read' | 'archives' | MemoryChange,
+  id?: string,
+  revision?: string,
+) {
+  return request<Thread>('memory', { version, scope, action, id, revision })
 }
 
 export async function ask(
   data: Record<string, unknown>,
   signal: AbortSignal,
   onText: (chunk: string) => void,
-  observe?: (o: import('./Astra.tsx').Observation) => void,
+  observe?: (o: import('./Pili.tsx').Observation) => void,
 ) {
   const response = await call(data.live ? 'investigate' : 'ask', data, signal)
   if (!response.body) throw Error(tr('Réponse vide.'))
@@ -86,6 +93,7 @@ export async function ask(
       if (event.done)
         return event as {
           saved?: boolean
+          outputSaveFailed?: boolean
           revision?: string
           at: number
           ct?: import('./assistant-data.ts').MemoryTurn['ct']

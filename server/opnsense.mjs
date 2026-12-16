@@ -122,14 +122,22 @@ async function checkUnique(call, rule) {
 
 export function opnsense(send = request) {
   let session, timer
+  let generation = 0
   function close() {
+    generation++
     clearTimeout(timer)
     session = undefined
   }
   function touch() {
     clearTimeout(timer)
+    if (session?.saved) return // follows the shared vault's lifetime
     timer = setTimeout(close, 600000)
     timer.unref()
+  }
+  function connection(tab) {
+    if (!session || session.tab !== tab) return
+    const { id, origin, interfaces, saved } = session
+    return { id, origin, interfaces, saved: !!saved, profile: saved }
   }
   function client({ origin, key, secret, ca }, base = 'firewall/filter', detect = false) {
     return async (path, data) => {
@@ -162,12 +170,14 @@ export function opnsense(send = request) {
       }
     }
   }
-  // Use exactly the same tab, precedence and vault checks for Astra and actual reads.
+  // Use exactly the same tab, precedence and vault checks for Pili and actual reads.
   // Choosing a source makes no REST call and grants no access to the profile.
   function source(tab, store, router) {
     const current = !router && session?.tab === tab ? session : undefined
-    const saved = router ?? current?.saved
-    if (current && !saved) return { current, state: 'session' }
+    if (current && !current.saved) return { current, state: 'session' }
+    const saved = router ?? current?.saved ?? store.lastFirewall?.(tab)
+    // An explicit disconnect also opts out of the sole-profile default.
+    check(saved !== '', 'missing')
     const ids = store.firewallIds(tab)
     if (!ids.length) throw new SshError(store.firewallCount() ? 'locked' : 'missing')
     if (saved) check(ids.includes(saved), 'missing')
@@ -175,7 +185,7 @@ export function opnsense(send = request) {
     return {
       current,
       saved: saved ?? ids[0],
-      state: current ? 'session' : router ? 'selected_profile' : 'single_profile',
+      state: current ? 'session' : saved ? 'selected_profile' : 'single_profile',
     }
   }
   function selectProfile(tab, store, router, guard) {
@@ -210,6 +220,10 @@ export function opnsense(send = request) {
   }
   return {
     close,
+    vaultClosed() {
+      if (session?.saved) close()
+      else generation++
+    },
     sourceState(tab, store, router) {
       if (router === 'off') return 'off'
       try {
@@ -378,8 +392,16 @@ export function opnsense(send = request) {
     },
     async handle(action, tab, body, store) {
       if (action === 'profiles') {
-        const { exists, expires } = store.status(tab)
-        return { exists, expires, count: store.firewallCount(), saved: store.firewalls(tab) }
+        const vault = store.readiness(tab)
+        const saved = store.firewalls(tab)
+        if (session?.tab === tab && session.saved && !saved.some((s) => s.id === session.saved)) close()
+        return {
+          ...vault,
+          count: store.firewallCount(),
+          saved,
+          connection: connection(tab),
+          disconnected: store.lastFirewall(tab) === '',
+        }
       }
       if (action === 'save') {
         const profile = credentials(body)
@@ -392,13 +414,25 @@ export function opnsense(send = request) {
         if (session?.saved === body.id) close()
         return {}
       }
-      if (action === 'connect') {
-        close()
+      if (action === 'resume') {
+        if (session) return connection(tab) ?? {}
+        const id = store.lastFirewall(tab)
+        if (!id) return {}
+        body = { id }
+      }
+      if (action === 'connect' || action === 'resume') {
         const profile = credentials(body.id ? store.firewall(tab, body.id) : body)
         if (body.remember) store.check(tab)
+        const attempt = ++generation
         const interfaces = await available(client(profile))
+        // A late response cannot undo a lock, credential rotation, disconnect
+        // or more recent selection. Revalidate before creating any handle.
+        check(generation === attempt, 'changed')
+        if (body.id)
+          check(isDeepStrictEqual(credentials(store.firewall(tab, body.id)), profile), 'changed')
         const saved =
           body.id || (body.remember === true ? store.rememberFirewall(tab, profile) : undefined)
+        if (saved) store.selectFirewall(tab, saved)
         session = {
           tab,
           id: randomUUID(),
@@ -408,10 +442,11 @@ export function opnsense(send = request) {
           origin: profile.origin,
         }
         touch()
-        return { id: session.id, origin: profile.origin, interfaces, saved: !!saved }
+        return connection(tab)
       }
       check(session && session.tab === tab && session.id === body.id, 'expired')
       if (action === 'disconnect') {
+        if (session.saved) store.selectFirewall(tab, '')
         close()
         return {}
       }

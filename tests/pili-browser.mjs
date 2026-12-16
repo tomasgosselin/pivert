@@ -1,10 +1,10 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
+import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
 import { reportCommand } from '../src/host.ts'
 
-const f = await astraFixture()
+const f = await piliFixture()
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
 const errors = []
@@ -12,10 +12,10 @@ page.on('pageerror', (e) => errors.push(e.message))
 page.setDefaultTimeout(7500)
 const button = (name) => page.getByRole('button', { name, exact: true })
 const click = (name) => button(name).click()
-const input = page.getByLabel('Question à l’assistant')
+const input = page.getByLabel('Question à Pili')
 const ask = async (question) => {
   await input.fill(question)
-  await click('Envoyer à l’assistant')
+  await click('Envoyer à Pili')
 }
 const done = async (n) => {
   await page
@@ -57,37 +57,41 @@ try {
   await click('Gérer services-web')
   await click('Examiner les services du CT')
   await page
-    .locator('.astra-local')
+    .locator('.pili-local')
     .getByText(/nginx:alpine/)
     .waitFor()
   assert.equal(f.mock.requests.length, 0)
-  await page.screenshot({ path: '.reports/astra-local.png' })
-  await click('Demander à Astra')
+  await page.screenshot({ path: '.reports/pili-local.png' })
+  await click('Demander à Pili')
   await click('Continuer avec ChatGPT')
   await click('Compris')
   await page.getByLabel('Modèle ChatGPT').selectOption('test-model')
   await ask('Qu’est-ce qu’il y a dans mes CT ?')
-  const consent = page.getByLabel(/Autoriser Astra à lire/)
+  const consent = page.getByLabel(/Autoriser Pili à lire/)
   assert.equal(await consent.isChecked(), false)
   assert.equal(await page.locator('#assistant dialog[open]').count(), 0)
   await consent.check()
-  await page.screenshot({ path: '.reports/astra-sharing.png' })
+  await page.screenshot({ path: '.reports/pili-sharing.png' })
   assert.equal(f.mock.requests.length, 0)
   f.state.beforeCommand = (cmd) => (cmd.includes('/proc/[0-9]*/comm') ? pause.promise : undefined)
   await click('Envoyer avec lecture')
-  await page.locator('.astra-stage').filter({ hasText: 'Détection de Docker' }).waitFor()
-  await page.screenshot({ path: '.reports/astra-progress.png' })
+  await page.locator('.pili-stage').filter({ hasText: 'Détection de Docker' }).waitFor()
+  assert.equal(await input.inputValue(), '')
+  assert.deepEqual(await page.locator('.ai-question').allTextContents(), [
+    'Qu’est-ce qu’il y a dans mes CT ?',
+  ])
+  await page.screenshot({ path: '.reports/pili-progress.png' })
   pause.resolve()
   await done(1)
   assert.equal(f.mock.requests.length, 3)
   assert.match(f.mock.requests[0].input[0].content, /"selected":\{"id":121/)
   assert.match(await page.locator('.ai-text').innerText(), /nginx:alpine/)
-  const trace = page.locator('.astra-trace').first()
-  assert.equal(await trace.locator('.astra-result').count(), 3)
+  const trace = page.locator('.pili-trace').first()
+  assert.equal(await trace.locator('.pili-result').count(), 3)
   await trace.getByText('CT 121 · Inspection terminée').click()
   await trace.getByText('Résultat filtré pour le modèle').filter({ visible: true }).click()
   assert.doesNotMatch(await trace.textContent(), /private-setting|10\.1\.1|services-web|\/opt\/|pve-lab/)
-  await page.screenshot({ path: '.reports/astra-results.png' })
+  await page.screenshot({ path: '.reports/pili-results.png' })
   f.mock.config.respond = (body) =>
     body.input.some((i) => i.type === 'function_call_output')
       ? finalText('CT 121 · PostgreSQL')
@@ -105,14 +109,16 @@ try {
   assert.match(f.mock.requests.at(-1).instructions, /Inspection ciblée en lecture seule/)
   assert.ok(f.mock.requests.at(-1).tools[0].tools.every((tool) => !tool.name.startsWith('prepare_')))
   await page.setViewportSize({ width: 980, height: 700 })
-  await page.screenshot({ path: '.reports/astra-narrow.png' })
+  await page.screenshot({ path: '.reports/pili-narrow.png' })
   assert.ok(await page.locator('#assistant').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   const stop = Promise.withResolvers()
   try {
     f.mock.config.respond = () => sse([completed([call('inspect_ct', { id: 121 })])])
     f.state.beforeCommand = (cmd) => (cmd.includes('systemctl list-units') ? stop.promise : undefined)
     await ask('Réexamine celui-ci.')
-    await page.locator('.astra-stage').filter({ hasText: 'Services système' }).waitFor()
+    await page.locator('.pili-stage').filter({ hasText: 'Services système' }).waitFor()
+    assert.equal(await input.inputValue(), '')
+    assert.equal(await page.locator('.ai-question').last().textContent(), 'Réexamine celui-ci.')
     await click('Arrêter la réponse')
     await page.getByText(/Réponse arrêtée/).waitFor()
     assert.equal(await input.inputValue(), 'Réexamine celui-ci.')
@@ -151,6 +157,10 @@ try {
   }
   await ask('Passe services-web à 4 Go de RAM.')
   await plan.getByText('CT 121 — services-web').waitFor()
+  assert.equal(
+    await page.locator('.ai-question').last().textContent(),
+    'Passe services-web à 4 Go de RAM.',
+  )
   assert.match(await plan.innerText(), /2048 Mio/)
   assert.match(await plan.innerText(), /4096 Mio/)
   assert.equal(f.state.cfg.memory, 2048)
@@ -160,7 +170,7 @@ try {
     /Contrôler la configuration[\s\S]*Vérifier le résultat/,
   )
   await plan.getByText('Étapes du plan').click()
-  await page.screenshot({ path: '.reports/astra-plan.png' })
+  await page.screenshot({ path: '.reports/pili-plan.png' })
   await button('Appliquer').evaluate((el) => el.click())
   assert.equal(operations.length, 0)
   const refreshed = page.waitForResponse((r) => r.url().endsWith('/api/ssh/activate') && r.ok())
@@ -169,7 +179,7 @@ try {
     await page.getByText('Résultat vérifié', { exact: true }).waitFor()
     await refreshed
     await page.locator('main').getByText(/4 Gio/).first().waitFor()
-    await page.screenshot({ path: '.reports/astra-verified.png' })
+    await page.screenshot({ path: '.reports/pili-verified.png' })
   } finally {
     delay.resolve()
   }
@@ -193,9 +203,9 @@ try {
   assert.match(await plan.innerText(), /Cœurs\s+2\s+4/)
   await page.setViewportSize({ width: 360, height: 720 })
   await page.waitForFunction(
-    () => document.querySelector('.astra-decide')?.getBoundingClientRect().bottom <= innerHeight,
+    () => document.querySelector('.pili-decide')?.getBoundingClientRect().bottom <= innerHeight,
   )
-  await page.screenshot({ path: '.reports/astra-plan-mobile.png' })
+  await page.screenshot({ path: '.reports/pili-plan-mobile.png' })
   assert.ok(await plan.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   assert.ok(await page.locator('#assistant').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   await click('Annuler')
@@ -217,7 +227,7 @@ try {
   assert.equal(await page.locator('.op-entry').count(), 2)
   await page.locator('.op-entry summary').last().click()
   assert.match(await page.locator('.op-entry').last().innerText(), /4096 Mio/)
-  await page.screenshot({ path: '.reports/astra-activity.png' })
+  await page.screenshot({ path: '.reports/pili-activity.png' })
   await click('Fermer')
   tool = 'prepare_ct_power'
   args = { target: '@selected', action: 'reboot' }
@@ -229,7 +239,7 @@ try {
   await done(7)
   assert.match(await page.locator('.ai-text').last().innerText(), /configuration a changé.*refusé/)
   assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct reboot')))
-  await page.screenshot({ path: '.reports/astra-stale.png' })
+  await page.screenshot({ path: '.reports/pili-stale.png' })
   await staleRefresh
   // A second call by the model after execution must never produce a second
   // plan. The UI still shows the verified local result if that turn fails.
@@ -245,23 +255,36 @@ try {
   await ask('Active son démarrage automatique.')
   await plan.waitFor()
   await click('Appliquer')
-  await page.getByText(/Explication d’Astra indisponible/).waitFor()
+  await page.getByText(/Explication de Pili indisponible/).waitFor()
   assert.equal(await plan.count(), 0)
   assert.equal(await input.inputValue(), '')
   assert.equal(f.state.cfg.onboot, 1)
   assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct shutdown')))
-  assert.match(await page.locator('.astra-outcome').last().innerText(), /Résultat vérifié/)
+  assert.match(await page.locator('.pili-outcome').last().innerText(), /Résultat vérifié/)
+  assert.equal(operations.length, 4)
+  // A failure before an outcome keeps the original untrimmed draft editable.
+  await page.route(
+    '**/api/assistant/investigate',
+    (route) => route.fulfill({ status: 503, json: { error: 'Interruption simulée.' } }),
+    { times: 1 },
+  )
+  const draft = '  Où en est le CT ?\n'
+  await input.fill(draft)
+  await button('Envoyer à Pili').click()
+  await page.getByText('Interruption simulée.', { exact: true }).waitFor()
+  assert.equal(await input.inputValue(), draft)
+  assert.equal(await page.locator('.ai-question').filter({ hasText: draft.trim() }).count(), 0)
   assert.equal(operations.length, 4)
   assert.deepEqual(errors, [])
   console.log(
-    'Astra · plan intégré, accord explicite, résultat, actualisation, ajout relatif, annulation et refus vérifiés.',
+    'Pili · plan intégré, accord explicite, résultat, actualisation, ajout relatif, annulation et refus vérifiés.',
   )
 
   console.log(
-    'Astra · fiche locale, consentement, flux, relance, sélection, inspection et annulation vérifiés.',
+    'Pili · fiche locale, consentement, flux, relance, sélection, inspection et annulation vérifiés.',
   )
 } catch (error) {
-  await page.screenshot({ path: '.reports/astra-error.png' })
+  await page.screenshot({ path: '.reports/pili-error.png' })
   console.error(errors)
   throw error
 } finally {

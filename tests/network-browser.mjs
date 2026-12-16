@@ -1,12 +1,12 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
+import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
 import { mockNetwork } from './network-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
 
 const network = mockNetwork()
-const f = await astraFixture(network.send)
+const f = await piliFixture(network.send)
 network.configure(f)
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
@@ -19,8 +19,8 @@ const read = page.locator('.live-network')
 const photo = (name) =>
   page.screenshot({ path: '.reports/network-' + name + '.png', animations: 'disabled' })
 const ask = async (q) => {
-  await page.getByLabel('Question à l’assistant').fill(q)
-  await click('Envoyer à l’assistant')
+  await page.getByLabel('Question à Pili').fill(q)
+  await click('Envoyer à Pili')
 }
 const done = async (n) => {
   await page
@@ -126,7 +126,7 @@ try {
   assert.doesNotMatch(await main.innerText(), /10\.0\.2\.1\b|vmbr9/)
   await nav('Instances')
   await click('Gérer services-web')
-  await click('Demander à Astra')
+  await click('Demander à Pili')
   await click('Continuer avec ChatGPT')
   await click('Compris')
   await page.getByLabel('Modèle ChatGPT').selectOption('test-model')
@@ -138,16 +138,16 @@ try {
     return finalText(result.addresses ? 'CT 121 · 10.0.2.23/24' : 'CT 121 · deux interfaces')
   }
   await ask('Quelle est l’adresse du CT et quelles sont ses zones ?')
-  await page.getByLabel(/Autoriser Astra à lire/).check()
+  await page.getByLabel(/Autoriser Pili à lire/).check()
   const share = page.getByLabel(/Partager les adresses IP et MAC/)
   assert.equal(await share.isChecked(), false)
   await share.check()
   await page.getByLabel(/Inclure les noms du nœud/).check()
-  assert.ok(await page.locator('.astra-checklist select').evaluate((s) => s.clientHeight < 50))
+  assert.ok(await page.locator('.pili-checklist select').evaluate((s) => s.clientHeight < 50))
   await photo('sharing')
   await click('Envoyer avec lecture')
   await done(1)
-  const trace = page.locator('.astra-trace').first()
+  const trace = page.locator('.pili-trace').first()
   await trace.getByText(/Réseau de l’invité 121/).click()
   await trace.getByText('Résultat filtré pour le modèle').filter({ visible: true }).click()
   assert.match(await trace.innerText(), /10\.0\.2\.23\/24/)

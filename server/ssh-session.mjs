@@ -136,7 +136,7 @@ export function execute(
 }
 
 // These local readings stay outside projects and exports. Sharing addresses
-// with Astra uses the separate, explicitly authorized network reader.
+// with Pili uses the separate, explicitly authorized network reader.
 function liveAddress(value) {
   if (typeof value !== 'string' || value.includes('%')) return false
   const [ip, mask, ...rest] = value.split('/')

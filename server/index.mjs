@@ -7,6 +7,7 @@ import { serverConfig } from './access.mjs'
 import { readNotifications } from './monitor.mjs'
 import { readProfiles } from './pve.mjs'
 import { frame, makeServer } from './app.mjs'
+import { windowsVault } from './windows-vault.mjs'
 import { dataDir } from './projects.mjs'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -80,6 +81,7 @@ const settings = verify
 const server = load('PIVERT_*', () =>
   makeServer({
     sshToken,
+    sshOptions: { protector: windowsVault },
     openChatGPT: desktop && process.platform === 'win32' ? openChatGPT : undefined,
     updateCheck: staging ? async () => ({ ...(await release()), installed: true }) : release,
     localAI,

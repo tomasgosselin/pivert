@@ -5,10 +5,18 @@ import { validRouter } from './networks.mjs'
 import { SshError } from './ssh-keys.mjs'
 import { moveFields, validMove } from './move.mjs'
 import { firewallLayers } from './firewall-plan.mjs'
-import { proposals, validProposal, planError } from './astra-plans.mjs'
+import { proposals, validProposal, planError } from './pili-plans.mjs'
 import { configRead, validConfigRead } from './proxmox-config.mjs'
 import { apiReads, validApiRead } from './proxmox-api.mjs'
-import { sshPages, sshPageTool, validSshPage } from './ssh-output.mjs'
+import {
+  sshPages,
+  sshPageTool,
+  sshHistoryTool,
+  validSshPage,
+  pageFields,
+  validPage,
+  textPage,
+} from './ssh-output.mjs'
 
 const closed = (value, keys) =>
   value &&
@@ -147,7 +155,7 @@ function toolset({ only, plans, allowed, names, addresses }) {
   }
 }
 
-export function astra(reader, live, event) {
+export function pili(reader, live, event, history, previousTurns = []) {
   if (
     !reader ||
     !closed(live, [
@@ -186,7 +194,7 @@ export function astra(reader, live, event) {
   const { page, selected, names, only, previous, addresses = false, router } = live
   const plans = live.plans === true && !live.inspect
   const sshOutput = live.sshOutput === true
-  const pages = sshOutput ? sshPages() : undefined
+  const pages = sshOutput ? sshPages(undefined, history) : undefined
   const freshReader = () =>
     reader(
       live.access,
@@ -213,19 +221,57 @@ export function astra(reader, live, event) {
     ['session', 'single_profile', 'selected_profile'].includes(opnsense),
   )
   const namespace = toolset({ only, plans, allowed, names, addresses })
+  let transcript
+  if (previousTurns.length)
+    namespace.tools.push(
+      tool(
+        'read_conversation',
+        'Consulte les messages et bilans des opérations de cette discussion, du plus récent au plus ancien. Commence à offset 0. Avec search=null, lis une page. Sinon recherche le texte littéral. Reprends next avec la même recherche pour continuer.',
+        pageFields,
+      ),
+    )
+  if (pages && history?.previous) namespace.tools.push(tool(...sshHistoryTool), tool(...sshPageTool))
   let finished = false
   let corrected = false
   let offeredShell = false
   function prepare(name, args, count) {
     if (!namespace.tools.some((tool) => tool.name === name))
       throw new PublicError('Outil hors du périmètre autorisé.', 403)
-    if (name === 'read_ssh_output') {
-      if (!pages || !validSshPage(args)) throw new PublicError('Lecture de sortie SSH invalide.')
+    if (name === 'read_conversation') {
+      if (!validPage(args)) throw new PublicError('Lecture de discussion invalide.')
       return async (signal) => {
         signal.throwIfAborted()
         source.check()
         event({ type: 'read', name })
-        const value = { at: Date.now(), ...pages.read(args) }
+        transcript ??= previousTurns
+          .toReversed()
+          .map(({ at, question, answer, operations }) =>
+            JSON.stringify({ at, question, answer, operations }),
+          )
+          .join('\n')
+        const value = { at: Date.now(), ...textPage(transcript, args.offset, args.search) }
+        event({ type: 'result', name, value })
+        return value
+      }
+    }
+    if (name === 'read_ssh_output' || name === 'list_ssh_outputs') {
+      const list = name === 'list_ssh_outputs'
+      if (
+        !pages ||
+        !(list
+          ? history?.previous &&
+            closed(args, ['page']) &&
+            Number.isSafeInteger(args.page) &&
+            args.page > 0 &&
+            args.page <= 1_000_000
+          : validSshPage(args))
+      )
+        throw new PublicError('Lecture de sortie SSH invalide.')
+      return async (signal) => {
+        signal.throwIfAborted()
+        source.check()
+        event({ type: 'read', name })
+        const value = { at: Date.now(), ...(list ? history.list(args.page) : pages.read(args)) }
         event({ type: 'result', name, value })
         return value
       }
@@ -304,7 +350,7 @@ export function astra(reader, live, event) {
           if (!(error instanceof SshError)) throw error
           value = { status: 'refused', error: planError(error), at: Date.now() }
           // A correctable preflight failure hasn't presented a plan or
-          // written anything. Give Astra one chance to repair the request.
+          // written anything. Give Pili one chance to repair the request.
           const retry =
             name === 'prepare_proxmox_api'
               ? {
@@ -450,6 +496,9 @@ export function astra(reader, live, event) {
       return id ? source.ctReference?.(id) : undefined
     },
     inspect: !!live.inspect,
+    get outputSaveFailed() {
+      return pages?.saveFailed
+    },
     close() {
       pages?.close()
     },

@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react'
 import { CheckCircle2, Circle, LockKeyhole, RefreshCw } from 'lucide-react'
-import { operations, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
+import { operations, privateRequest, sshMessage, sshRequest, type VaultInfo } from './ssh-client.ts'
 import type { Host } from './useHost.tsx'
 import { networkReason, NetworkSource } from './LiveNetworks.tsx'
 import { l } from './locale.ts'
 import { RouterFacts, type RouterReport } from './RouterFacts.tsx'
+import { VaultPreference, vaultFields } from './VaultPreference.tsx'
 
 type Choice = {
   sshOutput?: boolean
@@ -88,7 +89,7 @@ export function useSharing(version?: string, access?: string) {
 }
 
 type Readiness = {
-  vault: { exists: boolean; expires: number | null }
+  vault: VaultInfo
   ssh: 'ready' | 'missing' | 'locked' | 'changed'
   opnsense: string
 }
@@ -120,7 +121,9 @@ export function useReadiness(
         const expires = value.vault.expires
         timer = window.setTimeout(
           read,
-          expires ? Math.min(30000, Math.max(100, expires - Date.now() + 50)) : 30000,
+          typeof expires === 'number'
+            ? Math.min(30000, Math.max(100, expires - Date.now() + 50))
+            : 30000,
         )
       } catch (e) {
         if (serial !== current) return
@@ -245,12 +248,12 @@ export function AccessChecklist({
   async function unlock(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
-    const password = new FormData(form).get('phrase')
+    const fields = vaultFields(new FormData(form))
     form.reset()
     warn('')
     work(true)
     try {
-      await sshRequest('unlock', { password })
+      await sshRequest('unlock', fields)
     } catch (e) {
       warn(sshMessage((e as Error).message))
     } finally {
@@ -273,7 +276,7 @@ export function AccessChecklist({
     }
   }
   const item = (title: string, value: string, ok: boolean, action?: string, click?: () => void) => (
-    <div className="astra-requirement" data-ok={ok}>
+    <div className="pili-requirement" data-ok={ok}>
       {ok ? <CheckCircle2 size={15} /> : <Circle size={15} />}
       <div>
         <b>{title}</b>
@@ -287,7 +290,7 @@ export function AccessChecklist({
     </div>
   )
   return (
-    <section className="astra-checklist" aria-label={l('Accès et analyse', 'Access and analysis')}>
+    <section className="pili-checklist" aria-label={l('Accès et analyse', 'Access and analysis')}>
       <div className="actions">
         <strong>{l('Accès dans cet onglet', 'Access in this tab')}</strong>
         <button
@@ -302,7 +305,7 @@ export function AccessChecklist({
       {item(
         'ChatGPT',
         !chat
-          ? l('Connexion ou autorisation requise dans Astra', 'Sign in or authorize in Astra')
+          ? l('Connexion ou autorisation requise dans Pili', 'Sign in or authorize in Pili')
           : model || l('Modèle en attente', 'Waiting for model'),
         !!model,
       )}
@@ -315,21 +318,26 @@ export function AccessChecklist({
                   'Verrouillé · Un seul onglet peut ouvrir le coffre à la fois',
                   'Locked · Only one tab can unlock the vault at a time',
                 )
-              : state.vault.expires
-                ? l('Ouvert jusqu’à ', 'Unlocked until ') +
-                  new Date(state.vault.expires).toLocaleTimeString()
-                : l(
-                    'Facultatif avec un agent SSH et une session API',
-                    'Optional with SSH agent and API session',
-                  ),
+              : state.vault.expires === 'session'
+                ? l(
+                    'Ouvert · Reprise avec ton compte Windows',
+                    'Open · Resumes with your Windows account',
+                  )
+                : state.vault.expires
+                  ? l('Ouvert jusqu’à ', 'Unlocked until ') +
+                    new Date(state.vault.expires).toLocaleTimeString()
+                  : l(
+                      'Facultatif avec un agent SSH et une session API',
+                      'Optional with SSH agent and API session',
+                    ),
             !!state.vault.expires,
           )}
           {locked && (
-            <form className="astra-unlock" onSubmit={unlock} autoComplete="off">
+            <form className="pili-unlock" onSubmit={unlock} autoComplete="off">
               <input
                 aria-label={l('Phrase du coffre PiVErt', 'PiVErt vault passphrase')}
                 placeholder={l('Phrase du coffre', 'Vault passphrase')}
-                name="phrase"
+                name="password"
                 type="password"
                 autoComplete="off"
                 minLength={14}
@@ -341,6 +349,7 @@ export function AccessChecklist({
                 <LockKeyhole size={14} />
                 {l('Déverrouiller', 'Unlock')}
               </button>
+              <VaultPreference />
             </form>
           )}
           {item(
@@ -392,7 +401,7 @@ export function AccessChecklist({
             </>
           )}
           {item(
-            l('Partage avec Astra', 'Sharing with Astra'),
+            l('Partage avec Pili', 'Sharing with Pili'),
             !reads
               ? l(
                   'Lecture à autoriser ci-dessous après connexion SSH',
@@ -472,8 +481,8 @@ export function AccessChecklist({
       )}
       <small>
         {l(
-          'Une source disponible reste à vérifier. Astra relit les données utiles à chaque demande autorisée.',
-          'Available sources still need verification. Astra reads relevant data on each authorized request.',
+          'Une source disponible reste à vérifier. Pili relit les données utiles à chaque demande autorisée.',
+          'Available sources still need verification. Pili reads relevant data on each authorized request.',
         )}
       </small>
     </section>

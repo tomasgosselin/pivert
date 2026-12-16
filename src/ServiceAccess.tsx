@@ -2,9 +2,17 @@ import { useEffect, useState } from 'react'
 import { Check, Plus, Trash2, LockKeyhole } from 'lucide-react'
 import { OpnAccessForm, profiles } from './OpnAccessForm.tsx'
 import { l } from './locale.ts'
+import { privateRequest } from './ssh-client.ts'
 import { Notice } from './ui.tsx'
 import { Unlock } from './GuestKey.tsx'
-import { service, type Link, type Vault, type Scope, type RouterZone } from './service.ts'
+import {
+  selectedFirewall,
+  service,
+  type Link,
+  type Vault,
+  type Scope,
+  type RouterZone,
+} from './service.ts'
 import type { Guest } from './exploration.ts'
 
 type Address = { ip: string; nic: string }
@@ -50,7 +58,7 @@ export function ServiceAccess({
     if (rows.some((r) => r.source === row.source)) return
     change([...rows, row])
   }
-  async function load(id: string) {
+  async function load(id: string, connect = false) {
     warn('')
     setLoading(true)
     setLinks([])
@@ -58,11 +66,11 @@ export function ServiceAccess({
     try {
       const status = await profiles()
       update(status)
-      const selected =
-        status.saved.find((s) => s.id === id) ??
-        (status.saved.length === 1 ? status.saved[0] : undefined)
+      const selected = selectedFirewall(status, id)
       useRouter(selected?.id ?? '')
       if (selected) {
+        if (connect && selected.id !== status.connection?.profile)
+          await privateRequest('opnsense/connect', { id: selected.id })
         const { interfaces, zones } = await service<{ interfaces: Link[]; zones: RouterZone[] }>(
           access,
           'networks',
@@ -105,7 +113,9 @@ export function ServiceAccess({
     <div className="adm-stack svc-audience">
       <div className="split">
         <h2>{l('Qui peut y accéder ?', 'Who can connect?')}</h2>
-        {vault && vault.saved.length === 1 && <small>OPNsense · {vault.saved[0].origin}</small>}
+        {vault && vault.saved.length === 1 && router && (
+          <small>OPNsense · {vault.saved[0].origin}</small>
+        )}
       </div>
       <div className="svc-sources">
         <button
@@ -251,7 +261,7 @@ export function ServiceAccess({
           )}
         </small>
       )}
-      {vault && vault.saved.length > 1 && (
+      {vault && !!vault.saved.length && (vault.saved.length > 1 || !router) && (
         <label>
           {l('Pare-feu OPNsense', 'OPNsense firewall')}
           <select
@@ -302,7 +312,7 @@ export function ServiceAccess({
               setLoading={setLoading}
               done={(id) => {
                 show(false)
-                void load(id)
+                void load(id, true)
               }}
             />
           )}

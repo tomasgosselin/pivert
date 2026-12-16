@@ -1,9 +1,17 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react'
 import { Plug } from 'lucide-react'
 import { InventoryProgress } from './InventoryProgress.tsx'
+import { VaultPreference, vaultFields } from './VaultPreference.tsx'
 import { l } from './locale.ts'
 import { Notice, useUI } from './ui.tsx'
-import { launched, sshRequest, sshMessage, sshReport, type VaultStatus } from './ssh-client.ts'
+import {
+  launched,
+  sshRequest,
+  sshMessage,
+  sshReport,
+  watchVault,
+  type VaultStatus,
+} from './ssh-client.ts'
 import { losesNetwork, type Host } from './useHost.tsx'
 import type { Library } from './useLibrary.tsx'
 
@@ -25,23 +33,29 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
   }, [library.board, library.active, library.busy])
   useEffect(() => {
     if (launched)
-      void sshRequest('status', {})
-        .then(update)
+      void sshRequest('status', {
+        project: library.active && library.active.id + ':' + library.active.rev,
+      })
+        .then((result) => {
+          update(result)
+          pick(result.preferred ?? 0)
+        })
         .catch((e) => warn(sshMessage(e.message)))
-  }, [])
+    return watchVault(update)
+  }, [library.active?.id, library.active?.rev])
   async function connect(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!profile || busy) return
     const request = ++pending.current
-    const password = new FormData(e.currentTarget).get('password')
+    const fields = vaultFields(new FormData(e.currentTarget))
     if (locked) (e.currentTarget.elements.namedItem('password') as HTMLInputElement).value = ''
     work(locked ? 'unlock' : 'inventory')
     warn('')
     try {
-      if (locked) update(await sshRequest('unlock', { password }))
+      if (locked) update(await sshRequest('unlock', fields))
       if (pending.current !== request) return
       work('inventory')
-      const detailed = true
+      const detailed = !!profile.detailed
       const { data, access } = await sshRequest('inventory', { ...profile, detailed })
       if (pending.current !== request) return
       if (!access || !data) throw Error('changed')
@@ -100,6 +114,7 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
             />
           </label>
         )}
+        {locked && <VaultPreference />}
         <button className="primary" disabled={busy || library.busy}>
           <Plug size={15} />
           {stage === 'unlock'

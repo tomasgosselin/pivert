@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect } from 'react'
 import { ScanEye, LoaderCircle, CheckCircle2, AlertCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { l } from './locale.ts'
+import type { MemoryOperation } from './assistant-data.ts'
 import { privateRequest, privateResponse, sshMessage, type Plan } from './ssh-client.ts'
 import { MoveInfo, MoveResult, moveLabel } from './MoveInfo.tsx'
 import { Changes, PlanStages, operationLabel, operationWarning, operationReason } from './Activity.tsx'
 import { FirewallNotes, FirewallReports } from './FirewallInfo.tsx'
 import { NetworkFacts, type NetworkReading } from './LiveNetworks.tsx'
 import { RouterFacts, type RouterReport } from './RouterFacts.tsx'
-import './astra.css'
+import './pili.css'
 
 type GuestRow = {
   kind: string
@@ -59,20 +60,23 @@ type Reading = {
 type PlanView = Omit<Plan, 'token'>
 type ShellOutput = { stdout?: string; stderr?: string; truncated?: boolean; incomplete?: boolean }
 type SshPage = { ref: string; text?: string; matches?: { offset: number; text: string }[] }
+type SshRecord = {
+  ref: string
+  at: number
+  index: number
+  phase: 'command' | 'verify'
+  stream: 'stdout' | 'stderr'
+  effect: string
+  exit?: number
+}
 type Transcript = { command: ShellOutput; verify?: ShellOutput }[]
-type Outcome = {
+type Outcome = MemoryOperation & {
   live?: string
   connectivity?: string
   reports?: import('./ssh-client.ts').FirewallReport[]
   observations?: { index: number; present: boolean; value?: string | number | boolean }[]
-  status: 'partial' | 'verified' | 'failed' | 'unverified' | 'cancelled' | 'expired' | 'refused'
-  at: number
-  id?: number
-  action?: string
   state?: string
   observed?: Record<string, string | number | boolean | null>
-  error?: string
-  reason?: string
 }
 
 function SshSteps({ plan, transcript }: { plan: NonNullable<Plan['ssh']>; transcript?: Transcript }) {
@@ -93,16 +97,16 @@ function SshSteps({ plan, transcript }: { plan: NonNullable<Plan['ssh']>; transc
       </>
     )
   return (
-    <div className="astra-api astra-ssh">
+    <div className="pili-api pili-ssh">
       <small>
         {plan.shareOutput
           ? l(
-              'Après ton accord, Astra reçoit via OpenAI les sorties et erreurs filtrées. Elle peut en relire des passages pendant cette demande. Toute nouvelle commande attendra ton accord.',
-              'After approval, Astra receives filtered output and errors through OpenAI. It can retrieve more excerpts during this request. Each new command requires approval.',
+              'Après ton accord, Pili reçoit via OpenAI les sorties et erreurs filtrées. PiVErt les garde pour cette discussion. Chaque nouvelle commande attendra ton accord.',
+              'After approval, Pili receives filtered output and errors through OpenAI. PiVErt keeps them for this chat. Each new command requires approval.',
             )
           : l(
-              'Sorties locales. Astra reçoit uniquement les codes et le résultat des contrôles.',
-              'Local output. Astra receives only exit codes and check results.',
+              'Sorties locales. Pili reçoit uniquement les codes et le résultat des contrôles.',
+              'Local output. Pili receives only exit codes and check results.',
             )}
       </small>
       <span>
@@ -139,7 +143,7 @@ function ApiSteps({ items }: { items: NonNullable<Plan['api']> }) {
   const present = l('Présent', 'Present'),
     absent = l('Absent', 'Absent')
   return (
-    <div className="astra-api">
+    <div className="pili-api">
       {items.map((s, i) => {
         const v = s.verify
         const after =
@@ -221,7 +225,7 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
   }
   return (
     <section
-      className="astra-plan"
+      className="pili-plan"
       aria-label={
         plan.ssh
           ? l('Plan SSH', 'SSH plan')
@@ -286,7 +290,7 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
           {error}
         </p>
       ) : decision ? (
-        <div className="astra-stage" role="status">
+        <div className="pili-stage" role="status">
           <LoaderCircle size={15} className="spin" />
           {decision === 'apply'
             ? l('Application et vérification…', 'Applying and verifying…')
@@ -325,7 +329,7 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
               )}
             </div>
           )}
-          <div className="astra-decide">
+          <div className="pili-decide">
             <button type="button" className="secondary" onClick={() => void submit('cancel')}>
               {l('Annuler', 'Cancel')}
             </button>
@@ -346,6 +350,45 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
   )
 }
 
+function operationStatus(result: MemoryOperation, view?: PlanView) {
+  const action = view?.action ?? result.action
+  const statuses = {
+    partial: l('Modifications partielles ou incertaines', 'Partial or uncertain changes'),
+    verified:
+      action === 'ssh_commands'
+        ? l('Contrôles SSH réussis', 'SSH checks passed')
+        : action === 'host_bridge'
+          ? l('Bridge enregistré, activation en attente', 'Bridge staged, activation pending')
+          : action === 'router_migration'
+            ? l('Configuration, API et SSH vérifiés', 'Configuration, API and SSH verified')
+            : view?.move || action === 'move'
+              ? l('Configuration du déplacement vérifiée', 'Move configuration verified')
+              : l('Résultat vérifié', 'Verified result'),
+    cancelled: l('Plan annulé', 'Plan cancelled'),
+    expired: l('Plan expiré', 'Plan expired'),
+    unverified: l('Résultat non confirmé', 'Result unconfirmed'),
+    refused: l('Aucun plan préparé', 'No plan prepared'),
+    failed: l('Opération en échec', 'Operation failed'),
+  }
+  return statuses[result.status]
+}
+
+export function SavedOperations({ items }: { items: MemoryOperation[] }) {
+  return items.map((item, i) => (
+    <div className="pili-outcome" key={i} data-status={item.status}>
+      <b>{operationStatus(item)}</b>
+      <small>
+        {new Date(item.at).toLocaleString()}
+        {item.action && ' · ' + operationLabel(item.action)}
+        {item.id && ' · ' + item.id}
+      </small>
+      {item.action === 'host_bridge' && item.error && (
+        <div>{operationReason({ action: item.action, error: item.error, detail: item.reason })}</div>
+      )}
+    </div>
+  ))
+}
+
 function OperationResult({
   result,
   view,
@@ -355,23 +398,6 @@ function OperationResult({
   view?: PlanView
   transcript?: Transcript
 }) {
-  const statuses = {
-    partial: l('Modifications partielles ou incertaines', 'Partial or uncertain changes'),
-    verified: view?.ssh
-      ? l('Contrôles SSH réussis', 'SSH checks passed')
-      : view?.action === 'host_bridge'
-        ? l('Bridge enregistré, activation en attente', 'Bridge staged, activation pending')
-        : view?.action === 'router_migration'
-          ? l('Configuration, API et SSH vérifiés', 'Configuration, API and SSH verified')
-          : view?.move
-            ? l('Configuration du déplacement vérifiée', 'Move configuration verified')
-            : l('Résultat vérifié', 'Verified result'),
-    cancelled: l('Plan annulé', 'Plan cancelled'),
-    expired: l('Plan expiré', 'Plan expired'),
-    unverified: l('Résultat non confirmé', 'Result unconfirmed'),
-    refused: l('Aucun plan préparé', 'No plan prepared'),
-    failed: l('Opération en échec', 'Operation failed'),
-  }
   const refusal: Record<string, string> = {
     ambiguous: l('Précise un seul CT et une seule modification.', 'Specify one CT and one change.'),
     unknown_target: l(
@@ -397,9 +423,10 @@ function OperationResult({
     return change
   })
   return (
-    <div className="astra-outcome" role="status" data-status={result.status}>
+    <div className="pili-outcome" role="status" data-status={result.status}>
       <b>
-        {verified ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />} {statuses[result.status]}
+        {verified ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}{' '}
+        {operationStatus(result, view)}
       </b>
       {view && (
         <div>
@@ -458,7 +485,8 @@ function OperationResult({
         )}
       {result.error && (
         <div>
-          {refusal[result.error] ?? operationReason({ error: result.error, detail: result.reason })}
+          {refusal[result.error] ??
+            operationReason({ action: result.action, error: result.error, detail: result.reason })}
         </div>
       )}
       <details>
@@ -509,7 +537,7 @@ function stateText(state: string) {
 function Summary({ data }: { data: Reading }) {
   const { config, os, services, docker } = data
   return (
-    <div className="astra-facts">
+    <div className="pili-facts">
       {data.error && <span className="danger">{errorMessage(data.error)}</span>}
       {data.guests?.map((g) => (
         <div key={g.id}>
@@ -642,8 +670,8 @@ export function LocalInspection({
     }
   }
   return (
-    <div className="astra-local">
-      <div className="astra-actions">
+    <div className="pili-local">
+      <div className="pili-actions">
         <button className="secondary" type="button" onClick={() => void inspect()}>
           {busy ? <LoaderCircle size={15} className="spin" /> : <ScanEye size={15} />}
           {busy
@@ -653,7 +681,7 @@ export function LocalInspection({
         {ask && (
           <button className="secondary" type="button" disabled={busy} onClick={() => ask(id, access)}>
             <Sparkles size={15} />
-            {l('Demander à Astra', 'Ask Astra')}
+            {l('Demander à Pili', 'Ask Pili')}
           </button>
         )}
       </div>
@@ -670,6 +698,8 @@ export function LocalInspection({
 }
 
 function networkTitle(name: string, id?: number) {
+  if (name === 'read_conversation') return l('Échanges précédents', 'Previous messages')
+  if (name === 'list_ssh_outputs') return l('Résultats SSH précédents', 'Previous SSH results')
   if (name === 'read_ssh_output') return l('Relecture de la sortie SSH', 'Reviewing SSH output')
   if (name === 'discover_proxmox_api') return l('Méthodes de l’API Proxmox', 'Proxmox API methods')
   if (name === 'read_proxmox_api') return l('Lecture de l’API Proxmox', 'Proxmox API read')
@@ -723,7 +753,7 @@ export function Trace({
   const covered = new Set(results.filter((e) => e.name === 'inspect_ct').map((e) => e.id))
   const remaining = guests?.filter((g) => g.kind === 'CT' && g.state === 'running' && !covered.has(g.id))
   return (
-    <div className="astra-trace">
+    <div className="pili-trace">
       {results.map(({ value: v, name, id }, i) => {
         const network = networkTitle(name, id)
         const router = name === 'inspect_router' ? (v as RouterReport) : undefined
@@ -739,8 +769,13 @@ export function Trace({
             : undefined
         const api = name.endsWith('_proxmox_api')
         const config = name === 'inspect_proxmox' || api
-        const page = name === 'read_ssh_output' ? (v as Reading & SshPage) : undefined
-        const data = network && !filter && !config && !page ? (v as NetworkReading) : undefined
+        const page =
+          name === 'read_ssh_output' || name === 'read_conversation'
+            ? (v as Reading & SshPage)
+            : undefined
+        const past =
+          name === 'list_ssh_outputs' ? (v as Reading & { results: SshRecord[] }).results : undefined
+        const data = network && !filter && !config && !page && !past ? (v as NetworkReading) : undefined
         const issue =
           !!v.error ||
           !!v.configurations?.some((c) => c.error) ||
@@ -775,17 +810,32 @@ export function Trace({
                       ? stateText(v.state)
                       : l('Inspection terminée', 'Inspection complete'))
         return (
-          <details key={i} className="astra-result">
+          <details key={i} className="pili-result">
             <summary>
               {issue ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
-              <span>
-                {title}
-                {page && ' · ' + page.ref}
-              </span>
+              <span>{title}</span>
               <small>{new Date(v.at).toLocaleTimeString()}</small>
             </summary>
-            {page ? (
+            {past ? (
+              <div className="pili-facts">
+                {past.map((row) => (
+                  <div key={row.ref}>
+                    <b>
+                      {row.phase === 'verify' ? l('Contrôle', 'Check') : l('Commande', 'Command')}{' '}
+                      {row.index}
+                    </b>
+                    {' · '}
+                    {row.stream === 'stderr' ? l('Erreurs', 'Errors') : l('Sortie', 'Output')}
+                    {row.exit !== undefined && ' · ' + l('Code ', 'Exit ') + row.exit}
+                    <small>
+                      {new Date(row.at).toLocaleString()} · {row.effect}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            ) : page ? (
               <>
+                {page.text === '' && <small>{l('Sortie vide', 'Empty output')}</small>}
                 {page.text && <pre dir="ltr">{page.text}</pre>}
                 {page.matches?.map((m) => (
                   <pre dir="ltr" key={m.offset}>
@@ -797,7 +847,7 @@ export function Trace({
             ) : api ? (
               <small>{(v as { path?: string }).path}</small>
             ) : config && !v.error ? (
-              <div className="astra-facts">
+              <div className="pili-facts">
                 {v.resources?.join(' · ')}
                 {v.configurations?.map((c) => (
                   <div key={c.resource}>
@@ -818,7 +868,7 @@ export function Trace({
                     )}
               </small>
             ) : filter && !v.error ? (
-              <div className="astra-facts">
+              <div className="pili-facts">
                 {Object.entries(filter.levels).map(([key, v]) => (
                   <div key={key}>
                     {key} · {v.count ?? '—'}
@@ -848,7 +898,7 @@ export function Trace({
         <OperationResult key={index} result={item.value} view={item.view} transcript={item.transcript} />
       ))}
       {busy && !pending && (!outcome || (outcome.view?.ssh?.shareOutput && outcome.transcript)) && (
-        <div className="astra-stage" role="status">
+        <div className="pili-stage" role="status">
           <LoaderCircle size={14} className="spin" />
           {stage(events.at(-1))}
         </div>
@@ -865,7 +915,7 @@ export function Trace({
         </small>
       )}
       {first && (
-        <details className="astra-input">
+        <details className="pili-input">
           <summary>
             <ShieldCheck size={14} />
             {l('Contexte et question envoyés', 'Sent context and question')}

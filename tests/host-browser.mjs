@@ -68,7 +68,15 @@ try {
       kind: i % 4 === 0 ? 'VM' : 'CT',
       metrics: { status: i < 13 ? 'running' : 'stopped', cpu: i / 100, mem: 2 ** 28, maxmem: 2 ** 30 },
       disks: [{ slot: 'rootfs', storage: 'ssd-lab' }],
-      ports: [{ nic: 'net0', bridge: 'vmbr0', tag: ((i % 3) + 1) * 10, trunk: false, firewall: false }],
+      ports: [
+        {
+          nic: 'net0',
+          bridge: ['vmbr10', 'vmbr0', 'vmbr2'][i % 3],
+          tag: i % 3 === 1 ? 20 : null,
+          trunk: false,
+          firewall: false,
+        },
+      ],
     })),
   }
   f.auth.output = JSON.stringify(inventory)
@@ -108,8 +116,47 @@ try {
   await nav('Topologie')
   assert.equal(await main.locator('.pv-branch').count(), 3)
   assert.equal(await main.locator('.pv-guest').count(), 16)
+  const tree = main.locator('.inv-tree')
+  const headings = tree.locator('.pv-host b')
+  const automatic = ['vmbr0 · VLAN 20', 'vmbr2 · sans tag', 'vmbr10 · sans tag']
+  const filter = main.getByLabel('Réseau observé')
+  assert.deepEqual(await headings.allTextContents(), automatic)
+  assert.deepEqual(await filter.locator('option').allTextContents(), ['Tous les réseaux', ...automatic])
   await photo('topology')
   await mobile('topology')
+  await click('Réorganiser', main)
+  await photo('topology-order')
+  await mobile('topology-order')
+  await click('Avancer vmbr2 · sans tag', main)
+  assert.deepEqual(await headings.allTextContents(), [automatic[1], automatic[0], automatic[2]])
+  await headings.last().dragTo(headings.first())
+  const custom = automatic.toReversed()
+  assert.deepEqual(await headings.allTextContents(), custom)
+  const branch = tree.locator('.pv-branch').first()
+  const cards = branch.locator('.pv-guest')
+  await cards.nth(1).dragTo(cards.first())
+  assert.match(await cards.first().innerText(), /CT 103/)
+  await cards.first().dragTo(tree.locator('.pv-branch').last().locator('.pv-guest').first())
+  assert.match(await cards.first().innerText(), /CT 103/)
+  assert.deepEqual(await filter.locator('option').allTextContents(), ['Tous les réseaux', ...custom])
+  await filter.selectOption('vmbr10:untagged')
+  assert.equal(await headings.count(), 1)
+  assert.equal(await tree.locator('.pv-host button').count(), 0)
+  await button('Reculer app-3 · 103/net0', tree).press('Enter')
+  assert.match(await cards.first().innerText(), /VM 100/)
+  await click('Avancer app-3 · 103/net0', tree)
+  await filter.selectOption('')
+  await click('Terminé', main)
+  assert.equal(await tree.locator('.pv-guest').count(), 16)
+  assert.doesNotMatch(
+    await page.evaluate(() => JSON.stringify(localStorage)),
+    /vmbr|atlas-lab|pve-lab|SHA256/,
+  )
+  await nav('Instances')
+  await nav('Topologie')
+  assert.deepEqual(await headings.allTextContents(), custom)
+  assert.match(await cards.first().innerText(), /CT 103/)
+  assert.deepEqual(f.events.commands, [reportCommand])
   await nav('Zones réseau')
   assert.equal(await main.locator('tbody tr').count(), 3)
   await nav('Stockages')
@@ -134,9 +181,39 @@ try {
   await button('atlas-lab').waitFor()
   assert.equal(f.events.commands.length, 1)
   inventory.metrics.cpu = 0.37
+  inventory.guests[3].ports[0].bridge = 'vmbr2'
+  const lan = inventory.guests[1].ports[0]
+  inventory.guests[1].ports.push(
+    { ...lan, nic: 'net10' },
+    { ...lan, nic: 'net2' },
+    { ...lan, nic: 'net1', tag: 3 },
+    { ...lan, nic: 'net3', tag: null },
+    { ...lan, nic: 'net4', trunk: true },
+  )
   f.auth.output = JSON.stringify(inventory)
   await click('Actualiser par SSH')
   await main.getByText(/37\s*%/).waitFor()
+  await nav('Topologie')
+  const extra = ['vmbr0 · sans tag', 'vmbr0 · VLAN 3']
+  assert.deepEqual(await headings.allTextContents(), [...custom, ...extra, 'Réseau indéterminé'])
+  assert.match(await cards.first().innerText(), /VM 100/)
+  assert.doesNotMatch(await branch.innerText(), /CT 103/)
+  assert.match(await tree.locator('.pv-branch').nth(1).innerText(), /CT 103/)
+  await click('Réorganiser', main)
+  await click('Ordre automatique', main)
+  assert.deepEqual(await headings.allTextContents(), [...extra, ...automatic, 'Réseau indéterminé'])
+  await click('Terminé', main)
+  await filter.selectOption('vmbr0:20')
+  assert.deepEqual((await cards.locator('small').allTextContents()).slice(0, 3), [
+    'CT 101 · net0',
+    'CT 101 · net2',
+    'CT 101 · net10',
+  ])
+  await cards.first().getByRole('button').click()
+  await modal.getByText('ssd-lab', { exact: true }).waitFor()
+  await click('Fermer', modal)
+  await filter.selectOption('')
+  await nav('Vue d’ensemble')
   f.auth.output = JSON.stringify([
     { type: 'node', node: 'pve-lab' },
     { type: 'lxc', node: 'pve-lab', vmid: 101, name: 'atlas-lab' },
@@ -158,8 +235,13 @@ try {
   await button('atlas-lab').waitFor()
   await page.reload()
   await main.getByText(/Atelier 16 · r1/).waitFor()
+  // The explicitly linked revision may reconnect, but a fresh reading that
+  // lost the network data must leave the saved map intact and offline.
+  await page.getByText(/Le relevé précédent reste affiché/).waitFor()
   await button('atlas-lab').waitFor()
-  assert.equal(f.events.commands.length, 4)
+  assert.equal(f.events.commands.length, 5)
+  assert.equal(f.events.commands.at(-1), reportCommand)
+  assert.match(await main.innerText(), /4 VM · 12 CT/)
   assert.equal(await button('Actualiser par SSH').count(), 0)
   assert.doesNotMatch(
     await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),

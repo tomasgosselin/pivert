@@ -486,9 +486,9 @@ const english: Record<string, string> = {
     '\n\nThis proposal cannot be applied to this map. Nothing changed.',
   'Réponse arrêtée. Ta question reste modifiable.':
     'Response stopped. You can still edit your question.',
-  'Assistant PiVErt': 'PiVErt assistant',
+  'Pili, l’assistante de PiVErt': 'Pili, your PiVErt assistant',
   'Nouvelle discussion': 'New chat',
-  'Fermer l’assistant': 'Close assistant',
+  'Fermer Pili': 'Close Pili',
   'Compte ChatGPT connecté': 'ChatGPT account connected',
   'Déconnecter ChatGPT': 'Disconnect ChatGPT',
   Déconnexion: 'Sign out',
@@ -513,11 +513,11 @@ const english: Record<string, string> = {
   'Carte trop grande. Désactive son partage ou importe un extrait.':
     'Map too large. Disable sharing or import a smaller report.',
   'Le prochain message ouvrira une nouvelle discussion.': 'The next message will start a new chat.',
-  'Pose une question à l’assistant…': 'Ask the assistant…',
-  'Question à l’assistant': 'Your question',
+  'Pose une question à Pili…': 'Ask Pili…',
+  'Question à Pili': 'Question for Pili',
   'Connexion requise': 'Sign-in required',
   'Arrêter la réponse': 'Stop response',
-  'Envoyer à l’assistant': 'Send to assistant',
+  'Envoyer à Pili': 'Send to Pili',
   'Forfait ChatGPT': 'ChatGPT plan',
   'Lecture seule · Aucun accès au serveur': 'Read only · No server access',
   'Données partagées': 'Shared data',
@@ -534,8 +534,8 @@ const english: Record<string, string> = {
     'The filtered map excludes IP fields, bridge names, VM IDs and SSH keys.',
   'Ton forfait ChatGPT est activé': 'You’re using your ChatGPT plan',
   Compris: 'Got it',
-  'Les questions envoyées à l’assistant utilisent ton forfait ChatGPT ou les crédits que tu as autorisés. Tu peux fixer une limite dans ChatGPT.':
-    'Questions use your ChatGPT plan or approved credits. You can set limits in ChatGPT.',
+  'Les questions envoyées à Pili utilisent ton forfait ChatGPT ou les crédits que tu as autorisés. Tu peux fixer une limite dans ChatGPT.':
+    'Questions sent to Pili use your ChatGPT plan or approved credits. You can set limits in ChatGPT.',
   'Impossible de joindre le serveur local. Vérifie que le manager est démarré.':
     'Cannot reach the local server. Check that the manager is running.',
   'Démarre le serveur local avec pnpm start pour activer ChatGPT.':
@@ -595,7 +595,7 @@ const english: Record<string, string> = {
   aucun: 'none',
   nouveau: 'new',
   'Trop de connexions locales en attente.': 'Too many pending local connections.',
-  'Assistant indisponible.': 'Assistant unavailable.',
+  'Pili est indisponible.': 'Pili is unavailable.',
   'Action inconnue.': 'Unknown action.',
 }
 export const tr = (text: string) =>

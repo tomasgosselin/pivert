@@ -1,12 +1,12 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
+import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
 import { mockFilters, edit, allow } from './firewall-fixture.mjs'
 
 const firewall = mockFilters(),
-  f = await astraFixture(firewall.send)
+  f = await piliFixture(firewall.send)
 firewall.configure(f)
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
@@ -83,7 +83,7 @@ try {
   assert.equal(firewall.guest.length, 2)
   assert.deepEqual(firewall.writes, ['setRule', 'apply'])
   await click('Résumé')
-  await click('Demander à Astra')
+  await click('Demander à Pili')
   await click('Continuer avec ChatGPT')
   await click('Compris')
   await page.getByLabel('Modèle ChatGPT').selectOption('test-model')
@@ -105,16 +105,16 @@ try {
     return finalText('Filtrage du CT 121 · ' + result.status)
   }
   await page
-    .getByLabel('Question à l’assistant')
+    .getByLabel('Question à Pili')
     .fill('Désactive la règle 8443 et ajoute une règle 5432 sur le CT 121.')
-  await click('Envoyer à l’assistant')
-  await page.getByLabel(/Autoriser Astra à lire/).check()
+  await click('Envoyer à Pili')
+  await page.getByLabel(/Autoriser Pili à lire/).check()
   await click('Envoyer avec lecture')
   const plan = page.getByRole('region', { name: 'Plan de pare-feu' })
   await plan.waitFor()
   assert.match(await plan.innerText(), /5432/)
   assert.equal(firewall.rules[0].enabled, '1')
-  await photo('astra')
+  await photo('pili')
   await click('Appliquer', plan)
   await page.getByText('Filtrage du CT 121 · verified').waitFor()
   assert.equal(firewall.guest[0].dport, '5432')
@@ -126,7 +126,7 @@ try {
   assert.deepEqual(errors, [])
   await photo('outcome')
   console.log(
-    'Pare-feu · fiche CT, mobile, création Proxmox annulée et modification OPNsense, approbation groupée avec Astra et relecture validées.',
+    'Pare-feu · fiche CT, mobile, création Proxmox annulée et modification OPNsense, approbation groupée avec Pili et relecture validées.',
   )
 } catch (e) {
   await photo('issue')

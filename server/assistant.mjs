@@ -7,13 +7,13 @@ import {
   validActivity,
   sharingMode,
   rememberedAnswer,
-  maxTurns,
   maxContext,
   maxHistory,
   maxQuestion,
 } from '../src/assistant-data.ts'
-import { rememberSeconds } from './assistant-store.mjs'
-import { astra } from './astra.mjs'
+import { assistantStore, rememberSeconds } from './assistant-store.mjs'
+import { conversations } from './conversations.mjs'
+import { pili } from './pili.mjs'
 import { validRouter } from './networks.mjs'
 import { SshError } from './ssh-keys.mjs'
 import { authorization, opaque, openAI, PublicError, ExpiredSession } from './openai.mjs'
@@ -76,7 +76,7 @@ async function read(req) {
 
 const validScope = (scope) => typeof scope === 'string' && /^[a-f0-9]{64}$/.test(scope)
 function askPayload(
-  { question, model, history, context, language, eco, activity, scope, proxmox },
+  { question, model, history, context, language, eco, activity, scope, proxmox, includeHistory },
   session,
 ) {
   if (
@@ -96,6 +96,7 @@ function askPayload(
     (context !== null && (!validSnapshot(context) || JSON.stringify(context).length > maxContext)) ||
     (activity !== undefined && !validActivity(activity)) ||
     (proxmox !== undefined && typeof proxmox !== 'boolean') ||
+    (includeHistory !== undefined && typeof includeHistory !== 'boolean') ||
     (scope !== undefined && !validScope(scope))
   )
     throw new PublicError('Vérifie la question, le modèle et la carte à partager.')
@@ -122,6 +123,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
     if (s) {
       clearTimeout(s.timer)
       s.request?.abort()
+      s.temporary?.close()
       sessions.delete(key)
     }
   }
@@ -133,26 +135,20 @@ export function makeAssistant({ provider = openAI(), registration = registration
     s.timer = setTimeout(() => drop(key), s.account ? lifetime : 12 * 60 * 1000).unref()
     sessions.set(key, s)
   }
-  function readThread(key, s, scope) {
-    const thread = (s.persisted ? storage.read(key, scope) : s.threads?.get(scope)) ?? {
-      turns: [],
-      start: 0,
+  // Temporary sessions use exactly the same scope and deletion rules,
+  // without opening a file or writing any credentials to disk.
+  function memory(key, s) {
+    if (s.persisted) return storage
+    if (!s.temporary) {
+      s.temporary = assistantStore(':memory:')
+      s.temporary.save(key, {})
     }
-    thread.revision ??= thread.turns.length ? 'legacy-' + thread.turns.at(-1).at : ''
-    return thread
-  }
-  function writeThread(key, s, scope, thread) {
-    thread.revision = randomUUID()
-    if (s.persisted) return storage.write(key, scope, thread)
-    s.threads ??= new Map()
-    s.threads.delete(scope)
-    s.threads.set(scope, thread)
-    if (s.threads.size > 16) s.threads.delete(s.threads.keys().next().value)
+    return s.temporary
   }
   function preferences(key, s, source, body) {
     if (!source) throw new PublicError('Accès privé requis.', 403)
     const { profile, ct } = source
-    const current = s.persisted ? storage.sharing(key, profile) : s.sharing?.get(profile)
+    const current = memory(key, s).sharing(key, profile)
     const { choice } = body
     if (choice === undefined) {
       if (!current) return { revision: '' }
@@ -175,11 +171,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
     )
       throw new PublicError('Choix de partage invalide.')
     const value = { choice, revision: randomUUID(), target: ct(choice.only) }
-    if (s.persisted) storage.sharing(key, profile, value)
-    else {
-      s.sharing ??= new Map()
-      s.sharing.set(profile, value)
-    }
+    memory(key, s).sharing(key, profile, value)
     return { choice, revision: value.revision }
   }
   async function handler(req, res, origin, json, openChatGPT, reader, sharing) {
@@ -437,21 +429,30 @@ export function makeAssistant({ provider = openAI(), registration = registration
       if (!s.account.enabled || s.pending || s.verifying)
         throw new PublicError('Autorise l’utilisation de ton forfait dans ChatGPT.', 403)
       if (path === 'memory') {
-        const { scope, action } = body
-        if (!validScope(scope) || !['read', 'new', 'clear', 'clearAll'].includes(action))
+        const { scope, action, id, revision } = body
+        if (
+          !validScope(scope) ||
+          !['read', 'archives', 'new', 'resume', 'delete', 'clear', 'clearAll'].includes(action) ||
+          (['resume', 'delete'].includes(action) && typeof id !== 'string')
+        )
           throw new PublicError('Requête invalide.')
-        if (action !== 'read' && s.request) throw new PublicError('Une réponse est déjà en cours.', 409)
+        const store = memory(key, s)
+        const chat = conversations(store, key, scope)
+        if (action === 'read') return json(200, chat.view())
+        if (revision !== undefined && revision !== chat.revision)
+          throw new PublicError(
+            'Les discussions ont changé dans un autre onglet. Actualise la mémoire.',
+            409,
+          )
+        if (action === 'archives') return json(200, { turns: chat.archivedTurns(), start: 0 })
+        if (s.request) throw new PublicError('Une réponse est déjà en cours.', 409)
         if (action === 'clear' || action === 'clearAll') {
-          if (s.persisted) storage.clear(key, action === 'clear' ? scope : undefined)
-          else if (action === 'clear') s.threads?.delete(scope)
-          else s.threads?.clear()
+          store.clear(key, action === 'clear' ? scope : undefined)
+          return json(200, conversations(store, key, scope).view())
         }
-        const thread = readThread(key, s, scope)
-        if (action === 'new') {
-          thread.start = thread.turns.length
-          writeThread(key, s, scope, thread)
-        }
-        return json(200, thread)
+        if (action === 'new') chat.switchChat()
+        else chat.switchChat(id, action === 'delete')
+        return json(200, chat.view())
       }
       if (path === 'models') {
         if (body.refresh || !s.models || s.listedAt + 300000 < Date.now()) {
@@ -485,11 +486,8 @@ export function makeAssistant({ provider = openAI(), registration = registration
       }
       if (s.request) throw new PublicError('Une réponse est déjà en cours.', 409)
       const input = askPayload(body, s)
-      if (
-        body.scope &&
-        body.revision !== undefined &&
-        body.revision !== readThread(key, s, body.scope).revision
-      )
+      const chat = body.scope && conversations(memory(key, s), key, body.scope)
+      if (chat && body.revision !== undefined && body.revision !== chat.revision)
         throw new PublicError('Le fil a changé dans un autre onglet. Relis-le avant de renvoyer.', 409)
       if (live?.only !== undefined && (input.context || input.activity))
         throw new PublicError('Partage incompatible avec la lecture limitée à un CT.', 403)
@@ -506,12 +504,38 @@ export function makeAssistant({ provider = openAI(), registration = registration
       let tools
       try {
         let text = ''
+        const operations = []
+        const sharing = sharingMode(input.context, input.activity, live)
+        const recall = body.includeHistory !== false && body.fresh !== true
+        if (!recall) input.history = []
+        if (body.fresh === true) chat?.switchChat()
+        const history =
+          live?.sshOutput === true && chat && source?.profile
+            ? memory(key, s).sshHistory(
+                key,
+                chat.location,
+                source.profile,
+                live,
+                recall,
+                controller.signal,
+              )
+            : undefined
         tools =
           live &&
-          astra(reader, live, (observation) => {
-            if (observation.type === 'reset') text = ''
-            stream({ observation })
-          })
+          pili(
+            reader,
+            live,
+            (observation) => {
+              if (observation.type === 'reset') text = ''
+              if (observation.type === 'outcome') {
+                const { at, action, status, id, error, reason } = observation.value
+                operations.push({ at, action, status, id, error, reason })
+              }
+              stream({ observation })
+            },
+            history,
+            recall && chat && !live.inspect ? chat.compatible(sharing) : [],
+          )
         await provider.answer(
           s.account,
           input,
@@ -526,30 +550,30 @@ export function makeAssistant({ provider = openAI(), registration = registration
         let saved, revision
         const ct = tools?.reference()
         const at = Date.now()
-        if (body.scope) {
+        if (chat) {
           try {
-            const thread = readThread(key, s, body.scope)
-            if (body.fresh === true) thread.start = thread.turns.length
-            thread.turns.push({
+            revision = chat.append({
               question: input.question,
               answer: rememberedAnswer(text),
               at,
-              sharing: sharingMode(input.context, input.activity, live),
+              sharing,
               activity: input.activity,
+              ...(operations.length && { operations }),
               ct,
             })
-            if (thread.turns.length > maxTurns) {
-              thread.turns.shift()
-              thread.start = Math.max(0, thread.start - 1)
-            }
-            writeThread(key, s, body.scope, thread)
-            revision = thread.revision
             saved = true
           } catch {
             saved = false
           }
         }
-        stream({ done: true, saved, revision, at, ct })
+        stream({
+          done: true,
+          saved,
+          revision,
+          at,
+          ct,
+          ...(tools?.outputSaveFailed && { outputSaveFailed: true }),
+        })
         res.end()
       } finally {
         tools?.close()

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CheckCircle2, Plug, RefreshCw } from 'lucide-react'
 import { GuestKey, Unlock, type KeyActions } from './GuestKey.tsx'
 import { l } from './locale.ts'
-import type { Vault } from './service.ts'
+import { selectedFirewall, type Vault } from './service.ts'
 import { OpnAccessForm } from './OpnAccessForm.tsx'
 
 export type AgentReading = {
@@ -37,9 +37,7 @@ export function VmKey({
   const [choice, selectOpn] = useState<boolean>()
   const [router, selectRouter] = useState('')
   const { qga, vault } = reading ?? {}
-  const profile =
-    vault?.saved.find((v) => v.id === router) ??
-    (!router && vault?.saved.length === 1 ? vault.saved[0] : undefined)
+  const profile = vault && selectedFirewall(vault, router)
   const ready = qga?.enabled && qga.status === 'ready'
   const opn = choice ?? (appliance && (!!profile || !ready))
   const pending = qga?.status === 'pending'

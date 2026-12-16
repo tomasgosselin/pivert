@@ -117,7 +117,9 @@ export async function sshPlan({ client, reading, body, authorize, evidence }) {
       state: 'skipped',
     }))
     const transcript = []
-    const shared = ssh.shareOutput ? sshOutput(reading, evidence.policy, evidence.sshPages) : undefined
+    const shared = ssh.shareOutput
+      ? sshOutput(reading, evidence.policy, evidence.sshPages, ssh.steps)
+      : undefined
     const result = () => ({
       reports,
       transcript,

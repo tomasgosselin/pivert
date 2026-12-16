@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { mockNetwork } from './network-fixture.mjs'
 import { mockFilters } from './firewall-fixture.mjs'
-import { call, sse, completed, finalText } from './astra-fixture.mjs'
+import { call, sse, completed, finalText } from './pili-fixture.mjs'
 export const args = {
   id: 121,
   nic: null,

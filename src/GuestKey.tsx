@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { KeyRound, LockKeyhole, Info, Plug } from 'lucide-react'
 import { GuestSshTest } from './GuestSshTest.tsx'
+import { VaultPreference, vaultFields } from './VaultPreference.tsx'
 import { l } from './locale.ts'
 import { type Identity, sshRequest, sshMessage } from './ssh-client.ts'
 import { Notice } from './ui.tsx'
@@ -10,11 +11,11 @@ export function Unlock({ done }: { done: () => void }) {
   const [error, warn] = useState('')
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const password = new FormData(e.currentTarget).get('password')
+    const fields = vaultFields(new FormData(e.currentTarget))
     e.currentTarget.reset()
     work(true)
     try {
-      await sshRequest('unlock', { password })
+      await sshRequest('unlock', fields)
       warn('')
       done()
     } catch (e) {
@@ -36,6 +37,7 @@ export function Unlock({ done }: { done: () => void }) {
           required
         />
       </label>
+      <VaultPreference />
       {error && <Notice error>{error}</Notice>}
       <div>
         <button className="secondary" disabled={busy}>

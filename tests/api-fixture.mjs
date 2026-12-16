@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { call, completed, sse, finalText } from './astra-fixture.mjs'
+import { call, completed, sse, finalText } from './pili-fixture.mjs'
 
 // Generate a different server extension and parameter on every run. Only
 // the SSH fixture knows them. The simulated model must read discovery first.

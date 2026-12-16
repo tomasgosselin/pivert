@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { makeServer } from '../server/app.mjs'
+import { openProjects } from '../server/projects.mjs'
 import { fixture } from './ssh-fixture.mjs'
 
-export async function appliance() {
+export async function appliance({ protector, idleMs } = {}) {
   const calls = []
   const state = { writes: [], duplicate: false, fault: false, changed: false }
   const uuid = randomUUID()
@@ -10,7 +12,8 @@ export async function appliance() {
     const { method, body } = options
     calls.push({ url, method })
     if (state.offline) throw Error('unreachable')
-    if (url.endsWith('/getRule'))
+    if (url.endsWith('/getRule')) {
+      await state.waitForInterfaces?.()
       return {
         rule: {
           interface: {
@@ -20,6 +23,7 @@ export async function appliance() {
           },
         },
       }
+    }
     if (url.endsWith('searchPhrase=PiVErt')) return { rows: state.writes.map((r) => ({ ...r, uuid })) }
     if (url.includes('/searchRule?'))
       return { rows: state.duplicate ? [{ description: 'PiVErt - Portail' }] : [] }
@@ -37,10 +41,12 @@ export async function appliance() {
     throw Error('Unexpected request')
   }
   const f = await fixture({
+    idleMs,
     app: (options) =>
       makeServer({
         ...options,
-        sshOptions: { ...options.sshOptions, firewallRequest },
+        projectStore: () => openProjects(join(options.sshOptions.directory, 'projects.sqlite')),
+        sshOptions: { ...options.sshOptions, firewallRequest, protector },
         updateCheck: async () => ({ latest: 'v3.1.0', available: true, desktop: true, installer: true }),
       }),
   })

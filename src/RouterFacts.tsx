@@ -30,7 +30,7 @@ export function RouterFacts({ report: r }: { report: RouterReport }) {
         : l('Diagnostic API', 'API check')
   return (
     <section
-      className="astra-router-facts"
+      className="pili-router-facts"
       data-blocked={r.migration === 'blocked' || !!r.error}
       aria-label={l('Diagnostic OPNsense', 'OPNsense diagnostics')}
     >

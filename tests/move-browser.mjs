@@ -1,12 +1,12 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { astraFixture } from './astra-fixture.mjs'
+import { piliFixture } from './pili-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
 import { moveFixture, simulate, args } from './move-fixture.mjs'
 
 const firewall = moveFixture(),
-  f = await astraFixture(firewall.send)
+  f = await piliFixture(firewall.send)
 firewall.configure(f)
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
@@ -58,24 +58,28 @@ try {
   await click('Annuler', review)
   assert.deepEqual(firewall.writes, [])
   await click('Fermer le déplacement')
-  await click('Demander à Astra')
+  await click('Demander à Pili')
   await click('Continuer avec ChatGPT')
   await click('Compris')
   await page.getByLabel('Modèle ChatGPT').selectOption('test-model')
   let revised = false
   f.mock.config.respond = (body) => simulate(body, revised ? { ...args, ipv4: '10.0.2.45' } : args)
-  await page.getByLabel('Question à l’assistant').fill('Déplace le CT 121 dans Services.')
-  await click('Envoyer à l’assistant')
-  await page.getByLabel(/Autoriser Astra à lire/).check()
+  await page.getByLabel('Question à Pili').fill('Déplace le CT 121 dans Services.')
+  await click('Envoyer à Pili')
+  await page.getByLabel(/Autoriser Pili à lire/).check()
   await click('Envoyer avec lecture')
   const plan = page.getByRole('region', { name: 'Plan de déplacement' })
   await plan.getByText('10.0.2.2/24', { exact: true }).waitFor()
-  await photo('astra')
+  await photo('pili')
   await plan.getByLabel('Modifier la demande').fill('Finalement, utilise plutôt 10.0.2.45.')
   assert.equal(await plan.getByRole('button', { name: 'Appliquer' }).isDisabled(), true)
   revised = true
   await click('Annuler ce plan et recalculer', plan)
   await plan.getByText('10.0.2.45/24', { exact: true }).waitFor()
+  assert.equal(
+    await page.locator('.ai-question').last().textContent(),
+    'Déplace le CT 121 dans Services.\nFinalement, utilise plutôt 10.0.2.45.',
+  )
   assert.match(JSON.stringify(f.mock.requests.at(-1)), /Finalement, utilise plutôt/)
   assert.deepEqual(firewall.writes, [])
   await plan.getByText('Effets possibles sur les accès', { exact: false }).scrollIntoViewIfNeeded()
@@ -94,10 +98,10 @@ try {
     /REDACT_ME|10\.1\.1\.2|demo.invalid|fake-transient-secret|private-setting/,
   )
   assert.deepEqual(errors, [])
-  await page.locator('.astra-outcome[data-status=verified]').scrollIntoViewIfNeeded()
+  await page.locator('.pili-outcome[data-status=verified]').scrollIntoViewIfNeeded()
   await photo('outcome')
   console.log(
-    'Déplacement · fiche, écran étroit, annulation, nouvelle demande dans Astra, décision unique et actualisation des trois relevés vérifiées.',
+    'Déplacement · fiche, écran étroit, annulation, nouvelle demande dans Pili, décision unique et actualisation des trois relevés vérifiées.',
   )
 } catch (e) {
   await photo('issue')

@@ -23,10 +23,10 @@ import {
   X,
 } from 'lucide-react'
 import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
-import { ask, failure, useChatGPT } from './chatgpt.ts'
-import { Trace, CtReview, type Observation } from './Astra.tsx'
+import { ask, failure, useChatGPT, type MemoryChange } from './chatgpt.ts'
+import { Trace, CtReview, SavedOperations, type Observation } from './Pili.tsx'
 import { launched, moved, type Plan } from './ssh-client.ts'
-import { AccessChecklist, accessTitle, useReadiness, useSharing } from './AstraAccess.tsx'
+import { AccessChecklist, accessTitle, useReadiness, useSharing } from './PiliAccess.tsx'
 import { NetworkSource } from './LiveNetworks.tsx'
 import { useMemory } from './assistant-memory.ts'
 import { language, l, locale } from './locale.ts'
@@ -282,7 +282,8 @@ export default function Assistant({
   const [simulations, log] = useState<ActivityEvent[]>([])
   const [question, write] = useState('')
   const [beforeConnection, offerQuestion] = useState('')
-  const [working, run] = useState(false)
+  const [submitted, setSubmitted] = useState('')
+  const working = !!submitted
   const [partial, stream] = useState('')
   const [error, warn] = useState('')
   const [welcome, greet] = useState(false)
@@ -303,8 +304,6 @@ export default function Assistant({
   const lastVersion = useRef<string | undefined>(undefined)
   const lastScope = useRef(scope)
   const active = session?.enabled
-  const thread = useMemory(scope, active ? session.version : undefined)
-  const turns = thread.turns.slice(thread.start)
   const context = useMemo(
     () => (open && source && attach ? snapshot(source, includeNames) : null),
     [open, source, attach, includeNames],
@@ -344,6 +343,13 @@ export default function Assistant({
         }
       : undefined
   const sharing = sharingMode(context, shared, live)
+  const thread = useMemory(
+    scope,
+    active ? session.version : undefined,
+    !live && follow && recall && archives,
+  )
+  const turns = thread.turns
+  const hasHistory = !!turns.length || thread.outputOnly
   const compatible = turns.filter((t) => compatibleSharing(t.sharing, sharing))
   const excluded = turns.at(-1) && turns.at(-1) !== compatible.at(-1)
   const limit = eco ? 6 : maxHistory / 2
@@ -351,9 +357,7 @@ export default function Assistant({
   const best =
     !live && follow && recall && question.trim()
       ? similarTurn(
-          thread.turns
-            .slice(archives ? 0 : thread.start)
-            .filter((t) => compatibleSharing(t.sharing, sharing)),
+          [...thread.past, ...turns].filter((t) => compatibleSharing(t.sharing, sharing)),
           question,
           shared,
         )
@@ -450,7 +454,7 @@ export default function Assistant({
     request.current?.abort()
     request.current = null
     review(undefined)
-    run(false)
+    setSubmitted('')
     stream('')
     observe([])
     selectInspection(undefined)
@@ -461,21 +465,31 @@ export default function Assistant({
     includeArchives(false)
     showJournal(false)
   }
-  async function manage(action: 'new' | 'clear' | 'clearAll') {
+  const lastChat = useRef(thread.active)
+  useEffect(() => {
+    // A switch made in another window must also discard pending edits and
+    // questions from the previous chat in this window.
+    if (lastChat.current && thread.active && lastChat.current !== thread.active) reset()
+    lastChat.current = thread.active
+  }, [thread.active])
+  async function manage(action: MemoryChange, id?: string) {
     if (working || busy || thread.loading) return
     if (
       action !== 'new' &&
+      action !== 'resume' &&
       !confirm(
-        action === 'clear'
-          ? l('Effacer toutes les discussions de ce contexte ?', 'Delete all chats for this context?')
-          : l(
-              'Effacer toutes les discussions de cette session PiVErt ?',
-              'Delete all chats in this PiVErt session?',
-            ),
+        action === 'delete'
+          ? l('Effacer cette discussion et ses sorties SSH ?', 'Delete this chat and its SSH output?')
+          : action === 'clear'
+            ? l('Effacer toutes les discussions de ce contexte ?', 'Delete all chats for this context?')
+            : l(
+                'Effacer toutes les discussions de cette session PiVErt ?',
+                'Delete all chats in this PiVErt session?',
+              ),
       )
     )
       return
-    if (await thread.change(action)) {
+    if ((await thread.change(action, id)) && action !== 'delete') {
       reset()
     }
   }
@@ -573,7 +587,7 @@ export default function Assistant({
         pending?.action === 'router_migration' ||
         pending?.action === 'proxmox_config')
     ) {
-      el.querySelector('.astra-plan')?.scrollIntoView({ block: 'start' })
+      el.querySelector('.pili-plan')?.scrollIntoView({ block: 'start' })
     } else if (el && (turns.length || working || error || firstChoice)) el.scrollTop = el.scrollHeight
   }, [partial, thread.turns, working, error, open, observations, pending, firstChoice, enabled])
   useEffect(() => {
@@ -676,7 +690,8 @@ export default function Assistant({
     const controller = new AbortController()
     settled.current = false
     request.current = controller
-    run(true)
+    setSubmitted(prompt)
+    write('')
     warn('')
     stream('')
     const trace: Observation[] = []
@@ -705,7 +720,6 @@ export default function Assistant({
       selectInspection(undefined)
       remember(true)
       offerQuestion('')
-      write('')
     }
 
     observe([])
@@ -729,6 +743,7 @@ export default function Assistant({
           language,
           scope: thread.scope,
           revision: thread.revision,
+          includeHistory: follow,
         },
         controller.signal,
         (chunk) => {
@@ -769,7 +784,7 @@ export default function Assistant({
           observe([...trace])
         },
       )
-      if (controller.signal.aborted) return
+      controller.signal.throwIfAborted()
       const match = text.match(/(?:^|\n)`{3}pveplan\s*([\s\S]*?)\s*`{3}\s*$/)
       const plan = !live && match && board && context ? proposal(board, match[1]) : undefined
       const answer = match
@@ -792,29 +807,40 @@ export default function Assistant({
             'Reply received, but local memory could not be updated.',
           ),
         )
+      else if (saved.outputSaveFailed)
+        warn(
+          l(
+            'PiVErt n’a pas pu garder toutes les sorties SSH pour les prochaines questions.',
+            'PiVErt could not save all SSH results for follow-up questions.',
+          ),
+        )
     } catch (e) {
       // The local verdict survives an interrupted final model response.
       // Do not leave an already submitted operation in the composer.
-      if (request.current === controller && settled.current) {
+      if (request.current !== controller) return
+      if (settled.current) {
         append(
           l(
-            'Explication d’Astra indisponible. Consulte le résultat de PiVErt ci-dessus.',
-            'Astra’s explanation is unavailable. See the PiVErt result above.',
+            'Explication de Pili indisponible. Consulte le résultat de PiVErt ci-dessus.',
+            'Pili’s explanation is unavailable. See the PiVErt result above.',
           ),
         )
-      } else if (!controller.signal.aborted) {
-        warn(failure(e))
-        if (live) permissions.reload()
-        thread.refresh.current()
-        void auth.sync().catch(() => {})
-      } else if (request.current === controller)
-        warn(tr('Réponse arrêtée. Ta question reste modifiable.'))
+      } else {
+        write(direct ?? question)
+        if (controller.signal.aborted) warn(tr('Réponse arrêtée. Ta question reste modifiable.'))
+        else {
+          warn(failure(e))
+          if (live) permissions.reload()
+          thread.refresh.current()
+          void auth.sync().catch(() => {})
+        }
+      }
     } finally {
       resumeRefresh?.()
       if (request.current === controller) {
         request.current = null
         review(undefined)
-        run(false)
+        setSubmitted('')
         stream('')
       }
     }
@@ -852,7 +878,7 @@ export default function Assistant({
       ref={ref}
       id="assistant"
       className="assistant"
-      aria-label={tr('Assistant PiVErt')}
+      aria-label={tr('Pili, l’assistante de PiVErt')}
       onCancel={(e) => {
         e.preventDefault()
         close()
@@ -867,7 +893,7 @@ export default function Assistant({
             <Sparkles size={20} />
           </div>
           <div>
-            <h2>Astra</h2>
+            <h2>Pili</h2>
             <small>
               <Wordmark />
             </small>
@@ -882,7 +908,7 @@ export default function Assistant({
           >
             <MessageCirclePlus size={18} />
           </button>
-          <button className="icon-btn" aria-label={tr('Fermer l’assistant')} onClick={close}>
+          <button className="icon-btn" aria-label={tr('Fermer Pili')} onClick={close}>
             <X size={19} />
           </button>
         </div>
@@ -1004,9 +1030,13 @@ export default function Assistant({
             <div className="ai-turn" key={i}>
               <div className="ai-question">{t.question}</div>
               <div className="ai-reply">
-                <Sparkles size={15} /> Astra
+                <Sparkles size={15} /> Pili
               </div>
-              {t.observations && <Trace events={t.observations} />}
+              {t.observations ? (
+                <Trace events={t.observations} />
+              ) : (
+                t.operations && <SavedOperations items={t.operations} />
+              )}
               <Answer text={t.answer} />
               {!!t.legend?.length && (
                 <div className="ai-legend">
@@ -1021,7 +1051,7 @@ export default function Assistant({
           ))}
           {working && (
             <div className="ai-turn">
-              <div className="ai-question">{data.question}</div>
+              <div className="ai-question">{submitted}</div>
               <div className="ai-reply" role="status">
                 {pending ? (
                   <>
@@ -1041,7 +1071,7 @@ export default function Assistant({
                   plan={pending}
                   revise={(value) => {
                     revision.current = {
-                      prompt: data.question + '\n' + value,
+                      prompt: submitted + '\n' + value,
                       access,
                       grant: permissions.revision,
                       token: pending.token,
@@ -1067,11 +1097,11 @@ export default function Assistant({
             <div className="ai-turn">
               <div className="ai-question">{data.question}</div>
               <section
-                className="astra-consent astra-first"
+                className="pili-consent pili-first"
                 aria-label={l('Choix de partage', 'Sharing options')}
               >
                 <strong>
-                  {l('Quel accès pour Astra sur ', 'Which access for Astra on ')}
+                  {l('Quel accès pour Pili sur ', 'Which access for Pili on ')}
                   {board?.report.name} ?
                 </strong>
                 <small>
@@ -1084,8 +1114,8 @@ export default function Assistant({
                   <>
                     <p>
                       {l(
-                        'OpenAI reçoit les données utiles de Proxmox et des sources connectées, y compris les noms, IP et MAC. Après approbation d’un plan SSH, Astra reçoit aussi les sorties filtrées.',
-                        'OpenAI receives relevant Proxmox and connected source data, including names, IPs and MACs. After SSH plan approval, Astra also receives filtered output.',
+                        'OpenAI reçoit les données utiles de Proxmox et des sources connectées, y compris les noms, IP et MAC. Après ton accord sur un plan SSH, PiVErt garde les sorties filtrées pour cette discussion et Pili peut les relire.',
+                        'OpenAI receives relevant Proxmox and connected source data, including names, IPs and MACs. After you approve an SSH plan, PiVErt saves filtered output for Pili to revisit in this chat.',
                       )}
                     </p>
                     <button
@@ -1115,7 +1145,7 @@ export default function Assistant({
                       })
                     }
                   />
-                  {l('Autoriser Astra à lire ', 'Allow Astra to read ')}
+                  {l('Autoriser Pili à lire ', 'Allow Pili to read ')}
                   {board?.report.name}
                   {l(' avec mes réglages', ' with custom settings')}
                 </label>
@@ -1143,8 +1173,8 @@ export default function Assistant({
                           onChange={(e) => permissions.change({ sshOutput: e.target.checked })}
                         />
                         {l(
-                          'Partager les sorties SSH filtrées avec Astra',
-                          'Share filtered SSH output with Astra',
+                          'Partager les sorties SSH filtrées avec Pili',
+                          'Share filtered SSH output with Pili',
                         )}
                       </label>
                     )}
@@ -1170,7 +1200,7 @@ export default function Assistant({
                         'Share IP and MAC addresses with OpenAI',
                       )}
                     </label>
-                    <div className="astra-checklist">
+                    <div className="pili-checklist">
                       <NetworkSource value={router} choose={selectRouter} disabled={permissions.busy} />
                     </div>
                   </>
@@ -1261,7 +1291,7 @@ export default function Assistant({
           {checklist && (
             <button
               type="button"
-              className="astra-access"
+              className="pili-access"
               disabled={working}
               onClick={() => showPreview(true)}
             >
@@ -1359,8 +1389,8 @@ export default function Assistant({
                 ref={field}
                 disabled={working}
                 rows={2}
-                placeholder={tr('Pose une question à l’assistant…')}
-                aria-label={tr('Question à l’assistant')}
+                placeholder={tr('Pose une question à Pili…')}
+                aria-label={tr('Question à Pili')}
                 value={question}
                 maxLength={maxQuestion}
                 onChange={(e) => {
@@ -1415,7 +1445,7 @@ export default function Assistant({
                     type="submit"
                     key="send"
                     className="ai-send"
-                    aria-label={tr('Envoyer à l’assistant')}
+                    aria-label={tr('Envoyer à Pili')}
                     disabled={
                       !active ||
                       !model ||
@@ -1462,7 +1492,7 @@ export default function Assistant({
               </button>
               <button
                 className="secondary"
-                disabled={working || busy || thread.loading || !thread.turns.length}
+                disabled={working || busy || thread.loading || (!hasHistory && !thread.archived.length)}
                 onClick={() => void manage('clear')}
               >
                 {l('Effacer ce contexte', 'Clear this context')}
@@ -1481,15 +1511,66 @@ export default function Assistant({
                   'Temporary session. Chats stay in memory until the session ends.',
                 )}
           </p>
-          <small>
-            {l(
-              'PiVErt garde les 24 derniers échanges par contexte, dont 6 000 caractères par réponse. Une nouvelle discussion met les échanges précédents de côté. Consulte « Voir les données » pour décider quoi reprendre.',
-              'PiVErt keeps the last 24 exchanges per context, up to 6,000 characters per reply. Starting a new chat archives older exchanges. Use Preview data to choose what to include.',
-            )}
-          </small>
+          {canRead && (
+            <small>
+              {l(
+                'Chaque discussion garde ses sorties SSH filtrées. Pili peut les relire avec le même profil. Retirer le partage efface les sorties concernées.',
+                'Each chat keeps its filtered SSH output. Pili can read it again with the same profile. Revoking sharing deletes the affected output.',
+              )}
+            </small>
+          )}
           {thread.error && <Notice error>{thread.error}</Notice>}
+          {!!thread.archived.length && (
+            <section className="ai-chats">
+              <h3>{l('Discussions précédentes', 'Previous chats')}</h3>
+              {thread.archived.map((item) => {
+                const title = item.title || l('Résultats SSH', 'SSH results')
+                const disabled = working || busy || thread.loading
+                return (
+                  <div key={item.id}>
+                    <button
+                      className="ai-chat-open"
+                      disabled={disabled}
+                      onClick={() => void manage('resume', item.id)}
+                    >
+                      <strong>{title}</strong>
+                      <small>
+                        {new Date(item.at).toLocaleString(locale())}
+                        {item.legacy && l(' · Anciennes archives', ' · Legacy archive')}
+                        {item.count > 0 &&
+                          ' · ' +
+                            item.count +
+                            (item.count === 1
+                              ? l(' échange', ' exchange')
+                              : l(' échanges', ' exchanges'))}
+                      </small>
+                      <span>
+                        {l('Reprendre', 'Resume')} <ChevronRight size={14} />
+                      </span>
+                    </button>
+                    <button
+                      disabled={disabled}
+                      className="icon"
+                      aria-label={l('Effacer la discussion ', 'Delete chat ') + title}
+                      onClick={() => void manage('delete', item.id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                )
+              })}
+            </section>
+          )}
+          <strong>{l('Discussion en cours', 'Current chat')}</strong>
           {!thread.turns.length && (
-            <small>{l('Aucun échange enregistré ici.', 'No exchanges saved here.')}</small>
+            <small>
+              {thread.outputOnly
+                ? l(
+                    'Sorties SSH enregistrées sans réponse complète.',
+                    'SSH output saved without a complete reply.',
+                  )
+                : l('Aucun échange enregistré ici.', 'No exchanges saved here.')}
+            </small>
           )}
           {thread.turns
             .slice()
@@ -1497,10 +1578,7 @@ export default function Assistant({
             .map((t, i) => (
               <details className="ai-past" key={i}>
                 <summary>{t.question}</summary>
-                <small>
-                  {new Date(t.at).toLocaleString(locale())}
-                  {i >= turns.length && l(' · Archivé', ' · Archived')}
-                </small>
+                <small>{new Date(t.at).toLocaleString(locale())}</small>
                 <Answer text={t.answer} />
                 <button
                   className="link"
@@ -1578,7 +1656,7 @@ export default function Assistant({
             </Notice>
           )}
           {canRead && (
-            <section className="astra-consent">
+            <section className="pili-consent">
               <label className="ai-check">
                 <input
                   type="checkbox"
@@ -1601,7 +1679,7 @@ export default function Assistant({
                     }
                   }}
                 />
-                {l('Autoriser Astra à lire ', 'Allow Astra to read ')}
+                {l('Autoriser Pili à lire ', 'Allow Pili to read ')}
                 {board?.report.name}
               </label>
               <p>
@@ -1627,8 +1705,8 @@ export default function Assistant({
                   {plans && (
                     <p>
                       {l(
-                        'Astra peut proposer des appels Proxmox et des commandes SSH sur le nœud. Tu vérifies chaque plan avant de cliquer sur Appliquer. Le mode CT seul exclut les commandes SSH sur le nœud.',
-                        'Astra can propose Proxmox requests and SSH commands on the node. Review each plan before clicking Apply. CT-only mode excludes node SSH commands.',
+                        'Pili peut proposer des appels Proxmox et des commandes SSH sur le nœud. Tu vérifies chaque plan avant de cliquer sur Appliquer. Le mode CT seul exclut les commandes SSH sur le nœud.',
+                        'Pili can propose Proxmox requests and SSH commands on the node. Review each plan before clicking Apply. CT-only mode excludes node SSH commands.',
                       )}
                     </p>
                   )}
@@ -1692,14 +1770,14 @@ export default function Assistant({
                           onChange={(e) => permissions.change({ sshOutput: e.target.checked })}
                         />
                         {l(
-                          'Partager les sorties SSH filtrées avec Astra',
-                          'Share filtered SSH output with Astra',
+                          'Partager les sorties SSH filtrées avec Pili',
+                          'Share filtered SSH output with Pili',
                         )}
                       </label>
                       <p>
                         {l(
-                          'Après ton accord, OpenAI reçoit des extraits des sorties et des erreurs. Astra peut rechercher et relire d’autres passages pendant la même demande. Des données sensibles peuvent subsister après filtrage.',
-                          'After approval, OpenAI receives output and error excerpts. Astra can search and retrieve more excerpts during this request. Sensitive data may remain after filtering.',
+                          'OpenAI reçoit les extraits utiles. Pili peut relire les sorties filtrées dans cette discussion, même après redémarrage si tu gardes ta connexion. Décocher efface les sorties enregistrées pour ce profil. Des données sensibles peuvent subsister après filtrage.',
+                          'OpenAI receives relevant excerpts. Pili can revisit filtered output in this chat, even after restarting if you stay signed in. Unchecking deletes saved output for this profile. Sensitive data may remain after filtering.',
                         )}
                       </p>
                     </>
@@ -1791,7 +1869,7 @@ export default function Assistant({
               'Current page, selected machine status and up to eight operations. No logs, service names or console content.',
             )}
           </small>
-          {!!thread.turns.length && (
+          {(hasHistory || (!live && !!thread.archived.length)) && (
             <>
               <label className="ai-check">
                 <input
@@ -1803,6 +1881,14 @@ export default function Assistant({
                 {l('Joindre les échanges compatibles', 'Include compatible exchanges')} ·{' '}
                 {history.length / 2} / {limit}
               </label>
+              {live && follow && compatible.length > 0 && (
+                <small>
+                  {l(
+                    'Pili peut aussi rechercher des passages dans les échanges compatibles de cette discussion. OpenAI reçoit les passages consultés.',
+                    'Pili can also search compatible messages in this chat. OpenAI receives the passages it reads.',
+                  )}
+                </small>
+              )}
               {follow && excluded && (
                 <small>
                   {l(
@@ -1822,7 +1908,7 @@ export default function Assistant({
                   {l('Privilégier une question similaire', 'Prioritize a similar question')}
                 </label>
               )}
-              {!live && follow && recall && thread.start > 0 && (
+              {!live && follow && recall && thread.archived.length > 0 && (
                 <label className="ai-check">
                   <input
                     type="checkbox"
@@ -1874,6 +1960,8 @@ export default function Assistant({
                   scope: only ?? 'node',
                   names: guestNames,
                   addresses,
+                  sshOutput: inspection === undefined && !!live.sshOutput,
+                  previousSshOutput: inspection === undefined && !!live.sshOutput && follow,
                   opnsense: only === undefined && router !== 'off',
                 },
               },
@@ -1898,7 +1986,7 @@ export default function Assistant({
         >
           <p>
             {tr(
-              'Les questions envoyées à l’assistant utilisent ton forfait ChatGPT ou les crédits que tu as autorisés. Tu peux fixer une limite dans ChatGPT.',
+              'Les questions envoyées à Pili utilisent ton forfait ChatGPT ou les crédits que tu as autorisés. Tu peux fixer une limite dans ChatGPT.',
             )}
           </p>
           <Usage />

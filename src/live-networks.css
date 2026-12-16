@@ -134,7 +134,7 @@
   margin: 0;
   text-align: right;
 }
-.astra-trace .network-facts {
+.pili-trace .network-facts {
   max-height: 330px;
   overflow: auto;
   margin: 8px 0;

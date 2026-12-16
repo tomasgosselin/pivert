@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt } from 'node:crypto'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,6 +9,9 @@ const derive = promisify(scrypt)
 // The v1 format includes the original spelling, independent of the display name.
 const context = Buffer.from('Pivert SSH vault v1 · scrypt 131072/8/1 · AES-256-GCM')
 const publicPart = ({ name, type, fingerprint, publicKey }) => ({ name, type, fingerprint, publicKey })
+const digest = (s) => createHash('sha256').update(JSON.stringify(s)).digest('hex')
+const profileTag = ({ host, port, user, hostKey, method, identity, opnsenseVmid }) =>
+  digest([host, port, user, hostKey, method, identity, opnsenseVmid])
 
 function seal(key, entries, aad = context) {
   const nonce = randomBytes(12)
@@ -44,7 +47,7 @@ function unseal(key, row, aad = context) {
 
 // Separate from projects, their backups, activity journal and API exports.
 // Only ciphertext and public connection settings ever reach SQLite.
-export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => {}) {
+export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => {}, protector) {
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const file = join(directory, 'ssh.sqlite')
   closeSync(openSync(file, 'a', 0o600))
@@ -60,6 +63,30 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
   db.exec(
     'CREATE TABLE IF NOT EXISTS appliances (id TEXT PRIMARY KEY, version INTEGER NOT NULL, payload BLOB NOT NULL)',
   )
+  // Persist selections, never an access handle, an inventory, a plan or the
+  // passphrase. The optional key envelope is bound to the local OS account.
+  db.exec(`CREATE TABLE IF NOT EXISTS reconnect (
+    id INTEGER PRIMARY KEY CHECK(id=1), wrapped BLOB, ssh TEXT, node TEXT, detailed INTEGER,
+    project TEXT, router TEXT
+  );
+  INSERT OR IGNORE INTO reconnect(id) VALUES (1);
+  CREATE TRIGGER IF NOT EXISTS clear_router AFTER DELETE ON appliances
+    BEGIN UPDATE reconnect SET router=NULL WHERE router=OLD.id; END;`)
+  const saved = () => db.prepare('SELECT * FROM reconnect WHERE id=1').get()
+  const profiles = () =>
+    db
+      .prepare(
+        'SELECT p.*, d.port AS detailed FROM profiles p LEFT JOIN detailed_profiles d USING(host,port) ORDER BY p.host,p.port',
+      )
+      .all()
+      .map(({ detailed, ...profile }) => (detailed ? { ...profile, detailed: true } : profile))
+  function clearHost() {
+    db.exec('UPDATE reconnect SET ssh=NULL,node=NULL,detailed=NULL,project=NULL')
+  }
+  function clearIfChanged() {
+    const { ssh } = saved()
+    if (ssh && !profiles().some((p) => profileTag(p) === ssh)) clearHost()
+  }
   // Keep the original profile column count for portable releases sharing this database.
   db.exec(
     'CREATE TABLE IF NOT EXISTS detailed_profiles (host TEXT, port INTEGER, PRIMARY KEY(host,port), FOREIGN KEY(host,port) REFERENCES profiles(host,port) ON DELETE CASCADE)',
@@ -79,7 +106,7 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
       })
   }
   const current = () => db.prepare('SELECT * FROM vault WHERE id=1').get()
-  let key, owner, timer, expires
+  let key, owner, timer, expires, protectionFailed
   function lock() {
     clearTimeout(timer)
     key?.fill(0)
@@ -87,13 +114,14 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
     onLock()
   }
   function touch() {
+    if (expires === 'session') return
     clearTimeout(timer)
     expires = Date.now() + idleMs
     timer = setTimeout(lock, idleMs)
     timer.unref()
   }
   function active(tab) {
-    if (Date.now() >= expires) lock()
+    if (typeof expires === 'number' && Date.now() >= expires) lock()
     return !!key && owner === tab
   }
   function read(tab) {
@@ -118,7 +146,56 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
     return db.prepare('SELECT hostKey FROM profiles WHERE host=? AND port=?').get(host, port)?.hostKey
   }
   return {
-    lock,
+    lock() {
+      db.exec('UPDATE reconnect SET wrapped=NULL')
+      protectionFailed = false
+      lock()
+    },
+    // Called only on the first private launch, never on a status poll, another
+    // tab's request or after an explicit lock in the same process.
+    restore(tab) {
+      if (!protector || key) return
+      const { wrapped } = saved()
+      if (!wrapped) return
+      let derived
+      try {
+        requireValue(wrapped.length > 32 && wrapped.length <= 16384, 'unlock')
+        derived = protector.unprotect(wrapped)
+        unseal(derived, current())
+        key = derived
+        owner = tab
+        expires = 'session'
+      } catch {
+        derived?.fill(0)
+        protectionFailed = true
+      }
+    },
+    selectHost(profile, node, project) {
+      db.prepare('UPDATE reconnect SET ssh=?,node=?,detailed=?,project=?').run(
+        profileTag(profile),
+        digest(node),
+        Number(profile.detailed),
+        project ?? null,
+      )
+    },
+    clearHost,
+    lastHost(project) {
+      const row = saved()
+      if (!row.ssh || row.project !== (project ?? null)) return
+      const found = profiles().find((p) => profileTag(p) === row.ssh)
+      if (!found) return
+      return {
+        profile: { ...found, detailed: !!row.detailed },
+        matches: (node) => digest(node) === row.node,
+      }
+    },
+    lastFirewall(tab) {
+      if (active(tab)) return saved().router
+    },
+    selectFirewall(tab, id) {
+      requireValue(active(tab), 'locked')
+      db.prepare('UPDATE reconnect SET router=?').run(id)
+    },
     guestEndpoint(node, guest) {
       return db
         .prepare(
@@ -156,23 +233,22 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
     },
     // Polling the local checklist must not open the vault or extend its lease.
     readiness(tab) {
-      return { exists: !!current(), expires: active(tab) ? expires : null }
+      return {
+        exists: !!current(),
+        expires: active(tab) ? expires : null,
+        ...(protector && { canPersist: true }),
+        ...(protectionFailed && { protectionFailed: true }),
+      }
     },
     status(tab) {
       const unlocked = active(tab)
       return {
-        exists: !!current(),
-        expires: unlocked ? expires : null,
+        ...this.readiness(tab),
         keys: unlocked ? read(tab).entries.map(publicPart) : [],
-        profiles: db
-          .prepare(
-            'SELECT p.*, d.port AS detailed FROM profiles p LEFT JOIN detailed_profiles d USING(host,port) ORDER BY p.host,p.port',
-          )
-          .all()
-          .map(({ detailed, ...profile }) => (detailed ? { ...profile, detailed: true } : profile)),
+        profiles: profiles(),
       }
     },
-    async open(tab, password, create) {
+    async open(tab, password, create, persist = true) {
       requireValue(
         typeof password === 'string' && password.length >= 14 && password.length <= 512,
         'password',
@@ -193,9 +269,22 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
         } else {
           unseal(derived, current())
         }
+        let wrapped = null
+        protectionFailed = false
+        if (protector && persist) {
+          try {
+            wrapped = protector.protect(derived)
+          } catch {
+            // The vault is usable for this unlock only. Never fall back to
+            // storing the derived key in cleartext.
+            protectionFailed = true
+          }
+        }
+        db.prepare('UPDATE reconnect SET wrapped=?').run(wrapped)
         lock()
         owner = tab
         key = derived
+        if (wrapped) expires = 'session'
         touch()
       } catch (error) {
         derived.fill(0)
@@ -281,6 +370,12 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
       const rest = entries.filter((entry) => entry.fingerprint !== id)
       requireValue(rest.length < entries.length, 'missing')
       update(row, rest)
+      if (
+        profiles().some(
+          (p) => p.method === 'vault' && p.identity === id && profileTag(p) === saved().ssh,
+        )
+      )
+        clearHost()
     },
     get(tab, id) {
       const entry = read(tab).entries.find((entry) => entry.fingerprint === id)
@@ -305,6 +400,7 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
           )
           .run(host, port, user, opnsenseVmid, hostKey, method, identity)
         requireValue(result.changes === 1, 'pin')
+        clearIfChanged()
         db.prepare(
           detailed
             ? 'INSERT OR IGNORE INTO detailed_profiles VALUES (?,?)'
@@ -321,6 +417,7 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
         .prepare('DELETE FROM profiles WHERE host=? AND port=? AND hostKey=?')
         .run(host, port, hostKey)
       requireValue(result.changes === 1, 'changed')
+      clearIfChanged()
     },
   }
 }

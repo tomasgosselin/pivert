@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assistantStore } from '../server/assistant-store.mjs'
+import { conversations } from '../server/conversations.mjs'
 import { makeServer } from '../server/app.mjs'
 import {
   snapshot,
@@ -110,7 +111,7 @@ const input = {
   history: [],
   model: 'test-model',
 }
-test('Astra · contexte sans outils, activité filtrée et simulation réservée aux cartes déplaçables', async (t) => {
+test('Pili · contexte sans outils, activité filtrée et simulation réservée aux cartes déplaçables', async (t) => {
   const { login, action, mock } = await setup(t)
   const { version } = await login()
   await action('models', { version })
@@ -427,7 +428,13 @@ test('Assistant · reconnexion Desktop, rotation, mémoire chiffrée et déconne
   assert.deepEqual(history.turns[0].activity, activity)
   assert.doesNotMatch(history.turns[0].answer, /pveplan|net0/)
   assert.deepEqual((await call('memory', { ...read, scope: 'c'.repeat(64) })).body.turns, [])
-  assert.equal((await call('memory', { ...read, action: 'new' })).body.start, 1)
+  const next = (await call('memory', { ...read, action: 'new' })).body
+  assert.deepEqual(next.turns, [])
+  assert.equal(next.archived[0].title, input.question)
+  assert.deepEqual(
+    (await call('memory', { ...read, action: 'resume', id: next.archived[0].id })).body.turns,
+    history.turns,
+  )
   assert.deepEqual((await call('memory', { ...read, action: 'clear' })).body.turns, [])
   await call('ask', { ...data, version: again.version })
   assert.ok((await call('logout', read)).body.revoked)
@@ -438,7 +445,79 @@ test('Assistant · reconnexion Desktop, rotation, mémoire chiffrée et déconne
   assert.equal((await call('memory', read)).status, 401)
 })
 
-test('Astra · historique compatible et conclusion des réponses longues', () => {
+test('Pili · sorties liées au fil, au profil et aux droits, pagination, effacement et déconnexion', (t) => {
+  const store = assistantStore(':memory:')
+  t.after(() => store.close())
+  const key = Buffer.alloc(32, 1).toString('base64url')
+  const other = Buffer.alloc(32, 2).toString('base64url')
+  const scope = 'c'.repeat(64)
+  const profile = 'd'.repeat(64)
+  store.save(key, {})
+  store.save(other, {})
+  const controller = new AbortController()
+  const choice = { names: true, addresses: true, enabled: true, plans: true, sshOutput: true }
+  const history = (patch = {}) =>
+    store.sshHistory(
+      patch.key ?? key,
+      patch.scope ?? scope,
+      patch.profile ?? profile,
+      { ...choice, ...patch.live },
+      patch.recall ?? true,
+      controller.signal,
+    )
+  const initial = history()
+  const text = 'Une ancienne sortie filtrée.'
+  const first = initial.save(text, { phase: 'command', stream: 'stdout', exit: 0 })
+  for (let i = 0; i < 26; i++) {
+    initial.save('Sortie ' + i, { phase: 'verify', stream: 'stdout', exit: 0 })
+    store.write(key, scope, { turns: [], start: 0, revision: String(i) })
+  }
+  // Saving later turns preserves results older than the text history window.
+  const recalled = history()
+  assert.ok(recalled.previous)
+  assert.equal(recalled.get(first.ref), text)
+  assert.equal(recalled.list(1).results.length, 12)
+  assert.equal(recalled.list(2).next, 3)
+  assert.equal(recalled.list(3).next, null)
+  assert.equal(recalled.list(3).results.at(-1).ref, first.ref)
+  assert.ok(!JSON.stringify(recalled.list(3)).includes(text))
+  assert.ok(!JSON.stringify(store.read(key, scope)).includes(text))
+  for (const patch of [
+    { key: other },
+    { scope: 'a'.repeat(64) },
+    { profile: 'b'.repeat(64) },
+    { live: { names: false } },
+    { live: { addresses: false } },
+    { live: { router: 'off' } },
+    { recall: false },
+  ]) {
+    const isolated = history(patch)
+    assert.ok(!isolated.previous)
+    assert.equal(isolated.get(first.ref), undefined)
+    assert.deepEqual(isolated.list(1).results, [])
+  }
+  const hidden = history({ live: { names: false, addresses: false } }).save(
+    'Extrait sans nom ni adresse',
+    { phase: 'verify', exit: 0 },
+  )
+  const change = (patch) =>
+    store.sharing(key, profile, { choice: { ...choice, ...patch }, revision: 'test' })
+  change({ addresses: false })
+  assert.equal(history().get(first.ref), undefined)
+  assert.ok(history().get(hidden.ref))
+  for (const patch of [{ sshOutput: false }, { enabled: false }, { only: 104 }, { plans: false }]) {
+    const { ref } = history().save(text, {})
+    change(patch)
+    change({})
+    assert.equal(history().get(ref), undefined)
+    assert.ok(!history().previous)
+  }
+  history().save(text, {})
+  store.forget(key)
+  assert.ok(!history().previous)
+})
+
+test('Pili · historique compatible et conclusion des réponses longues', () => {
   const live = 'none+live/node/names/plans/addresses'
   assert.ok(compatibleSharing('none', live))
   assert.ok(compatibleSharing('none+live/node', live))
@@ -455,7 +534,7 @@ test('Astra · historique compatible et conclusion des réponses longues', () =>
   assert.ok(excerpt('x'.repeat(7000) + 'WAN .251 ?', 1500).endsWith('WAN .251 ?'))
 })
 
-test('Assistant · seuls les échanges complets sont repris, avec une limite par contexte', async (t) => {
+test('Assistant · les discussions conservent leurs échanges complets et refusent les reprises périmées', async (t) => {
   const { login, action, mock } = await setup(t)
   const { version } = await login()
   await action('models', { version })
@@ -466,12 +545,114 @@ test('Assistant · seuls les échanges complets sont repris, avec une limite par
   await action('ask', data)
   assert.deepEqual((await read()).turns, [])
   mock.config = {}
-  for (let n = 0; n < 26; n++) await action('ask', { ...data, question: 'Q' + n, fresh: n === 8 })
+  for (let n = 0; n < 38; n++) await action('ask', { ...data, question: 'Q' + n, fresh: n === 8 })
   const thread = await read()
-  assert.equal(thread.turns.length, 24)
-  assert.equal(thread.turns[0].question, 'Q2')
-  assert.equal(thread.start, 6)
-  assert.deepEqual((await read('clearAll')).turns, [])
+  assert.equal(thread.turns.length, 30)
+  assert.equal(thread.turns[0].question, 'Q8')
+  assert.equal(thread.archived[0].title, 'Q0')
+  assert.equal(thread.archived[0].count, 8)
+  const resume = {
+    version,
+    scope,
+    action: 'resume',
+    id: thread.archived[0].id,
+    revision: thread.revision,
+  }
+  assert.equal((await action('memory', { ...resume, id: undefined })).status, 400)
+  assert.equal((await action('memory', { ...resume, id: '../chats' })).status, 409)
+  assert.equal((await action('memory', { ...resume, scope: 'c'.repeat(64), revision: '' })).status, 409)
+  const previous = (await action('memory', resume)).body
+  assert.equal(previous.turns.length, 8)
+  assert.deepEqual((await read('archives')).turns, thread.turns)
+  assert.equal((await action('memory', { ...resume, action: 'delete', id: thread.active })).status, 409)
+  assert.equal((await action('ask', { ...data, revision: thread.revision })).status, 409)
+  assert.equal(
+    (
+      await action('memory', {
+        ...resume,
+        action: 'delete',
+        id: thread.active,
+        revision: previous.revision,
+      })
+    ).body.archived.length,
+    0,
+  )
+  await read('new')
+  assert.equal((await read('new')).archived.length, 1)
+  const cleared = await read('clearAll')
+  assert.deepEqual(cleared.turns, [])
+  assert.deepEqual(cleared.archived, [])
+})
+
+test('Pili · migration et isolation des sorties de deux discussions sur le même profil', (t) => {
+  const store = assistantStore(':memory:')
+  t.after(() => store.close())
+  const key = Buffer.alloc(32, 3).toString('base64url')
+  const scope = 'a'.repeat(64)
+  const other = 'b'.repeat(64)
+  const output = (location) =>
+    store.sshHistory(key, location, 'profil', {}, true, new AbortController().signal)
+  store.save(key, {})
+  const prior = { at: 100, question: 'ancienne', answer: 'première', sharing: 'none' }
+  const current = { ...prior, at: 200, question: 'reste active' }
+  store.write(key, scope, { turns: [prior, current], start: 1 })
+  const a = output(scope).save('diagnostic A', {})
+  const chat = conversations(store, key, scope)
+  assert.deepEqual(chat.view().turns, [current])
+  assert.ok(chat.view().archived[0].legacy)
+  assert.equal(output(chat.location).get(a.ref), 'diagnostic A')
+  chat.switchChat(chat.view().archived[0].id)
+  assert.deepEqual(chat.view().turns, [prior])
+  assert.equal(output(chat.location).get(a.ref), undefined)
+  const second = chat.location
+  const b = output(second).save('diagnostic B', {})
+  for (let i = 0; i < 20; i++) {
+    chat.switchChat()
+    chat.append({ ...prior, at: 300 + i, question: String(i) })
+  }
+  const reopened = conversations(store, key, scope)
+  assert.equal(reopened.view().archived.length, 21)
+  reopened.switchChat('original')
+  assert.equal(output(reopened.location).get(a.ref), 'diagnostic A')
+  assert.equal(output(reopened.location).get(b.ref), undefined)
+  const bId = reopened.view().archived.find((item) => item.title === 'ancienne').id
+  reopened.switchChat(bId)
+  assert.equal(output(reopened.location).get(b.ref), 'diagnostic B')
+  reopened.switchChat('original', true)
+  assert.equal(store.hasOutputs(key, scope), false)
+  assert.equal(output(second).get(b.ref), 'diagnostic B')
+  const otherResult = output(other).save('autre contexte', {})
+  store.clear(key, scope)
+  assert.equal(store.hasOutputs(key, second), false)
+  assert.deepEqual(conversations(store, key, scope).view().archived, [])
+  assert.equal(output(other).get(otherResult.ref), 'autre contexte')
+})
+
+test('Pili · les sorties restent accessibles même si la réponse finale a été interrompue', (t) => {
+  const store = assistantStore(':memory:')
+  t.after(() => store.close())
+  const key = Buffer.alloc(32, 7).toString('base64url')
+  const scope = 'd'.repeat(64)
+  store.save(key, {})
+  const chat = () => conversations(store, key, scope)
+  const history = () =>
+    store.sshHistory(key, chat().location, 'profil', {}, true, new AbortController().signal)
+  const { ref } = history().save('Contrôle terminé', {})
+  assert.ok(chat().view().outputOnly)
+  chat().switchChat()
+  assert.equal(history().get(ref), undefined)
+  assert.equal(chat().view().archived.length, 1)
+  chat().switchChat(chat().view().archived[0].id)
+  assert.equal(history().get(ref), 'Contrôle terminé')
+  const original = store.write
+  store.write = (key, location, ...rest) => {
+    if (location.endsWith('/chats')) throw new Error('Disque plein')
+    return original(key, location, ...rest)
+  }
+  const before = chat().view()
+  assert.throws(() => chat().switchChat(), /Disque plein/)
+  assert.deepEqual(chat().view(), before)
+  assert.equal(history().get(ref), 'Contrôle terminé')
 })
 
 test('Assistant · rappel par mots clés et schéma fermé pour l’activité', () => {

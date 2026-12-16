@@ -15,7 +15,7 @@ export type Inventory = Omit<Report, 'guests'> &
     live?: Live
     guests: (Guest & Usage & { firewall: boolean; active: boolean; status: string })[]
   }
-export type ReadProfile = Profile & { detailed: boolean; access?: string; live?: Live }
+export type ReadProfile = Profile & { detailed: boolean; access?: string; live?: Live; remember?: false }
 export type ReceiveInventory = (data?: Inventory, profile?: ReadProfile) => void
 export function sshReport(data: Inventory): Report {
   const { metrics, storage, firewall, collectedAt } = data
@@ -34,13 +34,18 @@ export type Profile = {
   method: 'agent' | 'vault'
   identity: string
 }
-export type VaultStatus = {
+export type VaultInfo = {
   exists: boolean
-  expires: number | null
+  expires: number | 'session' | null
+  canPersist?: boolean
+  protectionFailed?: boolean
+}
+export type VaultStatus = VaultInfo & {
   keys: Identity[]
   profiles: Profile[]
 }
 export type Reply = VaultStatus & {
+  preferred?: number
   agents?: Identity[]
   added?: Identity
   data?: Inventory
@@ -75,7 +80,6 @@ const tab = (() => {
   return id
 })()
 export const launched = !!tab
-export const reloaded = launched && !launch
 export function launchHeaders(): Record<string, string> {
   if (!tab) return {}
   return {
@@ -164,6 +168,14 @@ export type Plan = {
 }
 export type Review = { plan: Plan; decide: (ok: boolean) => void }
 export const operations = new EventTarget()
+export function watchVault(update: (vault: VaultStatus) => void) {
+  function changed(event: Event) {
+    const { path, result } = (event as CustomEvent).detail
+    if (['ssh/unlock', 'ssh/create', 'ssh/lock'].includes(path)) update(result)
+  }
+  operations.addEventListener('access', changed)
+  return () => operations.removeEventListener('access', changed)
+}
 export function moved(access: string, id: number, router: string) {
   operations.dispatchEvent(new CustomEvent('moved', { detail: { access, id, router } }))
 }
@@ -203,14 +215,16 @@ export async function privateRequest<T>(path: string, body: object): Promise<T> 
     (path === 'ssh/service' && (input.action === 'apply' || input.action === 'retry'))
   if (write) operations.dispatchEvent(new Event('started'))
   try {
-    return await (await privateResponse(path, body)).json()
-  } finally {
+    const result = await (await privateResponse(path, body)).json()
     if (
-      /^(ssh\/(activate|lock|unlock|create|forget|remove)|opnsense\/(connect|disconnect|save|forget))$/.test(
+      /^(ssh\/(activate|lock|unlock|create|forget|remove|disconnect)|opnsense\/(connect|disconnect|save|forget|resume))$/.test(
         path,
       )
-    )
-      operations.dispatchEvent(new Event('access'))
+    ) {
+      operations.dispatchEvent(new CustomEvent('access', { detail: { path, result } }))
+    }
+    return result
+  } finally {
     if (write) operations.dispatchEvent(new Event('finished'))
   }
 }
@@ -277,6 +291,10 @@ export function sshMessage(code: string) {
     pve_bridge: l(
       'Le bridge de destination est absent ou inactif.',
       'The destination bridge is missing or inactive.',
+    ),
+    pve_bridge_exists: l(
+      'Une interface porte déjà ce nom sur le nœud. Aucun bridge créé.',
+      'An interface with this name already exists on the node. No bridge was created.',
     ),
     pve_value: l(
       'La valeur proposée ne convient pas à cette option Proxmox.',
@@ -405,6 +423,10 @@ export function sshMessage(code: string) {
     locked: l(
       'Le coffre est verrouillé. Déverrouille-le dans cet onglet.',
       'The vault is locked. Unlock it in this tab.',
+    ),
+    protection: l(
+      'Reprise du coffre indisponible avec ce compte Windows. La phrase du coffre reste utilisable. Verrouillage après 10 minutes d’inactivité.',
+      'Vault resume is unavailable with this Windows account. The vault passphrase still works. Locks after 10 minutes of inactivity.',
     ),
     password: l(
       'Utilise une phrase de 14 à 512 caractères.',

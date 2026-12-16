@@ -1,18 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
-import { maxTurns, type MemoryTurn, type Proposal } from './assistant-data.ts'
-import { failure, memory, memoryScope } from './chatgpt.ts'
+import type { MemoryTurn, Proposal, Thread } from './assistant-data.ts'
+import { failure, memory, memoryScope, type MemoryChange } from './chatgpt.ts'
 import { l } from './locale.ts'
 
 export type DisplayTurn = MemoryTurn & {
   plan?: Proposal | null
   legend?: string[]
-  observations?: import('./Astra.tsx').Observation[]
+  observations?: import('./Pili.tsx').Observation[]
 }
-type LocalThread = { start: number; turns: DisplayTurn[]; revision?: string }
-const empty: LocalThread = { start: 0, turns: [] }
+type LocalThread = Omit<Thread, 'turns'> & { turns: DisplayTurn[] }
+const empty: LocalThread = { turns: [] }
 
-export function useMemory(label: string, version?: string) {
+function reconcile(prev: LocalThread, next: Thread): LocalThread {
+  if (prev.active !== next.active) return next
+  if (prev.revision === next.revision && !!prev.outputOnly === !!next.outputOnly) return prev
+  // Keep the local, non-persistent details only for the matching chat.
+  const byTime = new Map(prev.turns.map((t) => [t.at, t]))
+  const turns = next.turns.map((t) => {
+    const saved = byTime.get(t.at)
+    return saved && saved.question === t.question && saved.sharing === t.sharing ? saved : t
+  })
+  return { ...next, turns }
+}
+
+export function useMemory(label: string, version?: string, searchArchives = false) {
   const [thread, set] = useState(empty)
+  const [past, setPast] = useState<{ scope: string; revision?: string; turns: MemoryTurn[] }>()
   const [scope, select] = useState<string>()
   const [loading, load] = useState(false)
   const [error, fail] = useState('')
@@ -51,6 +64,24 @@ export function useMemory(label: string, version?: string) {
     }
   }, [label, version])
 
+  // Only load the text of other chats for the explicit local similarity search.
+  useEffect(() => {
+    setPast(undefined)
+    if (!searchArchives || !scope || !version || !thread.archived?.length) return
+    let cancelled = false
+    const revision = thread.revision
+    void memory(version, scope, 'archives', undefined, revision)
+      .then(({ turns }) => {
+        if (!cancelled) setPast({ scope, revision, turns })
+      })
+      .catch((e) => {
+        if (!cancelled) fail(failure(e))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [scope, version, searchArchives, thread.revision, thread.archived?.length])
+
   useEffect(() => {
     if (!scope || !version) return
     // Send invalidations only. Each window must read its own scope with the
@@ -64,16 +95,7 @@ export function useMemory(label: string, version?: string) {
       try {
         const next = await memory(version, scope, 'read')
         if (request !== generation || before !== serial.current) return
-        set((prev) => {
-          if (prev.revision === next.revision) return prev
-          const turns = next.turns.map(
-            (t) =>
-              prev.turns.find(
-                (p) => p.at === t.at && p.question === t.question && p.sharing === t.sharing,
-              ) ?? t,
-          )
-          return { ...next, turns }
-        })
+        set((prev) => reconcile(prev, next))
       } catch (e) {
         if (request === generation && before === serial.current) fail(failure(e))
       }
@@ -90,7 +112,7 @@ export function useMemory(label: string, version?: string) {
     }
   }, [scope, version])
 
-  async function change(action: 'new' | 'clear' | 'clearAll') {
+  async function change(action: MemoryChange, id?: string) {
     if (loading) return false
     if (!scope || !version) {
       set(empty)
@@ -99,14 +121,17 @@ export function useMemory(label: string, version?: string) {
     const request = ++serial.current
     load(true)
     try {
-      const next = await memory(version, scope, action)
+      const next = await memory(version, scope, action, id, thread.revision)
       if (request !== serial.current) return false
-      set(next)
+      set((prev) => (action === 'delete' ? reconcile(prev, next) : next))
       channel.current?.postMessage('changed')
       fail('')
       return true
     } catch (e) {
-      if (request === serial.current) fail(failure(e))
+      if (request === serial.current) {
+        fail(failure(e))
+        void refresh.current()
+      }
       return false
     } finally {
       if (request === serial.current) load(false)
@@ -117,11 +142,7 @@ export function useMemory(label: string, version?: string) {
     set((prev) => {
       const turns = [...prev.turns, turn]
       if (turn.at === prev.turns.at(-1)?.at && revision && prev.revision === revision) return prev
-      return {
-        revision: revision ?? prev.revision,
-        turns: turns.slice(-maxTurns),
-        start: Math.max(0, prev.start - Math.max(0, turns.length - maxTurns)),
-      }
+      return { ...prev, outputOnly: false, revision: revision ?? prev.revision, turns }
     })
     if (revision) {
       channel.current?.postMessage('changed')
@@ -130,5 +151,18 @@ export function useMemory(label: string, version?: string) {
       void refresh.current()
     }
   }
-  return { ...thread, scope, loading, error, change, append, refresh }
+  return {
+    ...thread,
+    archived: thread.archived ?? [],
+    past:
+      searchArchives && past && past.scope === scope && past.revision === thread.revision
+        ? past.turns
+        : [],
+    scope,
+    loading,
+    error,
+    change,
+    append,
+    refresh,
+  }
 }

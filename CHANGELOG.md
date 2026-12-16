@@ -1,5 +1,32 @@
 # Journal des versions de PiVErt
 
+## 2.5.24
+
+- **Pili** est le nouveau nom de l’assistante de PiVErt. Tu la retrouves au même endroit, en français et en anglais. Tes discussions, tes autorisations et ton choix de modèle sont conservés.
+
+## 2.5.23
+
+- **Astra.** La saisie se vide dès l’envoi. La question reste dans la discussion et revient dans le champ si l’analyse est interrompue avant tout bilan.
+- **Bridge privé.** PiVErt relit les interfaces à la préparation et avant l’écriture. Un changement d’ordre des interfaces ne bloque plus le plan. Si le réseau a changé, Astra et **Activité** précisent la cause du conflit.
+- **Topologie.** Les bridges, VLAN, VMID et cartes suivent l’ordre numérique. Avec **Réorganiser**, déplace les réseaux et les invités d’un même réseau par glisser-déposer ou avec les flèches. L’ordre reste local au poste.
+
+## 2.5.22
+
+- **Connexions communes à toutes les pages.** Quitter Règles OPNsense conserve le pare-feu sélectionné. Astra, les vues réseau et le catalogue peuvent réutiliser cet accès.
+- **Reprise automatique sous Windows.** Après une première connexion, PiVErt rouvre le coffre avec ton compte Windows, relit le dernier nœud SSH activé et vérifie le dernier pare-feu connecté. Aucun plan ni terminal n’est relancé.
+- **Retirer un accès.** **Déconnecter SSH** et **Déconnecter** dans Règles OPNsense arrêtent la reprise du profil concerné. **Verrouiller** désactive la réouverture automatique du coffre commun. Les profils enregistrés restent disponibles.
+
+## 2.5.21
+
+- **Reprendre une discussion avec ses sorties SSH.** Une nouvelle discussion conserve les précédentes. Dans **Mémoire locale**, choisis **Reprendre** pour retrouver un fil, ses messages et ses bilans. Chaque fil garde ses propres sorties filtrées, y compris après fermeture si tu gardes ta connexion.
+- **Retrouver un ancien échange.** En lecture directe, Astra peut rechercher les passages utiles du fil repris selon les autorisations actuelles. La limite de 24 échanges par contexte disparaît.
+- **Effacer un seul fil.** La corbeille d’une discussion précédente supprime ses messages et ses résultats SSH. Les autres discussions restent disponibles.
+
+## 2.5.20
+
+- **Astra retrouve les résultats SSH de la discussion.** Pose une question sur une commande ou son contrôle, même plusieurs échanges plus tard. Astra consulte les passages utiles sans relancer la commande.
+- **Reprise après fermeture.** Avec **Garder ma connexion**, PiVErt chiffre les sorties filtrées sur ce poste. Retrouve-les avec le même profil SSH et la même discussion. Une nouvelle discussion ou le retrait du partage efface les sorties correspondantes.
+
 ## 2.5.19
 
 - **Astra retrouve les passages manquants.** Si l’aperçu d’une sortie SSH ne suffit pas, Astra peut rechercher du texte et lire les pages utiles pendant la demande. Elle utilise la copie filtrée de la commande ou de son contrôle, sans relancer la commande.

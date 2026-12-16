@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { astraInstructions } from './astra-instructions.mjs'
+import { piliInstructions } from './pili-instructions.mjs'
 import { contextPayload } from '../src/assistant-data.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose'
@@ -319,7 +319,7 @@ export function openAI(request = fetch) {
       const body = JSON.stringify({
         model,
         instructions:
-          astraInstructions(payload, tools, namespace) +
+          piliInstructions(payload, tools, namespace) +
           (continuing
             ? '\nLe dernier message annonçait la suite sans appel. Poursuis maintenant avec les outils disponibles. Si une décision manque, pose uniquement la question nécessaire. Une annonce seule ne déclenche rien.'
             : ''),
@@ -345,7 +345,7 @@ export function openAI(request = fetch) {
         const message = output.findLast((item) => item?.type === 'message')
         if (!namespace || refused || message?.phase !== 'commentary') return
         if (continuing)
-          throw new PublicError('Astra n’a pas terminé cette demande. Aucun plan à appliquer.')
+          throw new PublicError('Pili n’a pas terminé cette demande. Aucun plan à appliquer.')
         continuing = true
         input.push(...output)
         tools.event({ type: 'reset' })

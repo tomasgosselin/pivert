@@ -526,14 +526,20 @@ export function NetworkSource({
 }) {
   const [options, set] = useState<{ id: string; origin: string }[]>([])
   useEffect(() => {
-    let current = true
-    void profiles()
-      .then((v) => {
-        if (current) set(v.saved)
-      })
-      .catch(() => {})
+    let current = 0
+    const load = () => {
+      const request = ++current
+      void profiles()
+        .then((v) => {
+          if (current === request) set(v.saved)
+        })
+        .catch(() => {})
+    }
+    load()
+    operations.addEventListener('access', load)
     return () => {
-      current = false
+      current++
+      operations.removeEventListener('access', load)
     }
   }, [])
   return (

@@ -151,6 +151,7 @@ export function planError(error) {
     'pve_reset',
     'pve_value',
     'pve_bridge',
+    'pve_bridge_exists',
     'pve_api_method',
     'pve_api_required',
     'pve_api_private',

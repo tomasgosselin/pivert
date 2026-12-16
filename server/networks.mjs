@@ -1,4 +1,4 @@
-// One graph for the local panels and Astra. References and bridge aliases
+// One graph for the local panels and Pili. References and bridge aliases
 // belong to a single question. Never infer a router from an address or name.
 import { identifier } from './inspection.mjs'
 import { matchInterface, subnet, unique } from './network-links.mjs'

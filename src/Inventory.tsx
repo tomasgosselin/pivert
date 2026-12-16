@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { l, locale } from './locale.ts'
 import { tr } from './messages.ts'
-import { LocalInspection } from './Astra.tsx'
+import { LocalInspection } from './Pili.tsx'
 import {
   LocalNetwork,
   guestReading,
@@ -32,7 +32,8 @@ import {
   type NetworkReading,
   type NetworkView,
 } from './LiveNetworks.tsx'
-import { RuntimeContext } from './Gate.tsx'
+import { RuntimeContext, UserContext } from './Gate.tsx'
+import { TopologyItem, useTopologyOrder } from './TopologyOrder.tsx'
 import {
   type Board,
   type Guest,
@@ -84,7 +85,7 @@ function GuestButton({ guest, detail }: { guest: Guest; detail?: string }) {
   const Icon = guest.kind === 'VM' ? Monitor : Box
   return (
     <button
-      className={detail ? 'pv-guest' : 'row-name'}
+      className={detail ? 'inv-guest' : 'row-name'}
       onClick={() => open({ type: 'guest', id: guest.id })}
     >
       <Icon size={16} />
@@ -115,7 +116,7 @@ export function GuestDetails({
 }) {
   const { ssh, chatGPT } = useContext(RuntimeContext)
   const guest = board.report.guests.find((g) => g.id === id)
-  const { go, open, askAstra } = useUI()
+  const { go, open, askPili } = useUI()
   const [busy, work] = useState(false)
   const live = ssh && host.profile?.access && board.origin === 'ssh' && !board.report.sample
   if (!guest) return null
@@ -132,8 +133,8 @@ export function GuestDetails({
         <fieldset className="guest-foot" disabled={busy}>
           {live && !busy && <ProxmoxLink host={host} guest={guest} node={board.report.name} />}
           {live && chatGPT && guest.kind === 'VM' && (
-            <button className="secondary" onClick={() => askAstra(id, host.profile!.access!)}>
-              {l('Demander à Astra', 'Ask Astra')}
+            <button className="secondary" onClick={() => askPili(id, host.profile!.access!)}>
+              {l('Demander à Pili', 'Ask Pili')}
             </button>
           )}
           {live && guest.kind === 'CT' && (
@@ -178,7 +179,7 @@ export function GuestDetails({
               key={host.profile.access + id}
               access={host.profile.access}
               id={id}
-              ask={chatGPT ? askAstra : undefined}
+              ask={chatGPT ? askPili : undefined}
             />
           )}
         </GuestActions>
@@ -668,8 +669,21 @@ function Instances({
   )
 }
 
-function Networks({ board, zones, simulation }: { board: Board; zones: boolean; simulation?: boolean }) {
+const natural = new Intl.Collator('en', { numeric: true })
+
+function Networks({
+  board,
+  zones,
+  simulation,
+  scope,
+}: {
+  board: Board
+  zones: boolean
+  simulation: boolean
+  scope: string
+}) {
   const { focusZone, focus, go } = useUI()
+  const order = useTopologyOrder(scope)
   const groups = new Map<string, Placement[]>()
   const targets = new Map<string, number>()
   // A router is still a guest on the observed topology, even when excluded from desired assignments.
@@ -685,8 +699,18 @@ function Networks({ board, zones, simulation }: { board: Board; zones: boolean; 
   const lanes = new Map(
     [...(simulation ? [] : observed(board.report)), ...board.lanes].map((z) => [segmentKey(z), z]),
   )
-  const keys = [...groups.keys()]
   if (simulation && !lanes.size) return null
+  const networks = order.list(
+    'networks',
+    (zones ? [] : [...groups.keys()]).sort((a, b) => {
+      if (!a || !b) return Number(!a) - Number(!b)
+      const left = lanes.get(a)!
+      const right = lanes.get(b)!
+      return natural.compare(left.bridge, right.bridge) || (left.tag ?? 0) - (right.tag ?? 0)
+    }),
+    (key) => key,
+  )
+  const keys = networks.items
   const active = groups.has(focusZone) && focusZone ? [focusZone] : keys
   return (
     <section className="panel pv-map">
@@ -713,10 +737,15 @@ function Networks({ board, zones, simulation }: { board: Board; zones: boolean; 
             ))}
           </select>
         )}
-        <button className="secondary" onClick={() => go('explore')}>
-          {l('Modifier la cible', 'Edit target')}
-          <ArrowRight size={15} />
-        </button>
+        <div className="actions">
+          {!zones &&
+            (order.editing || active.length > 1 || (groups.get(active[0])?.length ?? 0) > 1) &&
+            order.toggle}
+          <button className="secondary" onClick={() => go('explore')}>
+            {l('Modifier la cible', 'Edit target')}
+            <ArrowRight size={15} />
+          </button>
+        </div>
       </div>
       {zones ? (
         <>
@@ -772,29 +801,53 @@ function Networks({ board, zones, simulation }: { board: Board; zones: boolean; 
         </>
       ) : (
         <>
+          {order.hint}
           <div className="pv-tree inv-tree">
             <div className="pv-hub">
               <Server size={19} />
               <b>{board.report.name}</b>
             </div>
             <div className="pv-branches">
-              {active.map((key) => (
-                <div className="pv-branch" key={key}>
-                  <div className="pv-host">
-                    <Network size={17} />
-                    <b>
-                      {key ? segmentTitle(lanes.get(key)!) : l('Réseau indéterminé', 'Network unknown')}
-                    </b>
+              {active.map((key, index) => {
+                const title = key
+                  ? segmentTitle(lanes.get(key)!)
+                  : l('Réseau indéterminé', 'Network unknown')
+                const members = order.list(
+                  key,
+                  groups
+                    .get(key)!
+                    .sort((a, b) => a.guest.id - b.guest.id || natural.compare(a.key, b.key)),
+                  (p) => p.key,
+                )
+                return (
+                  <div className="pv-branch" key={key}>
+                    <TopologyItem
+                      network
+                      label={title}
+                      index={index}
+                      controls={active.length > 1 ? networks.controls : undefined}
+                    >
+                      <Network size={17} />
+                      <b>{title}</b>
+                    </TopologyItem>
+                    {members.items.map((p, i) => (
+                      <TopologyItem
+                        key={p.key}
+                        index={i}
+                        label={p.guest.name + ' · ' + p.key}
+                        controls={members.controls}
+                      >
+                        <GuestButton
+                          guest={p.guest}
+                          detail={
+                            key ? p.port!.nic : (p.port ? p.port.nic + ' · ' : '') + describePort(p)
+                          }
+                        />
+                      </TopologyItem>
+                    ))}
                   </div>
-                  {groups.get(key)!.map((p) => (
-                    <GuestButton
-                      key={p.key}
-                      guest={p.guest}
-                      detail={key ? p.port!.nic : (p.port ? p.port.nic + ' · ' : '') + describePort(p)}
-                    />
-                  ))}
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
           <p>
@@ -814,6 +867,12 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
   const { report } = board
   const { go } = useUI()
   const { ssh } = useContext(RuntimeContext)
+  const user = useContext(UserContext)
+  const topologyScope = JSON.stringify([
+    user?.name,
+    host.profile?.hostKey ?? active?.id ?? board.origin,
+    report.name,
+  ])
   const network =
     host.profile?.access && board.origin === 'ssh' && !report.sample && page !== 'map'
       ? host.network.data
@@ -891,7 +950,7 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
       {(network || host.profile?.live) && (
         <div className="actions">
           <strong>{l('Bridges du nœud', 'Host bridges')}</strong>
-          {bridges?.map((b) => (
+          {bridges?.toSorted(natural.compare).map((b) => (
             <code key={b}>{b}</code>
           ))}
           {!bridges?.length && (
@@ -971,7 +1030,13 @@ export function InventoryView({ page, library, host }: { page: Page; library: Li
               {page === 'zones' && host.profile?.access && board.origin === 'ssh' && !report.sample && (
                 <LocalNetwork key={host.profile.access} view={host.network} />
               )}
-              <Networks board={board} zones={page === 'zones'} simulation={!!network} />
+              <Networks
+                key={page + topologyScope}
+                scope={topologyScope}
+                board={board}
+                zones={page === 'zones'}
+                simulation={!!network}
+              />
             </>
           )}
         </>

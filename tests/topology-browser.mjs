@@ -2,12 +2,12 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
-import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
+import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
 import { topologyFixture, migration } from './topology-fixture.mjs'
 
 const lab = topologyFixture()
-const f = await astraFixture(lab.send)
+const f = await piliFixture(lab.send)
 lab.configure(f)
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
@@ -15,8 +15,8 @@ const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 page.setDefaultTimeout(7500)
 const click = (name) => page.getByRole('button', { name, exact: true }).click()
-const input = page.getByLabel('Question à l’assistant')
-const checklist = page.locator('.astra-checklist')
+const input = page.getByLabel('Question à Pili')
+const checklist = page.locator('.pili-checklist')
 const password = randomUUID()
 try {
   await mkdir('.reports', { recursive: true })
@@ -38,7 +38,7 @@ try {
   assert.equal((await f.request('lock')).status, 200)
   await f.request('inventory', f.profile)
   await page.goto(f.base + '/#home?ssh=' + f.headers['x-pivert-ssh'])
-  await click('Assistant')
+  await click('Pili')
   await click('Continuer avec ChatGPT')
   await click('Compris')
   await page.getByLabel('Modèle ChatGPT').selectOption('test-model')
@@ -51,14 +51,14 @@ try {
   // Start without any grant and only unlock after a follow-up. The final
   // short reply must include both decisions and the end of the long answer.
   f.mock.config.chat = () => finalText('Quelle passerelle ?')
-  await click('Envoyer à l’assistant')
+  await click('Envoyer à Pili')
   await click('Envoyer sans lecture')
   await page.getByText('Quelle passerelle ?', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Arrêter la réponse' }).waitFor({ state: 'hidden' })
   f.mock.config.chat = () =>
     finalText('Analyse des contraintes. '.repeat(80) + 'Conserver la gestion sur .250, WAN .251.')
   await input.fill('La box en .1, garde SSH et le port 8006 sur .250.')
-  await click('Envoyer à l’assistant')
+  await click('Envoyer à Pili')
   await page
     .locator('.ai-text')
     .filter({ hasText: /Conserver la gestion/ })
@@ -75,7 +75,7 @@ try {
   lab.noGateway = true
   lab.interfaces.wan.blockpriv = '1'
   await click('Vérifier l’API OPNsense')
-  const facts = checklist.locator('.astra-router-facts')
+  const facts = checklist.locator('.pili-router-facts')
   await facts.getByText('Migration bloquée').waitFor()
   assert.match(await facts.innerText(), /26\.7/)
   assert.match(await facts.innerText(), /HTTP 404/)
@@ -83,7 +83,7 @@ try {
   assert.match(await facts.innerText(), /Aucune passerelle/)
   assert.doesNotMatch(await facts.innerText(), /vtnet|private-setting|demo\.invalid|fake-/)
   await facts.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await page.screenshot({ path: '.reports/astra-compatibility.png' })
+  await page.screenshot({ path: '.reports/pili-compatibility.png' })
   await page.setViewportSize({ width: 360, height: 720 })
   assert.ok(await checklist.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   await page.setViewportSize({ width: 1440, height: 940 })
@@ -95,17 +95,17 @@ try {
   await click('Analyser les réseaux')
   await checklist.getByText(/\d+ zones/).waitFor()
   assert.equal(f.mock.requests.length, 2)
-  assert.equal(await page.getByLabel(/Autoriser Astra à lire/).isChecked(), false)
-  await page.getByLabel(/Autoriser Astra à lire/).check()
+  assert.equal(await page.getByLabel(/Autoriser Pili à lire/).isChecked(), false)
+  await page.getByLabel(/Autoriser Pili à lire/).check()
   await page.getByLabel(/Inclure les noms du nœud/).check()
   await page.getByLabel(/Partager les adresses IP/).check()
   await checklist.getByText(/Lecture validée/).waitFor()
   await checklist.evaluate((el) => el.scrollIntoView({ block: 'start' }))
-  await page.screenshot({ path: '.reports/astra-access.png' })
+  await page.screenshot({ path: '.reports/pili-access.png' })
   await page.setViewportSize({ width: 360, height: 720 })
   await checklist.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   assert.ok(await checklist.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
-  await page.screenshot({ path: '.reports/astra-access-mobile.png' })
+  await page.screenshot({ path: '.reports/pili-access-mobile.png' })
   await page.setViewportSize({ width: 1440, height: 940 })
   await click('Terminé')
   await checklist.waitFor({ state: 'hidden' })
@@ -119,8 +119,8 @@ try {
     ]
     return sse([completed([seq[body.input.filter((i) => i.type === 'function_call_output').length]])])
   }
-  await click('Envoyer à l’assistant')
-  const plan = page.locator('.astra-plan')
+  await click('Envoyer à Pili')
+  const plan = page.locator('.pili-plan')
   await plan
     .getByText(/192\.0\.2\.251/)
     .first()
@@ -136,21 +136,59 @@ try {
   await plan.getByLabel(/J’ai vérifié/).check()
   assert.ok(await apply.isEnabled())
   assert.deepEqual(lab.writes, [])
-  await page.screenshot({ path: '.reports/astra-migration.png' })
+  await page.screenshot({ path: '.reports/pili-migration.png' })
+  const activation = () => page.waitForResponse((r) => r.url().endsWith('/api/ssh/activate') && r.ok())
+  const migrated = activation()
   await apply.click()
   await page
     .getByText(/Configuration, API et SSH vérifiés/)
     .first()
     .waitFor()
   await page.getByText('Résultat du plan réseau', { exact: true }).waitFor()
+  await migrated
   assert.equal(lab.interfaces.wan.ipaddr, migration.wan)
+  assert.match(lab.ct.net0, /bridge=vmbr1/)
+
+  // Follow the CT move with a bridge request, without a manual inventory refresh.
+  const writes = lab.writes.length
+  f.mock.config.respond = (body) => {
+    if (body.tools) return sse([completed([call('prepare_host_bridge', { bridge: 'vmbr5' })])])
+    const result = JSON.parse(body.input.at(-1).output)
+    return finalText(result.pending ? 'En attente d’activation.' : 'Création interrompue.')
+  }
+  const bridge = async (prompt) => {
+    await input.fill(prompt)
+    await click('Envoyer à Pili')
+    await plan.getByText('vmbr5', { exact: true }).waitFor()
+    assert.equal(lab.writes.length, writes)
+  }
+  await bridge('Crée un bridge privé vmbr5.')
+  lab.bridges[0].bridge_ports = 'eth1'
+  const changed = activation()
+  await apply.click()
+  await page.getByText(/Les ports d’un bridge ont changé depuis l’aperçu/).waitFor()
+  await page.getByText('Création interrompue.', { exact: true }).waitFor()
+  await changed
+  assert.equal(lab.writes.length, writes)
+  await page.screenshot({ path: '.reports/pili-bridge-conflict.png' })
+  await click('Activité')
+  const record = page.locator('.op-entry').filter({ hasText: 'Préparer un bridge privé' }).first()
+  await record.locator('summary').click()
+  assert.match(await record.innerText(), /Les ports d’un bridge ont changé depuis l’aperçu/)
+  await click('Fermer')
+  await bridge('Reprends la préparation.')
+  lab.bridges.reverse()
+  await apply.click()
+  await page.getByText('Bridge enregistré, activation en attente', { exact: true }).waitFor()
+  await page.getByText('En attente d’activation.', { exact: true }).waitFor()
+  assert.equal(lab.writes.length, writes + 1)
+  assert.match(lab.writes.at(-1), /pvesh create .*--iface 'vmbr5'/)
+  await page.screenshot({ path: '.reports/pili-bridge.png' })
   assert.ok(!JSON.stringify(f.mock.requests).includes(password))
   assert.deepEqual(errors, [])
-  console.log(
-    'Astra · coffre, analyse locale sans partage et migration simulée avec confirmation vérifiés.',
-  )
+  console.log('Pili · coffre, migration simulée, relecture automatique et contrôle du bridge vérifiés.')
 } catch (e) {
-  await page.screenshot({ path: '.reports/astra-access-error.png' })
+  await page.screenshot({ path: '.reports/pili-access-error.png' })
   throw e
 } finally {
   await browser.close()

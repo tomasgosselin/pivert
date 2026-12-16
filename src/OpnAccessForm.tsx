@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
-import { privateRequest, sshRequest, sshMessage } from './ssh-client.ts'
+import { useEffect, useState, type FormEvent } from 'react'
+import { privateRequest, sshRequest, sshMessage, watchVault } from './ssh-client.ts'
 import { l } from './locale.ts'
 import { Notice } from './ui.tsx'
 import { problem, type Vault } from './service.ts'
+import { VaultPreference, vaultFields } from './VaultPreference.tsx'
 
 export const profiles = () => privateRequest<Vault>('opnsense/profiles', {})
 
@@ -20,6 +21,7 @@ export function OpnAccessForm({
   done: (id: string) => void
 }) {
   const [vault, update] = useState(initial)
+  useEffect(() => watchVault(({ exists, expires }) => update((v) => ({ ...v, exists, expires }))), [])
   const [error, warn] = useState('')
   async function connect(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -38,8 +40,7 @@ export function OpnAccessForm({
       if (!key || !secret) throw Error('credentials')
       if (!vault?.expires) {
         if (!vault?.exists && data.get('password') !== data.get('repeat')) throw Error('match')
-        await sshRequest(vault?.exists ? 'unlock' : 'create', { password: data.get('password') })
-        update(await profiles())
+        await sshRequest(vault?.exists ? 'unlock' : 'create', vaultFields(data))
       }
       const { id } = await privateRequest<{ id: string }>('opnsense/save', {
         origin: String(data.get('origin')).trim(),
@@ -100,6 +101,7 @@ export function OpnAccessForm({
           )}
         </div>
       )}
+      {!vault.expires && <VaultPreference />}
       <div>
         <button className="secondary" disabled={loading}>
           {saveOnly

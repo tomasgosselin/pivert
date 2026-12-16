@@ -189,7 +189,7 @@ export function makeServer({
         const sharing = ssh && ssh.sharing.bind(ssh, req.headers['x-pivert-tab'])
         return await assistant(req, res, origin, json, personal ? openChatGPT : undefined, read, sharing)
       } catch {
-        if (!res.headersSent) return json(500, { error: 'Assistant indisponible.' })
+        if (!res.headersSent) return json(500, { error: 'Pili est indisponible.' })
         return res.end()
       }
     }

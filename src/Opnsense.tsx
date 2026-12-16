@@ -13,19 +13,9 @@ import {
 import { operations, launched, privateRequest, sshMessage, sshRequest } from './ssh-client.ts'
 import { Heading, Notice, pages, Shell } from './ui.tsx'
 import { l } from './locale.ts'
+import type { Vault } from './service.ts'
+import { VaultPreference } from './VaultPreference.tsx'
 
-type Vault = {
-  exists: boolean
-  expires: number | null
-  count: number
-  saved: { id: string; origin: string }[]
-}
-type Connection = {
-  id: string
-  origin: string
-  saved: boolean
-  interfaces: { id: string; label: string }[]
-}
 type Plan = {
   token: string
   expires: number
@@ -119,9 +109,15 @@ function message(code: string) {
 }
 
 export type RuleSeed = { name: string; destination?: string; port?: number; source?: string }
-export default function Opnsense({ seed }: { seed?: RuleSeed }) {
+export default function Opnsense({
+  seed,
+  resume,
+}: {
+  seed?: RuleSeed
+  resume: { pending: boolean; error: string }
+}) {
   const [vault, update] = useState<Vault>()
-  const [connection, select] = useState<Connection>()
+  const connection = vault?.connection
   const [plan, preview] = useState<Plan>()
   const [result, created] = useState<Result>()
   const [change, reviewChange] = useState<Change>()
@@ -136,18 +132,23 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
   const unlockForm = useRef<HTMLFormElement>(null)
   const feedback = useRef<HTMLDivElement>(null)
   const review = useRef<HTMLDivElement>(null)
-  const current = useRef<string>('')
-  const mounted = useRef(true)
-  const refresh = async () => update(await api<Vault>('profiles'))
+  const current = useRef(0)
+  async function refresh() {
+    const request = ++current.current
+    const status = await api<Vault>('profiles')
+    if (request === current.current) update(status)
+  }
   useEffect(() => {
     if (error || saved) feedback.current?.scrollIntoView({ block: 'nearest' })
   }, [error, saved])
   useEffect(() => {
-    mounted.current = true
-    if (launched) void refresh().catch(() => warn('launch'))
+    if (!launched) return
+    const reload = () => void refresh().catch((e) => warn(e.message))
+    reload()
+    operations.addEventListener('access', reload)
     return () => {
-      mounted.current = false
-      if (current.current) void api('disconnect', { id: current.current }).catch(() => {})
+      current.current++
+      operations.removeEventListener('access', reload)
     }
   }, [])
   useEffect(() => {
@@ -155,7 +156,7 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
       receipt('')
       return
     }
-    if (connection) return
+    if (vault.expires === 'session') return
     const timeout = setTimeout(
       () => void refresh().catch(() => warn('launch')),
       Math.max(100, vault.expires - Date.now() + 100),
@@ -187,8 +188,7 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
     }
   }
   function reset() {
-    current.current = ''
-    select(undefined)
+    update((v) => v && { ...v, connection: undefined })
     preview(undefined)
     created(undefined)
     reviewChange(undefined)
@@ -197,13 +197,7 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
     receipt('')
   }
   async function connect(data: object) {
-    const next = await api<Connection>('connect', data)
-    if (!mounted.current) {
-      await api('disconnect', { id: next.id })
-      return
-    }
-    current.current = next.id
-    select(next)
+    await api('connect', data)
   }
   function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -267,8 +261,7 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
     const password = data.get('password')
     if (!vault?.exists && data.get('confirm') !== password) throw Error('match')
     form.reset()
-    await sshRequest(vault?.exists ? 'unlock' : 'create', { password })
-    await refresh()
+    await sshRequest(vault?.exists ? 'unlock' : 'create', { password, persist: data.has('persist') })
   }
   function unlock(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -336,10 +329,17 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
     <>
       <Heading
         title={pages.opnsense}
-        subtitle={l(
-          'Enregistre ton pare-feu puis gère les accès à tes services.',
-          'Save your firewall and manage access to your services.',
-        )}
+        subtitle={
+          connection
+            ? l(
+                'La connexion reste active sur toutes les pages de PiVErt.',
+                'This connection stays active across PiVErt pages.',
+              )
+            : l(
+                'Enregistre ton pare-feu puis gère les accès à tes services.',
+                'Save your firewall and manage access to your services.',
+              )
+        }
       >
         {seed && (
           <span className="tag neutral">
@@ -350,6 +350,8 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
       </Heading>
       {!launched ? (
         <Notice>{sshMessage('launch')}</Notice>
+      ) : resume.pending || (!vault && !error) ? (
+        <p role="status">{l('Connexion à OPNsense…', 'Connecting to OPNsense…')}</p>
       ) : (
         <fieldset className="adm-form" disabled={busy} aria-busy={busy}>
           <div className="adm-feedback" ref={feedback}>
@@ -364,6 +366,7 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
               </div>
             )}
             {error && <Notice error>{message(error)}</Notice>}
+            {!error && !connection && resume.error && <Notice error>{message(resume.error)}</Notice>}
           </div>
           {!connection ? (
             <section className="panel adm-split">
@@ -560,12 +563,7 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
                                 )}
                           </b>
                         )}
-                        <small>
-                          {l(
-                            'Le coffre est commun aux accès SSH et OPNsense. Il se verrouille après 10 minutes d’inactivité.',
-                            'SSH and OPNsense share one vault. It locks after 10 minutes of inactivity.',
-                          )}
-                        </small>
+                        <VaultPreference hint />
                         <label>
                           {l('Phrase du coffre', 'Vault passphrase')}
                           <input
@@ -609,9 +607,11 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
                   <CheckCircle2 size={17} />
                   {connection.origin}
                   <small>
-                    {connection.saved
-                      ? l('Enregistré dans le coffre', 'Saved in vault')
-                      : l('Temporaire', 'Temporary')}
+                    {connection.saved && vault?.expires === 'session'
+                      ? l('Reconnexion automatique', 'Automatic reconnect')
+                      : connection.saved
+                        ? l('Enregistré dans le coffre', 'Saved in vault')
+                        : l('Temporaire', 'Temporary')}
                   </small>
                 </h2>
                 <div className="actions">
@@ -627,6 +627,24 @@ export default function Opnsense({ seed }: { seed?: RuleSeed }) {
                     {l('Ouvrir OPNsense', 'Open OPNsense')}
                     <ExternalLink size={14} />
                   </a>
+                  {connection.saved && (
+                    <button
+                      className="secondary"
+                      title={l(
+                        'Fermer le coffre et désactiver sa réouverture automatique',
+                        'Lock the vault and disable automatic unlock',
+                      )}
+                      onClick={() =>
+                        void perform(async () => {
+                          await sshRequest('lock', {})
+                          reset()
+                        })
+                      }
+                    >
+                      <LockKeyhole size={15} />
+                      {l('Verrouiller', 'Lock')}
+                    </button>
+                  )}
                   <button
                     className="secondary"
                     onClick={() =>

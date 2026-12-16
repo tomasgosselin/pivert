@@ -3,6 +3,7 @@ import { CheckCircle2, FileCheck, Save } from 'lucide-react'
 import { l } from './locale.ts'
 import { Shell, Notice } from './ui.tsx'
 import { sshRequest } from './ssh-client.ts'
+import { VaultPreference, vaultFields } from './VaultPreference.tsx'
 import { ct, ctError, type Document, type FileRef, type Target } from './containers-client.ts'
 
 export type EditorFile = FileRef & Document & { path: string; name: string }
@@ -50,11 +51,11 @@ export function ComposeEditor({
   }
   async function unlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const password = new FormData(event.currentTarget).get('password')
+    const fields = vaultFields(new FormData(event.currentTarget))
     event.currentTarget.reset()
     work(true)
     try {
-      await sshRequest('unlock', { password })
+      await sshRequest('unlock', fields)
       lock(false)
       fail('')
     } catch (e) {
@@ -175,6 +176,7 @@ export function ComposeEditor({
                 required
               />
             </label>
+            <VaultPreference />
             <button className="secondary" disabled={busy}>
               {l('Déverrouiller', 'Unlock')}
             </button>

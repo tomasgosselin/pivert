@@ -138,7 +138,8 @@ export default function SSH({ host, library }: { host: Host; library: Library })
           {l('Clé SSH', 'SSH key')}
         </span>
       </Heading>
-      <SshAccess onRead={receive} />
+      <SshAccess onRead={receive} active={host.profile} />
+      {host.error && <Notice error>{host.error}</Notice>}
       {error && <Notice error>{error}</Notice>}
       {config?.configured && (
         <div className="identity">

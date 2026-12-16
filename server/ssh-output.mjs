@@ -79,27 +79,36 @@ function filterFor(reading, policy) {
   }
 }
 
+export const sshHistoryTool = [
+  'list_ssh_outputs',
+  'Retrouve les résultats SSH des échanges précédents de cette discussion sur ce profil. Les plus récents viennent en premier. Chaque entrée indique la date, l’étape, la commande ou son contrôle, le flux, le code de retour si connu et la référence pour read_ssh_output. Les résultats passés ne décrivent pas forcément l’état actuel.',
+  { page: { type: 'integer', description: 'Commence par 1. Continue avec next si nécessaire.' } },
+]
+
+export const pageFields = {
+  offset: { type: 'integer', description: 'Position dans le texte. Commence à 0.' },
+  search: {
+    type: ['string', 'null'],
+    description: 'Texte à retrouver (1 à 128 caractères), ou null.',
+  },
+}
 export const sshPageTool = [
   'read_ssh_output',
-  'Relis localement une sortie SSH filtrée de cette demande, sans exécution ni clic. Prends ref dans more.stdout ou more.stderr. Avec search=null, lis une page à partir de offset. Sinon recherche le texte littéral sans distinction de casse et lis les passages autour des occurrences. Pour continuer, reprends next avec la même recherche. next=null indique la fin.',
+  'Relis localement une sortie SSH filtrée de cette discussion, sans exécution ni clic. Prends ref dans list_ssh_outputs ou dans more.stdout ou more.stderr. Avec search=null, lis une page à partir de offset. Sinon recherche le texte littéral sans distinction de casse et lis les passages autour des occurrences. Pour continuer, reprends next avec la même recherche. next=null indique la fin.',
   {
-    ref: { type: 'string', description: 'Référence du flux, par exemple S1.' },
-    offset: { type: 'integer', description: 'Position dans le texte filtré. Commence à 0.' },
-    search: {
-      type: ['string', 'null'],
-      description: 'Texte à retrouver (1 à 128 caractères), ou null.',
-    },
+    ref: { type: 'string', description: 'Recopie exactement la référence du flux renvoyée par PiVErt.' },
+    ...pageFields,
   },
 ]
 
-export function validSshPage(args) {
+export const validSshPage = (args) => validPage(args, true)
+export function validPage(args, ssh = false) {
   return !!(
     args &&
     typeof args === 'object' &&
     !Array.isArray(args) &&
-    Object.keys(args).length === 3 &&
-    typeof args.ref === 'string' &&
-    /^S[1-9]\d{0,6}$/.test(args.ref) &&
+    Object.keys(args).length === (ssh ? 3 : 2) &&
+    (!ssh || (typeof args.ref === 'string' && /^S(?:[1-9]\d{0,6}|[a-f0-9]{20})$/.test(args.ref))) &&
     Number.isSafeInteger(args.offset) &&
     args.offset >= 0 &&
     (args.search === null ||
@@ -115,16 +124,60 @@ function boundary(text, i) {
   return i > 0 && i < text.length && /[\uDC00-\uDFFF]/.test(text[i]) ? i - 1 : i
 }
 
-// One instance per investigation, across its approved plans and refreshed
-// readers. No global handles, disk files, remote reads or raw buffers.
-export function sshPages(capacity = 32 * 1024 * 1024) {
+export function textPage(text, offset, search, offsetError = 'conversation_offset') {
+  if (offset > text.length) return { length: text.length, error: offsetError }
+  const start = boundary(text, offset)
+  const result = { length: text.length, offset: start, next: null }
+  if (search === null) {
+    const end = boundary(text, Math.min(start + 4096, text.length))
+    result.text = text.slice(start, end)
+    if (end < text.length) result.next = end
+    return result
+  }
+  const query = new RegExp(RegExp.escape(search), 'giu')
+  query.lastIndex = start
+  result.matches = []
+  for (let match; (match = query.exec(text));) {
+    if (result.matches.length === 6) {
+      result.next = match.index
+      break
+    }
+    // Keep the hit in view even with many very short log lines.
+    const before = text.slice(Math.max(0, match.index - 240), match.index)
+    const after = text.slice(query.lastIndex, query.lastIndex + 240)
+    const from = boundary(text, match.index - before.split('\n').slice(-5).join('\n').length)
+    const to = boundary(text, query.lastIndex + after.split('\n').slice(0, 5).join('\n').length)
+    result.matches.push({ offset: from, text: text.slice(from, to) })
+    // Nearby occurrences are already visible in this excerpt.
+    query.lastIndex = Math.max(query.lastIndex, to - search.length + 1)
+  }
+  return result
+}
+
+// The fallback cache lasts one request. The conversation archive is only
+// accessible through the scoped reader created by the assistant session.
+export function sshPages(capacity = 32 * 1024 * 1024, history) {
   const entries = new Map()
+  let saveFailed = false
   let serial = 0,
     size = 0,
     closed = false
   return {
     get available() {
-      return entries.size > 0
+      return !closed && (entries.size > 0 || !!history?.previous || !!history?.hasCurrent)
+    },
+    get saveFailed() {
+      return saveFailed
+    },
+    record(text, info) {
+      if (!history || closed) return
+      try {
+        return history.save(text, info)
+      } catch {
+        // A storage failure must never change a command's exit status or
+        // skip its check. Keep the current-request preview available.
+        saveFailed = true
+      }
     },
     save(text) {
       const bytes = Buffer.byteLength(text)
@@ -140,7 +193,7 @@ export function sshPages(capacity = 32 * 1024 * 1024) {
       return { ref, length: text.length }
     },
     has(ref) {
-      return entries.has(ref)
+      return entries.has(ref) || (!closed && !!history?.has(ref))
     },
     close() {
       closed = true
@@ -148,60 +201,49 @@ export function sshPages(capacity = 32 * 1024 * 1024) {
       size = 0
     },
     read({ ref, offset, search }) {
-      const entry = entries.get(ref)
-      if (!entry) return { ref, error: 'ssh_output_unavailable' }
-      const { text } = entry
-      if (offset > text.length) return { ref, length: text.length, error: 'ssh_output_offset' }
-      const start = boundary(text, offset)
-      const result = { ref, length: text.length, offset: start, next: null }
-      if (search === null) {
-        const end = boundary(text, Math.min(start + 4096, text.length))
-        result.text = text.slice(start, end)
-        if (end < text.length) result.next = end
-        return result
-      }
-      const query = new RegExp(RegExp.escape(search), 'giu')
-      query.lastIndex = start
-      result.matches = []
-      for (let match; (match = query.exec(text));) {
-        if (result.matches.length === 6) {
-          result.next = match.index
-          break
-        }
-        // Keep the hit in view even with many very short log lines.
-        const before = text.slice(Math.max(0, match.index - 240), match.index)
-        const after = text.slice(query.lastIndex, query.lastIndex + 240)
-        const from = boundary(text, match.index - before.split('\n').slice(-5).join('\n').length)
-        const to = boundary(text, query.lastIndex + after.split('\n').slice(0, 5).join('\n').length)
-        result.matches.push({ offset: from, text: text.slice(from, to) })
-        // Nearby occurrences are already visible in this excerpt.
-        query.lastIndex = Math.max(query.lastIndex, to - search.length + 1)
-      }
-      return result
+      const text = closed ? undefined : (entries.get(ref)?.text ?? history?.get(ref))
+      if (text === undefined) return { ref, error: 'ssh_output_unavailable' }
+      return { ref, ...textPage(text, offset, search, 'ssh_output_offset') }
     },
   }
 }
 
-export function sshOutput(reading, policy, pages) {
+export function sshOutput(reading, policy, pages, jobs = []) {
   const filter = filterFor(reading, policy)
   const steps = []
   function remember(stream, key, clean) {
     stream.truncated = true
     stream.more ??= {}
-    stream.more[key] = pages.save(clean)
+    stream.more[key] ??= pages.save(clean)
   }
   return {
     capture(index, phase, raw) {
       const step = (steps[index - 1] ??= { index })
       const stream = (step[phase] = {})
       if (raw.incomplete) stream.incomplete = stream.truncated = true
+      const at = Date.now()
       for (const key of ['stdout', 'stderr']) {
-        if (!raw[key]?.length) continue
-        let text = localText(raw[key].toString())
+        // Preserve the exit code even for a silent invocation.
+        if (!raw[key]?.length && (key === 'stderr' || raw.stderr?.length)) continue
+        let text = localText(raw[key]?.toString() ?? '')
         // A stopped capture can end in the middle of a sensitive field.
         if (raw.incomplete) text = text.slice(0, text.lastIndexOf('\n') + 1)
         const clean = filter(text)
         if (clean !== text) stream.filtered = true
+        const saved = pages.record(clean, {
+          at,
+          index,
+          phase,
+          stream: key,
+          exit: raw.exit,
+          effect: filter(jobs[index - 1]?.effect ?? '').slice(0, 180),
+          ...(clean !== text && { filtered: true }),
+          ...(raw.incomplete && { incomplete: true }),
+        })
+        if (saved) {
+          stream.more ??= {}
+          stream.more[key] = saved
+        }
         if (Buffer.byteLength(clean) > previewBytes) {
           remember(stream, key, clean)
           stream[key] = preview(Buffer.from(clean))

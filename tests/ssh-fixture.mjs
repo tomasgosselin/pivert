@@ -80,18 +80,23 @@ export async function fixture({ idleMs, app = makeServer } = {}) {
   })
   remote.listen(0, '127.0.0.1')
   await once(remote, 'listening')
-  const sshToken = randomBytes(32).toString('base64url')
-  const server = app({
-    sshToken,
-    sshOptions: { directory, agent: localAgent(socket), idleMs },
-    getConfig: () => null,
-    projectStore: () => openProjects(':memory:'),
-  })
+  let sshToken = randomBytes(32).toString('base64url')
+  const start = () =>
+    app({
+      sshToken,
+      sshOptions: { directory, agent: localAgent(socket), idleMs },
+      getConfig: () => null,
+      projectStore: () => openProjects(':memory:'),
+    })
+  let server = start()
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const base = 'http://127.0.0.1:' + server.address().port
   const headers = {
     origin: base,
+    // A restart reuses the same port. Do not let fetch reuse a connection
+    // from the previous process while Windows is closing the old socket.
+    connection: 'close',
     'content-type': 'application/json',
     'x-pve-request': 'local',
     'x-pivert-tab': randomUUID(),
@@ -126,6 +131,18 @@ export async function fixture({ idleMs, app = makeServer } = {}) {
       return thisRequest(action, body, change)
     },
     rawRequest: thisRequest,
+    async restart() {
+      // Reopen PiVErt with the same temporary data directory and a fresh
+      // private launch. Keep only the simulated SSH host and its agent.
+      const { port } = server.address()
+      await new Promise((ok) => server.close(ok))
+      sshToken = randomBytes(32).toString('base64url')
+      headers['x-pivert-ssh'] = sshToken
+      headers['x-pivert-tab'] = randomUUID()
+      server = start()
+      server.listen(port, '127.0.0.1')
+      await once(server, 'listening')
+    },
     async close() {
       await Promise.all([server, agent, remote].map((s) => new Promise((ok) => s.close(ok))))
       await rm(directory, { recursive: true, force: true })

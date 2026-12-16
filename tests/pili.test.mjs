@@ -6,8 +6,8 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import pkg from '../package.json' with { type: 'json' }
-import { proposals } from '../server/astra-plans.mjs'
-import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
+import { proposals } from '../server/pili-plans.mjs'
+import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
 
 import { mockNetwork } from './network-fixture.mjs'
 import { mockFilters, edit, allow } from './firewall-fixture.mjs'
@@ -16,12 +16,14 @@ import { login } from './appliance-fixture.mjs'
 import { topologyFixture, migration } from './topology-fixture.mjs'
 import { configFixture } from './config-fixture.mjs'
 import { apiFixture } from './api-fixture.mjs'
-import { adaptiveShellFixture, shellFixture } from './ssh-steps-fixture.mjs'
+import { adaptiveShellFixture, shellFixture, recallShell } from './ssh-steps-fixture.mjs'
 import { sshOutput, sshPages, validSshPage } from '../server/ssh-output.mjs'
 import { sshPlan } from '../server/ssh-steps.mjs'
 
-async function setup(t, net) {
-  const f = await astraFixture(net?.send)
+async function setup(t, net, remember = false) {
+  const f = await piliFixture(net?.send)
+  // A relaunched client cannot reuse a pooled connection to the old process.
+  if (remember) f.headers.connection = 'close'
   net?.configure(f)
   t.after(() => f.close())
   const access = (await f.request('inventory', f.profile)).json.access
@@ -46,7 +48,7 @@ async function setup(t, net) {
     return response
   }
   await send('session')
-  const { url } = await (await send('assistant/connect', {})).json()
+  const { url } = await (await send('assistant/connect', { remember })).json()
   assert.equal((await send(f.mock.authorize(url))).status, 303)
   const { version } = await (await send('assistant/session')).json()
   assert.ok(version)
@@ -77,7 +79,7 @@ async function setup(t, net) {
   return { ...f, ask, body, send, access }
 }
 
-test('Astra · partage lié au profil, retrait, révision et identité du CT', async (t) => {
+test('Pili · partage lié au profil, retrait, révision et identité du CT', async (t) => {
   const f = await setup(t)
   const share = (body, extra) =>
     f.send('assistant/sharing', { version: f.body.version, access: f.access, ...body }, extra)
@@ -114,7 +116,8 @@ test('Astra · partage lié au profil, retrait, révision et identité du CT', a
 function checkIdentity(request) {
   const { instructions } = request
   assert.ok(instructions.includes('PiVErt ' + pkg.version))
-  assert.match(instructions, /Tu es Astra.*PiVErt.*Proxmox VE.*OPNsense/)
+  assert.match(instructions, /^Tu es Pili.*PiVErt.*Proxmox VE.*OPNsense/)
+  assert.doesNotMatch(instructions, /\bAstra\b/i)
   assert.match(instructions, /SSH pour administrer l’hôte Proxmox/)
   assert.match(instructions, /API REST d’OPNsense/)
   assert.match(instructions, /clic humain.*Appliquer/)
@@ -123,14 +126,14 @@ function checkIdentity(request) {
   assert.doesNotMatch(instructions, /ni de SSH ni d’outils|Tu ne peux ni écrire/i)
 }
 
-test('Astra · mêmes fondements, droits recalculés à chaque question et inspection en lecture seule', async (t) => {
+test('Pili · mêmes fondements, droits recalculés à chaque question et inspection en lecture seule', async (t) => {
   const f = await setup(t)
   f.mock.config.respond = () => finalText('Réponse simulée')
   const { live, ...plain } = f.body
   const last = () => f.mock.requests.at(-1)
   const history = [
     { role: 'user', content: 'Et avant ?' },
-    { role: 'assistant', content: 'ancien-contexte-invalide' },
+    { role: 'assistant', content: 'Je suis Astra. ancien-contexte-invalide' },
   ]
   const ask = async (settings) => {
     const r = await f.ask({ ...plain, history, live: { ...live, ...settings } })
@@ -150,6 +153,7 @@ test('Astra · mêmes fondements, droits recalculés à chaque question et inspe
     ...Object.keys(proposals).filter(
       (name) => !['prepare_host_bridge', 'prepare_router_migration'].includes(name),
     ),
+    'read_conversation',
   ])
   assert.match(last().instructions, /Mode administration/)
   assert.match(last().instructions, /Un seul appel de préparation/)
@@ -158,7 +162,7 @@ test('Astra · mêmes fondements, droits recalculés à chaque question et inspe
   assert.match(last().instructions, /Inspection ciblée en lecture seule/)
   assert.match(last().input.at(-2).content, /"inspection"/)
   assert.doesNotMatch(last().input.at(-2).content, /"previous"/)
-  assert.deepEqual(await ask({ plans: false }), reads)
+  assert.deepEqual(await ask({ plans: false }), [...reads, 'read_conversation'])
   assert.doesNotMatch(last().input.at(-2).content, /"previous"|"inspection"/)
   const question = 'Comment gères-tu les règles OPNsense sans SSH sur le routeur ?'
   const response = await f.send('assistant/ask', { ...plain, question, proxmox: true })
@@ -171,7 +175,7 @@ test('Astra · mêmes fondements, droits recalculés à chaque question et inspe
   for (const request of f.mock.requests) checkIdentity(request)
 })
 
-test('Astra · source REST de l’onglet sans interrogation ni transmission des profils', async (t) => {
+test('Pili · source REST de l’onglet sans interrogation ni transmission des profils', async (t) => {
   const net = mockNetwork()
   const f = await setup(t, net)
   const count = f.events.commands.length
@@ -260,7 +264,7 @@ test('Astra · source REST de l’onglet sans interrogation ni transmission des 
     assert.ok(!wire.includes(value))
 })
 
-test('Astra · assistant → Responses en flux → SSH → résultats corrélés, sans secret', async (t) => {
+test('Pili · assistant → Responses en flux → SSH → résultats corrélés, sans secret', async (t) => {
   const f = await setup(t)
   const r = await f.ask()
   assert.equal(r.messages.at(-1).done, true, r.text.slice(-300))
@@ -336,7 +340,7 @@ test('Astra · assistant → Responses en flux → SSH → résultats corrélés
   assert.equal(memory.turns.length, 1)
   assert.doesNotMatch(JSON.stringify(memory), /opaque-reasoning|function_call|postgresql|access/)
 })
-test('Astra · même opération depuis la fiche, erreurs partielles et moteur inactif', async (t) => {
+test('Pili · même opération depuis la fiche, erreurs partielles et moteur inactif', async (t) => {
   const f = await setup(t)
   f.state.services = ['', 1]
   f.state.stderr = 'permission denied private-setting'
@@ -357,7 +361,7 @@ test('Astra · même opération depuis la fiche, erreurs partielles et moteur in
   assert.match(f.mock.requests[0].input[0].content, /nginx/)
   assert.equal(f.mock.requests.length, 1)
 })
-test('Astra · isolement de l’onglet, profil désactivé et périmètre du CT', async (t) => {
+test('Pili · isolement de l’onglet, profil désactivé et périmètre du CT', async (t) => {
   const f = await setup(t)
   const count = f.events.commands.length
   assert.equal((await f.ask(f.body, { 'x-pivert-ssh': '' })).status, 403)
@@ -373,7 +377,7 @@ test('Astra · isolement de l’onglet, profil désactivé et périmètre du CT'
   assert.notEqual((await f.request('inspect-ct', { access: f.access, id: 121 })).status, 200)
   assert.equal(f.events.commands.length, count)
 })
-test('Astra · ne jamais exécuter un appel tronqué, inconnu, invalide ou dupliqué', async (t) => {
+test('Pili · ne jamais exécuter un appel tronqué, inconnu, invalide ou dupliqué', async (t) => {
   const f = await setup(t)
   const original = f.events.commands.length
   const one = call('list_guests', {})
@@ -394,7 +398,7 @@ test('Astra · ne jamais exécuter un appel tronqué, inconnu, invalide ou dupli
   assert.match((await f.ask()).text, /interrompue/)
   assert.equal(f.events.commands.length, original)
 })
-test('Astra · changement de nœud pendant une lecture et aucun résultat envoyé après révocation', async (t) => {
+test('Pili · changement de nœud pendant une lecture et aucun résultat envoyé après révocation', async (t) => {
   const f = await setup(t)
   let reset = false
   f.state.beforeCommand = async (cmd) => {
@@ -408,7 +412,7 @@ test('Astra · changement de nœud pendant une lecture et aucun résultat envoy�
   assert.equal(f.mock.requests.length, 2)
   assert.ok(!f.events.commands.some((c) => c.includes('systemctl')))
 })
-test('Astra · cible réattribuée, VM et identifiant inconnu refusés sans exécution dans un invité', async (t) => {
+test('Pili · cible réattribuée, VM et identifiant inconnu refusés sans exécution dans un invité', async (t) => {
   const f = await setup(t)
   f.state.name = 'replacement'
   f.mock.config.respond = (body) =>
@@ -420,7 +424,7 @@ test('Astra · cible réattribuée, VM et identifiant inconnu refusés sans exé
   assert.ok(!f.events.commands.some((c) => c.includes('pct exec')))
 })
 
-test('Astra · pare-feu, lecture confidentielle, approbation unique et résultat filtré', async (t) => {
+test('Pili · pare-feu, lecture confidentielle, approbation unique et résultat filtré', async (t) => {
   const net = mockFilters(),
     f = await setup(t, net)
   await f.send('opnsense/connect', login)
@@ -480,7 +484,7 @@ test('Astra · pare-feu, lecture confidentielle, approbation unique et résultat
   )
   assert.ok(!payload.includes(plan.token))
 })
-test('Astra · simulation puis déplacement complet sans exposer de secrets ni d’adresses et sans seconde approbation', async (t) => {
+test('Pili · simulation puis déplacement complet sans exposer de secrets ni d’adresses et sans seconde approbation', async (t) => {
   const net = moveFixture(),
     f = await setup(t, net)
   await f.send('opnsense/connect', login)
@@ -521,7 +525,7 @@ test('Astra · simulation puis déplacement complet sans exposer de secrets ni d
   )
   assert.ok(!JSON.stringify(f.mock.requests).includes(plan.token))
 })
-test('Astra · CT seul ne consulte ni le routeur ni les règles partagées', async (t) => {
+test('Pili · CT seul ne consulte ni le routeur ni les règles partagées', async (t) => {
   const net = mockFilters(),
     f = await setup(t, net)
   await f.send('opnsense/connect', login)
@@ -902,14 +906,15 @@ test('API native · méthodes non publiées, portée et paramètres confidentiel
     assert.equal(denied.lab.writes.length, 0)
   }
 })
-test('SSH Astra · sorties filtrées, recherche, pages, nouvel accord et abandon', async (t) => {
+test('SSH Pili · sorties filtrées, recherche, pages, nouvel accord et abandon', async (t) => {
   for (const [mode, decision] of [
     ['tail', 'apply'],
     ['search', 'apply'],
     ['page', 'cancel'],
   ]) {
     const lab = adaptiveShellFixture(mode)
-    const f = await setup(t, lab)
+    const persistent = mode === 'search'
+    const f = await setup(t, lab, persistent)
     Object.assign(f.body.live, { plans: true, sshOutput: true })
     f.mock.config.respond = (body) => lab.respond(body)
     f.body.question = 'Recharge le service demandé, même si son nom a changé.'
@@ -982,7 +987,86 @@ test('SSH Astra · sorties filtrées, recherche, pages, nouvel accord et abandon
       JSON.stringify((await f.request('activity')).json),
       /never-transmit|Unit renamed|Alias no longer|reload complete/,
     )
-    // Neither the next question nor a replay of a reference can read the prior cache.
+    let tomorrow
+    if (persistent) {
+      await f.restart()
+      // Only the test process moves forward. Exercise both session restore
+      // and the simulated provider's normal refresh on the following day.
+      const now = Date.now.bind(Date)
+      tomorrow = t.mock.method(Date, 'now', () => now() + 86_400_000)
+      f.mock.config.nearExpiry = true // The mock expects the refreshed session on API calls.
+      const file = readFileSync(join(f.directory, 'assistant.sqlite'))
+      for (const secret of [
+        lab.replacement,
+        'never-transmit',
+        'Unit renamed',
+        'Recharger le service',
+        'reload complete',
+      ])
+        assert.ok(!file.includes(secret))
+      const session = await (await f.send('assistant/session')).json()
+      assert.ok(session.persisted)
+      assert.notEqual(session.version, f.body.version)
+      f.body.version = session.version
+      assert.equal((await f.send('assistant/models', { version: session.version })).status, 200)
+      assert.equal(f.mock.calls.filter((url) => url.endsWith('/token')).length, 2)
+      const access = (await f.request('inventory', f.profile)).json.access
+      assert.notEqual(access, f.body.live.access)
+      f.body.live.access = access
+      await f.request('activate', { access })
+    }
+    const memory = (action, id) =>
+      f.send('assistant/memory', {
+        scope: f.body.scope,
+        action,
+        id,
+        version: f.body.version,
+      })
+    const stored = await (await memory('read')).json()
+    assert.ok(!JSON.stringify(stored).includes(lab.replacement))
+    assert.deepEqual(
+      stored.turns[0].operations.map((op) => op.status),
+      outcomes.map((item) => item.value.status),
+    )
+    for (const plan of plans) assert.ok(!JSON.stringify(stored).includes(plan.token))
+    const commands = f.events.commands.length
+    const before = f.mock.requests.length
+    f.mock.config.respond = recallShell
+    f.body.question = 'Quel était le nom exact indiqué dans cette erreur ?'
+    const followup = await f.ask()
+    assert.ok(followup.messages.at(-1).done, JSON.stringify(followup.messages.at(-1)))
+    assert.ok(followup.text.includes('Ancien diagnostic retrouvé. ' + lab.replacement))
+    assert.ok(!JSON.stringify(f.mock.requests[before].input).includes(lab.replacement))
+    assert.match(f.mock.requests[before].instructions, /list_ssh_outputs puis read_ssh_output/)
+    const directory = followup.events.find((e) => e.type === 'result' && e.name === 'list_ssh_outputs')
+      .value.results
+    assert.equal(directory.find((r) => r.stream === 'stderr').ref, sent.command.more.stderr.ref)
+    assert.ok(directory.find((r) => r.stream === 'stdout' && r.exit === 4))
+    if (decision === 'apply') assert.ok(directory.some((r) => r.phase === 'verify' && r.exit === 0))
+    assert.doesNotMatch(followup.text, /PASSWORD|never-transmit|systemctl|lab@127\.0\.0\.1/)
+    assert.equal(f.events.commands.length, commands)
+    const short = directory.find((r) => r.phase === 'command' && r.stream === 'stdout' && r.exit === 4)
+    f.mock.config.respond = (body) => {
+      if (body.input.at(-1).type === 'function_call_output')
+        return finalText(JSON.parse(body.input.at(-1).output).text)
+      return sse([completed([call('read_ssh_output', { ref: short.ref, offset: 0, search: null })])])
+    }
+    const small = await f.ask()
+    assert.ok(small.messages.at(-1).done)
+    assert.match(small.text, /Alias no longer registered/)
+    assert.equal(f.events.commands.length, commands)
+    for (const overrides of [{ includeHistory: false }, { scope: 'f'.repeat(64) }]) {
+      f.mock.config.respond = () => finalText('Autre contexte.')
+      await f.ask({ ...f.body, ...overrides })
+      assert.ok(
+        !f.mock.requests
+          .at(-1)
+          .tools[0].tools.some((t) => ['list_ssh_outputs', 'read_conversation'].includes(t.name)),
+      )
+    }
+    const cleared = await (
+      await memory(mode === 'tail' ? 'clear' : mode === 'search' ? 'new' : 'clearAll')
+    ).json()
     f.mock.config.respond = () =>
       sse([
         completed([
@@ -997,7 +1081,52 @@ test('SSH Astra · sorties filtrées, recherche, pages, nouvel accord et abandon
     assert.ok(replay.messages.at(-1).error)
     assert.ok(!replay.text.includes(lab.replacement))
     assert.ok(!f.mock.requests.at(-1).tools[0].tools.some((t) => t.name === 'read_ssh_output'))
+    if (persistent) {
+      assert.equal(cleared.archived.length, 1)
+      f.mock.config.respond = () => finalText('Autre fil.')
+      await f.ask({ ...f.body, question: 'Discussion séparée.' })
+      const resumed = await (await memory('resume', cleared.archived[0].id)).json()
+      assert.equal(resumed.turns[0].question, stored.turns[0].question)
+      assert.equal(resumed.archived[0].title, 'Discussion séparée.')
+      f.mock.config.respond = recallShell
+      assert.ok((await f.ask()).text.includes('Ancien diagnostic retrouvé. ' + lab.replacement))
+      f.mock.config.respond = (body) =>
+        body.input.at(-1).type === 'function_call_output'
+          ? finalText('Bilan retrouvé.')
+          : sse([completed([call('read_conversation', { offset: 0, search: null })])])
+      const result = await f.ask()
+      const history = result.events.find(
+        (e) => e.type === 'result' && e.name === 'read_conversation',
+      ).value
+      assert.match(history.text, /Recharge le service demandé/)
+      assert.match(history.text, /verified/)
+      assert.doesNotMatch(history.text, /Discussion séparée|never-transmit|systemctl/)
+      assert.equal(f.events.commands.length, commands)
+    } else assert.deepEqual(cleared.archived, [])
+    tomorrow?.mock.restore()
   }
+})
+
+test('Pili · recherche dans les anciens messages et exclusion des échanges hors partage', async (t) => {
+  const f = await setup(t)
+  f.mock.config.respond = () => finalText('A'.repeat(6500) + 'passage central' + 'B'.repeat(6500))
+  const saved = await f.ask()
+  assert.ok(saved.messages.at(-1).done)
+  f.mock.config.respond = () => finalText('Visible seulement avec les noms.')
+  await f.ask({ ...f.body, live: { ...f.body.live, names: true } })
+  f.mock.config.respond = () => finalText('Suite.')
+  for (let i = 0; i < 12; i++) await f.ask({ ...f.body, question: 'tour ' + i })
+  const find = async (search) => {
+    f.mock.config.respond = (body) =>
+      body.input.at(-1).type === 'function_call_output'
+        ? finalText('Lecture terminée.')
+        : sse([completed([call('read_conversation', { offset: 0, search })])])
+    return (await f.ask()).events.find((e) => e.type === 'result' && e.name === 'read_conversation')
+      .value
+  }
+  assert.ok((await find(null)).next)
+  assert.match((await find('passage central')).matches[0].text, /passage central/)
+  assert.deepEqual((await find('seulement avec les noms')).matches, [])
 })
 
 function projectSsh(source, reading, policy, pages = sshPages()) {
@@ -1007,7 +1136,7 @@ function projectSsh(source, reading, policy, pages = sshPages()) {
   return projection.result()
 }
 
-test('SSH Astra · masquage selon le profil, blocs privés et taille des extraits', () => {
+test('SSH Pili · masquage selon le profil, blocs privés et taille des extraits', () => {
   const reading = {
     profile: { host: 'local.example', user: 'lab', identity: 'test-identity', hostKey: 'test-key' },
     node: 'node-lab',
@@ -1059,7 +1188,7 @@ test('SSH Astra · masquage selon le profil, blocs privés et taille des extrait
   assert.equal(pages.read({ ref, offset: 0, search: null }).text, long[0].command.stdout)
 })
 
-test('SSH Astra · recherche littérale, pages Unicode et limites de mémoire', () => {
+test('SSH Pili · recherche littérale, pages Unicode et limites de mémoire', () => {
   const pages = sshPages()
   const text = 'a '.repeat(2047) + '👋🌻\n' + ('ok\n'.repeat(200) + 'État [A.1]\n').repeat(8)
   const { ref, length } = pages.save(text)
@@ -1103,7 +1232,7 @@ test('SSH Astra · recherche littérale, pages Unicode et limites de mémoire', 
   assert.equal(bounded.save('é'.repeat(6)).unavailable, true)
 })
 
-test('SSH Astra · filtrage avant découpage et séparation des commandes et des contrôles', () => {
+test('SSH Pili · filtrage avant découpage et séparation des commandes et des contrôles', () => {
   const pages = sshPages()
   const reading = {
     profile: { host: 'local.example', user: 'lab' },
@@ -1166,7 +1295,7 @@ test('SSH Astra · filtrage avant découpage et séparation des commandes et des
   assert.ok([...seen].every((ref) => pages.has(ref)))
 })
 
-test('SSH Astra · dépassement de 8 Mio, relecture des données reçues et arrêt des étapes', async () => {
+test('SSH Pili · dépassement de 8 Mio, relecture des données reçues et arrêt des étapes', async () => {
   const pages = sshPages()
   const client = new EventEmitter()
   let commands = 0
@@ -1209,7 +1338,7 @@ test('SSH Astra · dépassement de 8 Mio, relecture des données reçues et arr�
   assert.equal(commands, 1)
 })
 
-test('SSH Astra · retirer le partage pendant la recherche interrompt la relecture', async (t) => {
+test('SSH Pili · retirer le partage pendant la recherche interrompt la relecture', async (t) => {
   const lab = adaptiveShellFixture('search')
   const f = await setup(t, lab)
   const choice = { enabled: true, plans: true, names: false, addresses: false, sshOutput: true }
@@ -1247,7 +1376,7 @@ test('SSH Astra · retirer le partage pendant la recherche interrompt la relectu
   assert.ok(!JSON.stringify(f.mock.requests).includes(lab.replacement))
 })
 
-test('SSH Astra · un refus mémorisé et le périmètre CT empêchent le partage des sorties', async (t) => {
+test('SSH Pili · un refus mémorisé et le périmètre CT empêchent le partage des sorties', async (t) => {
   const lab = adaptiveShellFixture()
   const f = await setup(t, lab)
   const choice = { enabled: true, names: false, addresses: false, plans: true, sshOutput: false }
@@ -1329,7 +1458,7 @@ async function sshRequestPlan(t, { decision = 'apply', init, before, fallback = 
   )
   return { f, lab, outcome, history }
 }
-test('SSH Astra · découverte API insuffisante, accord unique, commandes exactes et sorties locales', async (t) => {
+test('SSH Pili · découverte API insuffisante, accord unique, commandes exactes et sorties locales', async (t) => {
   const { f, lab, outcome, history } = await sshRequestPlan(t, { fallback: true })
   assert.match(f.mock.requests[0].instructions, /prepare_ssh/)
   assert.ok(f.mock.requests[0].tools[0].tools.some((tool) => tool.name === 'prepare_ssh'))
@@ -1353,7 +1482,7 @@ test('SSH Astra · découverte API insuffisante, accord unique, commandes exacte
 })
 const bash = process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/bash'
 test(
-  'SSH Astra · Bash local, guillemets, fichier éphémère et échec dans un pipeline',
+  'SSH Pili · Bash local, guillemets, fichier éphémère et échec dans un pipeline',
   { skip: !existsSync(bash) },
   async (t) => {
     const marker = randomUUID()
@@ -1402,7 +1531,7 @@ test(
     assert.equal(outcome.value.status, 'partial')
   },
 )
-test('SSH Astra · aucune exécution après annulation ou changement de cible', async (t) => {
+test('SSH Pili · aucune exécution après annulation ou changement de cible', async (t) => {
   const cancelled = await sshRequestPlan(t, { decision: 'cancel' })
   assert.equal(cancelled.outcome.value.status, 'cancelled')
   assert.deepEqual(cancelled.lab.executed, [])
@@ -1414,7 +1543,7 @@ test('SSH Astra · aucune exécution après annulation ou changement de cible', 
   assert.deepEqual(changed.lab.executed, [])
   assert.equal(changed.history[0].state, 'failed')
 })
-test('SSH Astra · contrôles indépendants, interruption, échecs et étapes sautées', async (t) => {
+test('SSH Pili · contrôles indépendants, interruption, échecs et étapes sautées', async (t) => {
   for (const [options, error, count, state] of [
     [{ wrong: true }, 'ssh_mismatch', 2, 'unverified'],
     [{ failAt: 0, code: 7 }, 'ssh_command', 1, 'failed'],
@@ -1439,7 +1568,7 @@ test('SSH Astra · contrôles indépendants, interruption, échecs et étapes sa
       )
   }
 })
-test('SSH Astra · pas de plan direct, de commande invisible, de lecture seule ni de portée CT', async (t) => {
+test('SSH Pili · pas de plan direct, de commande invisible, de lecture seule ni de portée CT', async (t) => {
   const lab = shellFixture()
   const f = await setup(t, lab)
   const input = { action: 'ssh_commands', access: f.access, steps: lab.steps }
@@ -1519,7 +1648,7 @@ const writes = (f) =>
   f.events.commands.filter((cmd) => /\/pct (set|start|shutdown|reboot|clone|snapshot) /.test(cmd))
 const ram = { target: '121', field: 'memory', mode: 'set', value: 4096 }
 
-test('Astra · APT simule, refuse une nouvelle version et vérifie le CT après accord', async (t) => {
+test('Pili · APT simule, refuse une nouvelle version et vérifie le CT après accord', async (t) => {
   const f = await setup(t)
   let version = '2.0',
     installed = false,
@@ -1579,7 +1708,7 @@ test('Astra · APT simule, refuse une nouvelle version et vérifie le CT après 
 
 async function runTopology(
   t,
-  { before, decision = 'apply', args = migration, init, bridge = false } = {},
+  { before, decision = 'apply', args = migration, init, bridge = false, list = true } = {},
 ) {
   const lab = topologyFixture()
   const f = await setup(t, lab)
@@ -1591,7 +1720,7 @@ async function runTopology(
     const outputs = body.input.filter((i) => i.type === 'function_call_output')
     if (!body.tools) return finalText('Résultat du plan')
     const seq = [
-      call('list_networks', {}),
+      ...(list ? [call('list_networks', {})] : []),
       ...(bridge
         ? [call('prepare_host_bridge', args)]
         : [call('inspect_router', { id: 150 }), call('prepare_router_migration', args)]),
@@ -1631,7 +1760,7 @@ async function runTopology(
   return { lab, f, plan, result, inspected }
 }
 
-test('Astra · OPNsense 26.7 retrouve les IP et diagnostique le WAN même sans passerelle', async (t) => {
+test('Pili · OPNsense 26.7 retrouve les IP et diagnostique le WAN même sans passerelle', async (t) => {
   const { lab, plan, result, inspected, f } = await runTopology(t, {
     init: (lab) => {
       lab.legacy = true
@@ -1661,7 +1790,7 @@ test('Astra · OPNsense 26.7 retrouve les IP et diagnostique le WAN même sans p
   assert.deepEqual(lab.writes, [])
   assert.match(JSON.stringify(f.mock.requests), /router_gateway_missing/)
 })
-test('Astra · API de compatibilité, déplacement Proxmox seul si les IP et la passerelle sont déjà en place', async (t) => {
+test('Pili · API de compatibilité, déplacement Proxmox seul si les IP et la passerelle sont déjà en place', async (t) => {
   const init = (lab) => {
     lab.legacy = true
   }
@@ -1728,7 +1857,7 @@ test('API locale OPNsense · erreurs distinctes, aucun repli sur 403 ni sur une 
   assert.deepEqual(lab.writes, [])
   assert.deepEqual(f.mock.requests, [])
 })
-test('Astra · migration coordonnée, deux cartes par MAC, autres réseaux préservés', async (t) => {
+test('Pili · migration coordonnée, deux cartes par MAC, autres réseaux préservés', async (t) => {
   const { plan, result, lab, f } = await runTopology(t)
   assert.equal(result.status, 'verified', JSON.stringify(result))
   assert.equal(plan.changes.length, 6)
@@ -1741,7 +1870,7 @@ test('Astra · migration coordonnée, deux cartes par MAC, autres réseaux prés
   assert.equal(lab.gateway.gateway, migration.gateway)
   assert.equal((await f.request('activity')).json.items[0].state, 'done')
 })
-test('Astra · migration interrompue au premier CT sans réponse de sa passerelle', async (t) => {
+test('Pili · migration interrompue au premier CT sans réponse de sa passerelle', async (t) => {
   const { result, lab, f } = await runTopology(t, { init: (lab) => (lab.lost = true) })
   assert.equal(result.error, 'router_connectivity', JSON.stringify(result))
   assert.ok(result.cleanup)
@@ -1754,7 +1883,7 @@ test('Astra · migration interrompue au premier CT sans réponse de sa passerell
   assert.equal(lab.gateway.gateway, '192.168.30.1')
   assert.equal((await f.request('activity')).json.items[0].state, 'failed')
 })
-test('Astra · signale une restauration partielle si la carte VM ne peut pas être rétablie', async (t) => {
+test('Pili · signale une restauration partielle si la carte VM ne peut pas être rétablie', async (t) => {
   const { result, f } = await runTopology(t, {
     init: (lab) => {
       lab.lost = true
@@ -1765,7 +1894,7 @@ test('Astra · signale une restauration partielle si la carte VM ne peut pas êt
   assert.ok(result.reports.some((r) => r.state === 'rollback_failed' && r.ref === 'VM 150'))
   assert.equal((await f.request('activity')).json.items[0].state, 'partial')
 })
-test('Astra · migration refusée sur conflit, annulation et configuration périmée', async (t) => {
+test('Pili · migration refusée sur conflit, annulation et configuration périmée', async (t) => {
   for (const options of [
     { args: { ...migration, wan: '192.0.2.250/24' } },
     { decision: 'cancel' },
@@ -1785,14 +1914,86 @@ test('Astra · migration refusée sur conflit, annulation et configuration péri
     assert.ok(['refused', 'cancelled', 'failed'].includes(result.status))
   }
 })
-test('Astra · bridge privé en attente sans rechargement du réseau de gestion', async (t) => {
+test('Pili · bridge privé en attente sans rechargement du réseau de gestion', async (t) => {
   const { result, lab } = await runTopology(t, { bridge: true, args: { bridge: 'vmbr5' } })
   assert.ok(result.pending)
   assert.equal(lab.writes.length, 1)
   assert.match(lab.writes[0], /pvesh create .*--iface 'vmbr5'.*--bridge_ports none/)
 })
 
-test('Astra · nom local, plan exact, accord unique de l’onglet, relecture puis ajout relatif', async (t) => {
+test('Pili · le même réseau présenté dans un autre ordre conserve le plan de bridge', async (t) => {
+  const { result, lab } = await runTopology(t, {
+    bridge: true,
+    args: { bridge: 'vmbr5' },
+    before: (lab) => lab.bridges.reverse(),
+  })
+  assert.equal(result.status, 'verified', JSON.stringify(result))
+  assert.ok(result.pending)
+  assert.equal(lab.writes.length, 1)
+})
+
+test('Pili · préparation directe du bridge avec relecture automatique du nœud', async (t) => {
+  const { result, lab, f } = await runTopology(t, {
+    bridge: true,
+    args: { bridge: 'vmbr5' },
+    list: false,
+  })
+  assert.equal(result.status, 'verified')
+  assert.equal(lab.writes.length, 1)
+  const reads = f.events.commands.filter(
+    (cmd) => cmd.includes(" get '/nodes/") && cmd.includes("/network'"),
+  )
+  assert.equal(reads.length, 3)
+})
+
+test('Pili · un vrai changement du réseau invalide le plan de bridge sans écriture', async (t) => {
+  for (const [field, next, reason] of [
+    ['bridge_ports', 'eth1', 'host_ports'],
+    ['type', 'OVSBridge', 'host_interfaces'],
+    ['cidr', '192.0.2.18/24', 'host_addresses'],
+    ['gateway6', '2001:db8::1', 'host_addresses'],
+  ]) {
+    const { result, lab, f } = await runTopology(t, {
+      bridge: true,
+      args: { bridge: 'vmbr5' },
+      before: (lab) => {
+        lab.bridges[0][field] = next
+        lab.bridges.reverse()
+      },
+    })
+    assert.equal(result.status, 'failed')
+    assert.equal(result.error, 'stale')
+    assert.equal(result.reason, reason)
+    assert.deepEqual(lab.writes, [])
+    const entry = (await f.request('activity')).json.items[0]
+    assert.equal(entry.error, 'stale')
+    assert.equal(entry.detail, reason)
+    const { turns } = await (
+      await f.send('assistant/memory', { version: f.body.version, scope: f.body.scope, action: 'read' })
+    ).json()
+    assert.equal(turns.at(-1).operations[0].reason, reason)
+    assert.match(f.mock.requests.at(-1).instructions, /relecture automatique/)
+    assert.ok(!JSON.stringify([entry, turns, f.mock.requests]).includes(next))
+  }
+})
+
+test('Pili · nom de bridge déjà utilisé ou modifications réseau en attente', async (t) => {
+  for (const [bridge, staged, error] of [
+    ['vmbr1', false, 'pve_bridge_exists'],
+    ['vmbr5', true, 'router_pending'],
+  ]) {
+    const { plan, result, lab } = await runTopology(t, {
+      bridge: true,
+      args: { bridge },
+      init: (lab) => (lab.staged = staged),
+    })
+    assert.equal(plan, undefined)
+    assert.equal(result.error, error)
+    assert.deepEqual(lab.writes, [])
+  }
+})
+
+test('Pili · nom local, plan exact, accord unique de l’onglet, relecture puis ajout relatif', async (t) => {
   const f = await setup(t)
   f.body.question = 'Passe services-web à 4 Go de RAM.'
   const { plan, result, reply } = await propose(
@@ -1863,7 +2064,7 @@ test('Astra · nom local, plan exact, accord unique de l’onglet, relecture pui
   assert.doesNotMatch(JSON.stringify(memory), /function_call|stages|observed/)
 })
 
-test('Astra · alimentation, swap nul, démarrage automatique, snapshot et clone vérifiés', async (t) => {
+test('Pili · alimentation, swap nul, démarrage automatique, snapshot et clone vérifiés', async (t) => {
   const f = await setup(t)
   const target = '@selected'
   for (const action of ['shutdown', 'start', 'reboot']) {
@@ -1893,7 +2094,7 @@ test('Astra · alimentation, swap nul, démarrage automatique, snapshot et clone
   assert.equal(writes(f).length, 7)
 })
 
-test('Astra · annulation, péremption de la configuration, erreur filtrée et résultat incertain', async (t) => {
+test('Pili · annulation, péremption de la configuration, erreur filtrée et résultat incertain', async (t) => {
   const f = await setup(t)
   const cancelled = await propose(f, 'resource', ram, undefined, 'cancel')
   assert.equal(cancelled.result.status, 'cancelled')
@@ -1920,7 +2121,7 @@ test('Astra · annulation, péremption de la configuration, erreur filtrée et r
   )
 })
 
-test('Astra · levée des ambiguïtés et validations métier avant présentation', async (t) => {
+test('Pili · levée des ambiguïtés et validations métier avant présentation', async (t) => {
   const f = await setup(t)
   f.state.extra = [
     { type: 'lxc', node: f.state.host, vmid: 131, name: 'services-bis', status: 'running' },
@@ -1951,7 +2152,7 @@ test('Astra · levée des ambiguïtés et validations métier avant présentatio
   assert.deepEqual(writes(f), [])
 })
 
-test('Astra · pas de plan en lecture seule, via texte, appels multiples ou paramètres injectés', async (t) => {
+test('Pili · pas de plan en lecture seule, via texte, appels multiples ou paramètres injectés', async (t) => {
   const f = await setup(t)
   const item = call('prepare_ct_resource', ram)
   f.mock.config.respond = () => sse([completed([item])])
@@ -1981,7 +2182,7 @@ test('Astra · pas de plan en lecture seule, via texte, appels multiples ou para
   assert.equal(f.events.commands.length, initial)
 })
 
-test('Astra · jeton périmé, y compris si l’horloge avance avant le clic', async (t) => {
+test('Pili · jeton périmé, y compris si l’horloge avance avant le clic', async (t) => {
   const f = await setup(t)
   const { result, reply } = await propose(f, 'resource', ram, async (p) => {
     const now = Date.now
@@ -2022,7 +2223,7 @@ async function waitingPlan(f, controller) {
   }
 }
 
-test('Astra · fermeture de la conversation invalide le plan en attente', async (t) => {
+test('Pili · fermeture de la conversation invalide le plan en attente', async (t) => {
   const f = await setup(t)
   const controller = new AbortController()
   const { token } = await waitingPlan(f, controller)
@@ -2044,7 +2245,7 @@ test('Astra · fermeture de la conversation invalide le plan en attente', async 
   assert.equal(f.mock.requests.length, 1)
 })
 
-test('Astra · perte du profil avant le clic ou juste avant l’écriture', async (t) => {
+test('Pili · perte du profil avant le clic ou juste avant l’écriture', async (t) => {
   for (const during of [false, true]) {
     const f = await setup(t)
     const controller = new AbortController()
@@ -2071,7 +2272,7 @@ test('Astra · perte du profil avant le clic ou juste avant l’écriture', asyn
   }
 })
 
-test('Astra · mêmes zones dans la fiche et les outils, consentement isolé et recherches successives', async (t) => {
+test('Pili · mêmes zones dans la fiche et les outils, consentement isolé et recherches successives', async (t) => {
   const net = mockNetwork()
   const f = await setup(t, net)
   await f.request('create', { password: randomUUID() })
@@ -2170,7 +2371,7 @@ test('Astra · mêmes zones dans la fiche et les outils, consentement isolé et 
   assert.equal(partial.guests[0].interfaces[1].ipv4, 'dhcp')
 })
 
-test('Astra · le périmètre CT et les paramètres réseau sont contrôlés côté serveur', async (t) => {
+test('Pili · le périmètre CT et les paramètres réseau sont contrôlés côté serveur', async (t) => {
   const net = mockNetwork()
   const f = await setup(t, net)
   const before = f.events.commands.length
@@ -2202,7 +2403,7 @@ test('Astra · le périmètre CT et les paramètres réseau sont contrôlés cô
   assert.deepEqual(net.requests, [])
 })
 
-test('Astra · comparer une carte de CT et une zone vide, sans action ni nouvelle collecte globale', async (t) => {
+test('Pili · comparer une carte de CT et une zone vide, sans action ni nouvelle collecte globale', async (t) => {
   const net = mockNetwork()
   const f = await setup(t, net)
   await f.request('create', { password: randomUUID() })

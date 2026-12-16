@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { astraFixture } from './astra-fixture.mjs'
+import { piliFixture } from './pili-fixture.mjs'
 import { connectFilters } from './firewall-fixture.mjs'
 import { moveFixture, args } from './move-fixture.mjs'
 import { validMove } from '../server/move.mjs'
 
 async function setup(t) {
   const c = moveFixture(),
-    f = await astraFixture(c.send)
+    f = await piliFixture(c.send)
   t.after(() => f.close())
   c.configure(f)
   const access = await connectFilters(f)

@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { astraFixture } from './astra-fixture.mjs'
+import { piliFixture } from './pili-fixture.mjs'
 import { mockFilters, edit, allow, connectFilters } from './firewall-fixture.mjs'
 import { validFirewall } from '../server/firewall-plan.mjs'
 import { fields, firewallView } from '../server/firewall-read.mjs'
 
 async function setup(t) {
   const net = mockFilters(),
-    f = await astraFixture(net.send)
+    f = await piliFixture(net.send)
   t.after(() => f.close())
   net.configure(f)
   const access = await connectFilters(f)

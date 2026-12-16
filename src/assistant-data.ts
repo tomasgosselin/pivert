@@ -28,7 +28,6 @@ export type Snapshot = {
 export const maxContext = 60000
 export const maxHistory = 20
 export const maxQuestion = 3000
-export const maxTurns = 24
 const pages = [
   'projects',
   'home',
@@ -134,7 +133,16 @@ export function validActivity(value: Activity) {
   )
 }
 
+export type MemoryOperation = {
+  status: 'partial' | 'verified' | 'failed' | 'unverified' | 'cancelled' | 'expired' | 'refused'
+  at: number
+  id?: number
+  action?: string
+  error?: string
+  reason?: string
+}
 export type MemoryTurn = {
+  operations?: MemoryOperation[]
   ct?: { id: number; ref: string }
   question: string
   answer: string
@@ -142,7 +150,14 @@ export type MemoryTurn = {
   sharing: string
   activity?: Activity
 }
-export type Thread = { turns: MemoryTurn[]; start: number; revision?: string }
+export type ArchivedChat = { id: string; title: string; at: number; count: number; legacy?: boolean }
+export type Thread = {
+  turns: MemoryTurn[]
+  revision?: string
+  active?: string
+  outputOnly?: boolean
+  archived?: ArchivedChat[]
+}
 export type LiveRequest = {
   access: string
   page: Activity['page']
@@ -206,7 +221,7 @@ export function excerpt(text: string, size: number) {
 
 // Never restore actionable plans, local names from the legend, or raw reports.
 export function rememberedAnswer(text: string) {
-  return excerpt(text.split(/(?:^|\n)`{3}pveplan\s*/)[0].trim(), 6000)
+  return text.split(/(?:^|\n)`{3}pveplan\s*/)[0].trim()
 }
 
 export function similarTurn(turns: MemoryTurn[], question: string, activity?: Activity) {

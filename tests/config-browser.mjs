@@ -1,12 +1,12 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { astraFixture, call, completed, sse, finalText } from './astra-fixture.mjs'
+import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
 import { configFixture } from './config-fixture.mjs'
 import { apiFixture } from './api-fixture.mjs'
-import { shellFixture, adaptiveShellFixture } from './ssh-steps-fixture.mjs'
+import { shellFixture, adaptiveShellFixture, recallShell } from './ssh-steps-fixture.mjs'
 
-const f = await astraFixture()
+const f = await piliFixture()
 const lab = configFixture()
 lab.configure(f)
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
@@ -16,15 +16,15 @@ page.on('pageerror', (e) => errors.push(e.message))
 page.setDefaultTimeout(9000)
 const button = (name) => page.getByRole('button', { name, exact: true })
 const click = (name) => button(name).click()
-const launch = async () => {
+const launch = async (reconnect = false) => {
   await page.goto(f.base + '/#home?ssh=' + f.headers['x-pivert-ssh'])
-  await click('Connecter et gérer')
+  if (!reconnect) await click('Connecter et gérer')
   await button('Gérer services-web').waitFor()
-  await click('Assistant')
+  await click('Pili')
 }
 const send = async (text) => {
-  await page.getByLabel('Question à l’assistant').fill(text)
-  await click('Envoyer à l’assistant')
+  await page.getByLabel('Question à Pili').fill(text)
+  await click('Envoyer à Pili')
 }
 const done = async (text) => {
   await page.locator('.ai-text').filter({ hasText: text }).first().waitFor()
@@ -115,20 +115,20 @@ try {
   native.configure(f)
   f.mock.config.respond = (body) => native.respond(body)
   const next = 'Applique mes priorités sur la nouvelle extension.'
-  const question = page.getByLabel('Question à l’assistant')
+  const question = page.getByLabel('Question à Pili')
   try {
     await refreshing
     await question.fill(next)
     await page.getByText('Actualisation de l’inventaire…', { exact: true }).waitFor()
-    assert.ok(await button('Envoyer à l’assistant').isDisabled())
+    assert.ok(await button('Envoyer à Pili').isDisabled())
     await question.press('Enter')
     assert.equal(await question.inputValue(), next)
   } finally {
     inventory.resolve()
   }
-  await click('Envoyer à l’assistant')
+  await click('Envoyer à Pili')
   await plan.waitFor()
-  assert.equal(await plan.locator('.astra-api section').count(), 4)
+  assert.equal(await plan.locator('.pili-api section').count(), 4)
   assert.ok((await plan.innerText()).includes('PUT ' + native.collection + '/early'))
   assert.ok((await plan.innerText()).includes(native.weight + '="5"'))
   assert.ok((await plan.innerText()).includes('DELETE ' + native.collection + '/obsolete'))
@@ -161,7 +161,7 @@ try {
   await sshPlan.waitFor()
   assert.ok((await sshPlan.innerText()).includes('lab@127.0.0.1:' + f.target.port))
   assert.deepEqual(
-    await sshPlan.locator('.astra-ssh code').allTextContents(),
+    await sshPlan.locator('.pili-ssh code').allTextContents(),
     shell.steps.flatMap((s) => [s.command, s.verify]),
   )
   assert.deepEqual(shell.executed, [])
@@ -193,7 +193,7 @@ try {
   const before = f.mock.requests.length
   await send('Recharge le service de traitement et adapte-toi à son nom actuel.')
   await sshPlan.waitFor()
-  assert.match(await sshPlan.innerText(), /Astra reçoit via OpenAI/)
+  assert.match(await sshPlan.innerText(), /Pili reçoit via OpenAI/)
   assert.equal(adaptive.executed.length, 0)
   await click('Appliquer')
   await sshPlan.getByText('systemctl reload ' + adaptive.replacement, { exact: true }).waitFor()
@@ -202,7 +202,7 @@ try {
   await page.waitForTimeout(500)
   assert.equal(adaptive.executed.length, 1)
   assert.equal(f.mock.requests.length, before + 3)
-  const reading = page.locator('.astra-result').filter({ hasText: 'Relecture de la sortie SSH' })
+  const reading = page.locator('.pili-result').filter({ hasText: 'Relecture de la sortie SSH' })
   await reading.locator('summary').first().click()
   assert.ok((await reading.innerText()).includes(adaptive.replacement))
   assert.ok(!(await reading.innerText()).includes('never-transmit'))
@@ -213,17 +213,57 @@ try {
   await click('Appliquer')
   await done('Le service renommé est actif.')
   assert.equal(adaptive.executed.length, 3)
-  assert.equal(await page.locator('.astra-outcome[data-status="partial"]').count(), 1)
+  assert.equal(await page.locator('.pili-outcome[data-status="partial"]').count(), 1)
   assert.equal(await page.getByText('Contrôles SSH réussis', { exact: true }).count(), 2)
   await page.screenshot({ path: '.reports/ssh-follow-up-done.png' })
   await page.getByText('Actualisation de l’inventaire…', { exact: true }).waitFor({ state: 'hidden' })
+  await click('Nouvelle discussion')
+  await page.locator('.ai-question').first().waitFor({ state: 'hidden' })
+  f.mock.config.respond = () => finalText('Discussion indépendante.')
+  await send('On passe à un autre sujet.')
+  await done('Discussion indépendante.')
+  assert.ok(
+    !f.mock.requests
+      .at(-1)
+      .tools[0].tools.some((t) =>
+        ['list_ssh_outputs', 'read_ssh_output', 'read_conversation'].includes(t.name),
+      ),
+  )
+  assert.doesNotMatch(JSON.stringify(f.mock.requests.at(-1).input), /Le service renommé est actif/)
+  await page.goto('about:blank')
+  await f.restart()
+  await launch(true)
+  await page.locator('.pili-access').filter({ hasText: 'Lecture active' }).waitFor()
+  await done('Discussion indépendante.')
+  assert.equal(
+    await page.locator('.ai-text').filter({ hasText: 'Le service renommé est actif.' }).count(),
+    0,
+  )
+  await page.locator('.ai-memory').click()
+  await page.locator('.ai-chat-open').waitFor()
+  await page.screenshot({ path: '.reports/ssh-chats.png' })
+  await page.locator('.ai-chat-open').click()
+  await page.getByText('Le service renommé est actif.', { exact: true }).waitFor()
+  assert.equal(await page.getByText('Contrôles SSH réussis', { exact: true }).count(), 2)
+  assert.equal(await button('Appliquer').count(), 0)
+  assert.equal(await page.locator('.ai-text').filter({ hasText: 'Discussion indépendante.' }).count(), 0)
+  const commands = f.events.commands.length
+  f.mock.config.respond = recallShell
+  await send('Quel nom figurait dans la sortie de la commande précédente ?')
+  await done('Ancien diagnostic retrouvé. ' + adaptive.replacement)
+  assert.equal(f.events.commands.length, commands)
+  await page.getByText('Résultats SSH précédents', { exact: true }).waitFor()
+  await page.getByText('Relecture de la sortie SSH', { exact: true }).click()
+  await page.screenshot({ path: '.reports/ssh-history.png' })
+  assert.doesNotMatch(JSON.stringify(f.mock.requests), /never-transmit/)
+  f.mock.config.respond = (body) => adaptive.respond(body)
   await page.getByRole('button', { name: /Voir les données/ }).click()
-  await page.getByLabel('Partager les sorties SSH filtrées avec Astra').uncheck()
+  await page.getByLabel('Partager les sorties SSH filtrées avec Pili').uncheck()
   await click('Terminé')
-  await page.locator('.astra-consent').waitFor({ state: 'hidden' })
+  await page.locator('.pili-consent').waitFor({ state: 'hidden' })
   await page.reload()
   await launch()
-  await page.locator('.astra-access').filter({ hasText: 'Lecture active' }).waitFor()
+  await page.locator('.pili-access').filter({ hasText: 'Lecture active' }).waitFor()
   await click('Nouvelle discussion')
   await page.locator('.ai-question').first().waitFor({ state: 'hidden' })
   await send('Vérifie le service sans transmettre les sorties.')
@@ -239,14 +279,14 @@ try {
   f.mock.config.respond = () => finalText('Accès reconnu.')
   await send('Quelles données peux-tu lire ?')
   await done('Accès reconnu.')
-  assert.equal(await page.locator('.astra-consent').count(), 0)
+  assert.equal(await page.locator('.pili-consent').count(), 0)
   assert.ok(f.mock.requests.at(-1).tools[0].tools.some((t) => t.name === 'prepare_proxmox'))
   await page.getByRole('button', { name: /Voir les données/ }).click()
   assert.equal(await page.getByLabel(/Partager les adresses/).isChecked(), true)
-  assert.equal(await page.getByLabel('Partager les sorties SSH filtrées avec Astra').isChecked(), false)
-  await page.getByLabel(/Autoriser Astra à lire/).uncheck()
+  assert.equal(await page.getByLabel('Partager les sorties SSH filtrées avec Pili').isChecked(), false)
+  await page.getByLabel(/Autoriser Pili à lire/).uncheck()
   await click('Terminé')
-  await page.locator('.astra-consent').waitFor({ state: 'hidden' })
+  await page.locator('.pili-consent').waitFor({ state: 'hidden' })
   f.mock.config.chat = () => finalText('Accès retiré.')
   await send('Comment fonctionne la priorité CPU ?')
   await done('Accès retiré.')
@@ -254,7 +294,7 @@ try {
   assert.doesNotMatch(JSON.stringify(f.mock.requests.at(-1).input), /Accès reconnu|pve-lab|services-web/)
   assert.deepEqual(errors, [])
   console.log(
-    'Astra · approbation groupée, API dynamique, commandes SSH sur mobile, contrôles, reconnexion et révocation vérifiés.',
+    'Pili · approbation groupée, API dynamique, commandes SSH sur mobile, contrôles, reconnexion et révocation vérifiés.',
   )
 } catch (e) {
   await page.screenshot({ path: '.reports/config-error.png' })

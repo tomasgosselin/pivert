@@ -1,5 +1,24 @@
 import { randomBytes } from 'node:crypto'
-import { call, completed, sse, finalText } from './astra-fixture.mjs'
+import { call, completed, sse, finalText } from './pili-fixture.mjs'
+
+// Only prior tool results may supply the name. Never use the fixture,
+// conversation summary or a second SSH command as the source.
+export function recallShell(body) {
+  const outputs = body.input
+    .filter((i) => i.type === 'function_call_output')
+    .map((i) => JSON.parse(i.output))
+  const last = outputs.at(-1)
+  if (!last) return sse([completed([call('list_ssh_outputs', { page: 1 })])])
+  if (last.results) {
+    const row = last.results.find((r) => r.phase === 'command' && r.stream === 'stderr' && r.exit === 4)
+    if (!row) return finalText('Erreur introuvable.')
+    return sse([
+      completed([call('read_ssh_output', { ref: row.ref, offset: 0, search: 'unit renamed' })]),
+    ])
+  }
+  const unit = last.matches?.[0]?.text.match(/Unit renamed to (jobs-\w+\.service)/)?.[1]
+  return finalText(unit ? 'Ancien diagnostic retrouvé. ' + unit : 'Résultat indisponible.')
+}
 
 // No process is spawned. A loopback SSH server receives the actual exec
 // requests from the application and simulates a different service each run.

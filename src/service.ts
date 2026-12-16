@@ -1,5 +1,5 @@
 import { l } from './locale.ts'
-import { privateRequest } from './ssh-client.ts'
+import { privateRequest, type VaultInfo } from './ssh-client.ts'
 import type { Lane } from './exploration.ts'
 
 export type Options = {
@@ -13,11 +13,22 @@ export type Scope = { source: string; guest?: number; iface?: string }
 export type Route = Scope & { local: boolean; label?: string }
 export type Link = { id: string; label: string; networks: string[] }
 export type RouterZone = Lane & { id: string }
-export type Vault = {
-  exists: boolean
-  expires: number | null
+export type Vault = VaultInfo & {
   count: number
   saved: { id: string; origin: string }[]
+  connection?: {
+    id: string
+    origin: string
+    saved: boolean
+    profile?: string
+    interfaces: { id: string; label: string }[]
+  }
+  disconnected?: boolean
+}
+export function selectedFirewall(vault: Vault, id: string) {
+  const selected = id || vault.connection?.profile
+  if (selected) return vault.saved.find((v) => v.id === selected)
+  if (!vault.disconnected && !vault.connection && vault.saved.length === 1) return vault.saved[0]
 }
 export type Job = {
   token: string

@@ -98,8 +98,9 @@ export type Popup =
   | { type: 'event'; index: number }
 export type UI = {
   lab: Lab
+  canPersist: boolean
   open: (popup: Popup | null) => void
-  askAstra: (id: number, access: string) => void
+  askPili: (id: number, access: string) => void
   save: (lab: Lab, message?: string) => void
   go: (page: Page, guestId?: number, rule?: RuleSeed) => void
   deploy: (app?: string, zone?: string) => void

@@ -50,6 +50,67 @@
   border-color: var(--accent);
   background: var(--accent-light);
 }
+.inv-tree .pv-guest {
+  padding: 0;
+  gap: 0;
+}
+.inv-guest {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding: 12px 16px;
+  min-width: 0;
+  flex: 1;
+  border-radius: 8px;
+}
+.inv-order-hint {
+  margin-top: 16px;
+  color: var(--secondary-text);
+}
+.inv-order {
+  display: flex;
+  margin-left: auto;
+}
+.inv-tree [draggable='true'] {
+  cursor: grab;
+  padding-inline: 8px;
+  gap: 6px;
+}
+.inv-tree [draggable='true'] .inv-guest {
+  padding-inline: 0;
+  gap: 6px;
+}
+.inv-tree [draggable='true'] > svg:first-child {
+  color: var(--secondary-text);
+}
+.inv-tree [data-over='true'] {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+.inv-tree .inv-order svg {
+  color: var(--accent-text);
+}
+.inv-tree .pv-host .inv-order svg {
+  transform: rotate(-90deg);
+  margin: 0;
+}
+@container (max-width: 565px) {
+  .inv-tree .pv-host .inv-order svg {
+    transform: none;
+  }
+}
+@container (min-width: 566px) and (max-width: 920px) {
+  .inv-tree .pv-branch:has([draggable='true']) {
+    padding-inline: 5px;
+  }
+  .inv-tree .inv-order {
+    flex-direction: column;
+  }
+  .inv-tree [draggable='true'] > svg:first-child {
+    display: none;
+  }
+}
 .inv-host {
   border: 1px solid var(--line);
   overflow-wrap: anywhere;

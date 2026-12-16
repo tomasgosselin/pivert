@@ -15,15 +15,18 @@ import {
 import { l } from './locale.ts'
 import { inventoryCommand, reportCommand } from './host.ts'
 import { InventoryProgress } from './InventoryProgress.tsx'
+import { VaultPreference } from './VaultPreference.tsx'
 import collector from '../scripts/releve.py?raw'
 import { Notice, useUI } from './ui.tsx'
 import {
   launched,
   sshMessage,
   sshRequest,
+  watchVault,
   type Identity,
   type Method,
   type Profile,
+  type ReadProfile,
   type VaultStatus,
 } from './ssh-client.ts'
 import type { ReceiveInventory } from './ssh-client.ts'
@@ -244,7 +247,7 @@ function takeForm(event: FormEvent<HTMLFormElement>) {
   return values
 }
 
-export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
+export function SshAccess({ onRead, active }: { onRead: ReceiveInventory; active?: ReadProfile }) {
   const { notify } = useUI()
   const [state, setState] = useState<VaultStatus>()
   const [busy, setBusy] = useState('')
@@ -279,7 +282,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
     add(undefined)
   }
   useEffect(() => {
-    if (!state?.expires) return
+    if (typeof state?.expires !== 'number') return
     const handle = window.setTimeout(expire, Math.max(0, state.expires - Date.now()))
     return () => window.clearTimeout(handle)
   }, [state?.expires])
@@ -288,9 +291,16 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
     setBusy(action)
     try {
       const result = await sshRequest(action, fields)
-      const { keys, expires, exists, profiles, added, agents: listed, data } = result
-      setState({ keys, expires, exists, profiles })
-      if (action === 'status' && profiles.length === 1) choose(profiles[0])
+      if (action === 'disconnect') {
+        onRead()
+        return
+      }
+      const { keys, profiles, added, agents: listed, data } = result
+      setState(result)
+      if (action === 'status') {
+        const current = profiles.find((p) => p.host === active?.host && p.port === active.port)
+        if (current || profiles.length === 1) choose(current ?? profiles[0])
+      }
       if (action === 'forget') choose()
       if (action === 'lock' || action === 'remove') {
         add(undefined)
@@ -318,7 +328,13 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
         if (saved) setProfile(saved)
         onRead(
           { ...data, requestedVmid: opnsenseVmid },
-          saved && { ...saved, detailed, access: result.access, live: data.live },
+          saved && {
+            ...saved,
+            detailed,
+            access: result.access,
+            live: data.live,
+            ...(!remember && { remember: false }),
+          },
         )
       }
     } catch (reason) {
@@ -332,6 +348,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
   }
   useEffect(() => {
     if (launched) void run('status')
+    return watchVault(setState)
   }, [])
   if (!launched) return <p>{sshMessage('launch')}</p>
   if (!state)
@@ -359,6 +376,19 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
 
   return (
     <fieldset className="ssh-access panel" disabled={!!busy} aria-busy={!!busy}>
+      {active?.access && (
+        <div className="ssh-top split">
+          <strong>
+            {l('Hôte connecté', 'Connected host')} · {active.user}@{active.host}:{active.port}
+          </strong>
+          <button
+            className="secondary"
+            onClick={() => void run('disconnect', { access: active.access })}
+          >
+            {l('Déconnecter SSH', 'Disconnect SSH')}
+          </button>
+        </div>
+      )}
       {(!!state.profiles.length || unlocked) && (
         <div className="ssh-top split">
           {!!state.profiles.length && (
@@ -400,12 +430,21 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
           {unlocked && (
             <div className="actions">
               <small>
-                {l(
-                  'Verrouillage après 10 min d’inactivité du coffre',
-                  'Locks after 10 min of vault inactivity',
-                )}
+                {state.expires === 'session'
+                  ? l('Reprise avec ton compte Windows', 'Resumes with your Windows account')
+                  : l(
+                      'Verrouillage après 10 min d’inactivité du coffre',
+                      'Locks after 10 min of vault inactivity',
+                    )}
               </small>
-              <button className="secondary" onClick={() => void run('lock')}>
+              <button
+                className="secondary"
+                title={l(
+                  'Fermer le coffre et désactiver sa réouverture automatique',
+                  'Lock the vault and disable automatic unlock',
+                )}
+                onClick={() => void run('lock')}
+              >
                 <LockKeyhole size={15} />
                 {l('Verrouiller', 'Lock vault')}
               </button>
@@ -460,7 +499,10 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
             {method !== 'once' && (
               <label className="ssh-check">
                 <input type="checkbox" name="remember" defaultChecked />
-                {l('Mémoriser ce profil pour gérer le nœud', 'Save this profile to manage the node')}
+                {l(
+                  'Mémoriser ce profil et reconnecter le nœud au démarrage',
+                  'Save this profile and reconnect the node on startup',
+                )}
               </label>
             )}
           </form>
@@ -525,9 +567,9 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
               className="ssh-fields"
               autoComplete="off"
               onSubmit={(event) => {
-                const { password, confirmation } = takeForm(event)
+                const { password, confirmation, persist } = takeForm(event)
                 if (!state.exists && password !== confirmation) return setError('match')
-                void run(state.exists ? 'unlock' : 'create', { password })
+                void run(state.exists ? 'unlock' : 'create', { password, persist: !!persist })
               }}
             >
               <p>
@@ -566,6 +608,7 @@ export function SshAccess({ onRead }: { onRead: ReceiveInventory }) {
                   />
                 </label>
               )}
+              <VaultPreference hint />
               <button className="primary">
                 <LockKeyhole size={16} />
                 {state.exists ? l('Déverrouiller', 'Unlock') : l('Créer le coffre', 'Create vault')}

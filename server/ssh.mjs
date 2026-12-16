@@ -4,13 +4,13 @@ import { prepareFirewall, resolvePeers, validSteps } from './firewall-plan.mjs'
 import { executeFirewall } from './firewall-execute.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { operations, step } from './activity.mjs'
+import { cause, operations, step } from './activity.mjs'
 import { inspect, isMutation, resources, validateInput } from './plans.mjs'
 import { collect, connect } from './ssh-session.mjs'
 import { identifier, listGuests, inspectCt } from './inspection.mjs'
 import { networkGraph, networkResult, networkTools, validRouter } from './networks.mjs'
 import { readNetwork, networkVersion } from './network-read.mjs'
-import { awaitDecision, guestRequest, resolveCt, validProposal } from './astra-plans.mjs'
+import { awaitDecision, guestRequest, resolveCt, validProposal } from './pili-plans.mjs'
 import { checkAction, manage, verifyTarget } from './containers.mjs'
 import { checkGuestAction, guestAction } from './guests.mjs'
 import { keyRequest } from './guest-keys.mjs'
@@ -63,11 +63,13 @@ export function sshConnector({
   agent = localAgent(),
   idleMs,
   firewallRequest,
+  protector,
 } = {}) {
   const firewall = opnsense(firewallRequest)
   const service = deployments()
   const actions = operations(directory)
   let store,
+    startupTab,
     inFlight = 0,
     opening = false
   const consoleSessions = terminals()
@@ -97,8 +99,15 @@ export function sshConnector({
       const detailed = body.detailed !== false
       const data = await collect(client, target, detailed)
       const { method, identity } = body
-      const profile = { ...target, method, identity, detailed }
+      const profile = {
+        ...target,
+        method,
+        identity,
+        detailed,
+        ...(body.remember === false && { remember: false }),
+      }
       if (method === 'once') return { data }
+      if (method === 'vault') store.check(tab)
       if (body.remember === true) {
         store.remember(profile)
         revoke((p) => !store.matches(p))
@@ -213,13 +222,15 @@ export function sshConnector({
       }
       if (tool === 'prepare_router_migration' || tool === 'prepare_host_bridge') {
         const migrating = tool === 'prepare_router_migration'
+        // A private bridge depends only on the host network, which bridgePlan
+        // reads on both connections. Only a migration consumes guest evidence.
         requireValue(
           names &&
             only === undefined &&
-            snapshot &&
-            snapshot.focus === undefined &&
             (!migrating ||
-              (addresses &&
+              (snapshot &&
+                snapshot.focus === undefined &&
+                addresses &&
                 router !== 'off' &&
                 routerReading?.id === args.id &&
                 routerReading.snapshot === snapshot)),
@@ -697,10 +708,14 @@ export function sshConnector({
         authorize()
         if (!plan)
           return actions.review(tab, { family, body, monitor }, prepared.view, keys, prepared.guard)
-        requireValue(
-          plan.guard === prepared.guard && isDeepStrictEqual(plan.view, prepared.view),
-          'stale',
-        )
+        const sameGuard = isDeepStrictEqual(plan.guard, prepared.guard)
+        if (!sameGuard && body.action === 'host_bridge') {
+          const changed = Object.keys(prepared.guard).find(
+            (key) => plan.guard[key] !== prepared.guard[key],
+          )
+          if (changed) cause(changed)
+        }
+        requireValue(sameGuard && isDeepStrictEqual(plan.view, prepared.view), 'stale')
         requireValue(plan.expires > Date.now(), 'plan')
         return await prepared.run()
       }
@@ -775,7 +790,15 @@ export function sshConnector({
 
   async function handle(action, tab, body, res) {
     requireValue(body && typeof body === 'object' && !Array.isArray(body))
-    store ??= openSshStore(directory, idleMs, () => consoleSessions.close((p) => p.method === 'vault'))
+    store ??= openSshStore(
+      directory,
+      idleMs,
+      () => {
+        consoleSessions.close((p) => p.method === 'vault')
+        firewall.vaultClosed()
+      },
+      protector,
+    )
     if (action.startsWith('/api/opnsense/')) {
       const verb = action.slice('/api/opnsense/'.length)
       const run = () => firewall.handle(verb, tab, body, store)
@@ -822,22 +845,59 @@ export function sshConnector({
         return {}
       case 'activity':
         return actions.history(body.before)
+      case 'startup': {
+        if (!startupTab) {
+          startupTab = tab
+          store.restore(tab)
+        }
+        return { ...store.readiness(tab), router: !!store.lastFirewall(tab) }
+      }
+      case 'disconnect': {
+        const selected = active.get(tab)
+        requireValue(selected && selected.access === body.access, 'changed')
+        store.clearHost()
+        active.delete(tab)
+        for (const [id, reading] of readings) {
+          if (reading.tab === tab) {
+            consoleSessions.close((profile) => profile === reading.profile)
+            readings.delete(id)
+          }
+        }
+        return {}
+      }
       case 'activate': {
         if (!body.access) {
           active.delete(tab)
           return {}
         }
         const { profile, node } = binding(tab, body)
+        const { project } = body
+        requireValue(
+          project === undefined ||
+            (typeof project === 'string' && /^[a-f0-9-]{36}:\d{1,16}$/.test(project)),
+        )
+        if (profile.method === 'vault') store.check(tab)
+        if (profile.remember !== false) store.selectHost(profile, node, project)
+        else store.clearHost()
         if (active.size >= 64 && !active.has(tab)) active.delete(active.keys().next().value)
-        active.set(tab, { profile, node, access: body.access })
+        active.set(tab, { profile, node, project, access: body.access })
         return {}
       }
       case 'resume': {
-        const saved = active.get(tab)
-        if (!saved || !store.matches(saved.profile)) return {}
-        const reading = await inventory(tab, { ...saved.profile, detailed: true })
-        requireValue(reading.data.name === saved.node && reading.access, 'changed')
-        return { ...reading, profile: saved.profile }
+        const current = active.get(tab)
+        const saved = !current && tab === startupTab ? store.lastHost(body.project) : undefined
+        const profile = current?.profile ?? saved?.profile
+        if (!profile || (current && current.project !== body.project) || !store.matches(profile))
+          return {}
+        const reading = await inventory(tab, profile)
+        const matches = current
+          ? current === active.get(tab) && reading.data.name === current.node
+          : !active.has(tab) && saved.matches(reading.data.name)
+        if (!matches || !reading.access) {
+          readings.delete(reading.access)
+          throw new SshError('changed')
+        }
+        return { ...reading, profile }
       }
       case 'guest-endpoint':
       case 'guest-test':
@@ -915,8 +975,17 @@ export function sshConnector({
               : 'ready'
         return { vault, ssh, opnsense: firewall.sourceState(tab, store, body.router) }
       }
-      case 'status':
-        break
+      case 'status': {
+        const status = store.status(tab)
+        const last =
+          active.get(tab)?.profile ??
+          (tab === startupTab ? store.lastHost(body.project)?.profile : undefined)
+        if (last) {
+          const index = status.profiles.findIndex((p) => p.host === last.host && p.port === last.port)
+          if (index >= 0) status.preferred = index
+        }
+        return status
+      }
       case 'agent':
         agents = await listAgent(agent)
         break
@@ -925,7 +994,8 @@ export function sshConnector({
         requireValue(!opening, 'busy')
         opening = true
         try {
-          await store.open(tab, body.password, action === 'create')
+          await store.open(tab, body.password, action === 'create', body.persist !== false)
+          result = { router: !!store.lastFirewall(tab) }
         } finally {
           opening = false
         }

@@ -16,6 +16,13 @@ export function useLibrary(notify: (message: string) => void) {
   const user = useContext(UserContext)
   const admin = !user || user.role === 'admin'
   const [board, setBoard] = useState(blank)
+  // Reopening an unchanged workspace must not prompt to save or create
+  // another automatic project revision just because telemetry was refreshed.
+  const resumed = useRef<Board>(undefined)
+  function resumeBoard(next: Board) {
+    resumed.current = next
+    setBoard(next)
+  }
   const [active, link] = useState<Project>()
   const [restore, setRestore] = useState(() => {
     try {
@@ -31,7 +38,8 @@ export function useLibrary(notify: (message: string) => void) {
   const [serial, refresh] = useState(0)
   const empty =
     !active && board.origin === 'drawing' && !board.lanes.length && board.report.name === 'Proxmox'
-  const dirty = active ? active.board !== board : !empty && board.origin !== 'example'
+  const dirty =
+    board !== resumed.current && (active ? active.board !== board : !empty && board.origin !== 'example')
   const [archived, archive] = useState(false)
   const writable = admin || (user?.role === 'editor' && !!active && !archived)
   const saving = useRef(false)
@@ -125,7 +133,7 @@ export function useLibrary(notify: (message: string) => void) {
     }
   }
   useEffect(() => {
-    if (!writable || !active?.auto || busy || draft || error || active.board === board) return
+    if (!writable || !active?.auto || busy || draft || error || !dirty) return
     const handle = setTimeout(() => void commit({ ...active, board }, true), 1000)
     return () => clearTimeout(handle)
   }, [active, board, busy, error, draft, writable])
@@ -242,6 +250,7 @@ export function useLibrary(notify: (message: string) => void) {
     empty,
     update,
     refreshBoard: setBoard,
+    resumeBoard,
     confirmReplace,
     restoring: !!restore,
     dialog,

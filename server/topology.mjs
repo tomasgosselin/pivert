@@ -15,7 +15,7 @@ export const topologyTools = {
   prepare_host_bridge: [
     'Préparer un nouveau bridge Linux privé sur le nœud Proxmox',
     { bridge },
-    'Après list_networks. Crée la configuration en attente, sans port physique, IP ni rechargement global. Activation séparée dans Proxmox avant utilisation.',
+    'PiVErt relit directement les interfaces du nœud avant le plan et avant sa création. Consulte list_networks pour choisir un nom libre si nécessaire. Crée la configuration en attente, sans port physique, IP ni rechargement global. Activation séparée dans Proxmox avant utilisation.',
   ],
   prepare_router_migration: [
     'Coordonner les cartes WAN/LAN de la VM OPNsense, les IPv4 statiques, la passerelle WAN et les CT',
@@ -120,8 +120,11 @@ export async function inspectRouter(api, snapshot, id) {
 async function hostBridges(client, node) {
   await execute(client, 'test ! -e /etc/network/interfaces.new', 'router_pending')
   const rows = await getPve(client, node + '/network')
-  check(Array.isArray(rows), 'config')
-  return rows
+  check(Array.isArray(rows) && rows.every((r) => typeof r?.iface === 'string' && r.iface), 'config')
+  check(new Set(rows.map((r) => r.iface)).size === rows.length, 'config')
+  // pvesh can return the same interfaces in a different order on every read.
+  // Both the bridge guard and the migration's host addresses must be stable.
+  return rows.sort((a, b) => (a.iface < b.iface ? -1 : a.iface > b.iface ? 1 : 0))
 }
 
 // Stage an isolated network through Proxmox. A global reload could apply
@@ -129,7 +132,7 @@ async function hostBridges(client, node) {
 async function bridgePlan(client, reading, body, authorize) {
   const node = '/nodes/' + reading.node
   const rows = await hostBridges(client, node)
-  check(!rows.some((r) => r.iface === body.bridge), 'taken')
+  check(!rows.some((r) => r.iface === body.bridge), 'pve_bridge_exists')
   const view = {
     node: reading.node,
     scope: reading.scope,
@@ -139,7 +142,24 @@ async function bridgePlan(client, reading, body, authorize) {
   }
   return {
     view,
-    guard: stamp(rows.map((r) => [r.iface, r.type, r.cidr, r.bridge_ports])),
+    // Keep comparisons private but let Activity and Pili explain which
+    // part changed, even when the user opted out of sharing addresses.
+    guard: {
+      host_interfaces: stamp(rows.map((r) => [r.iface, r.type])),
+      host_ports: stamp(rows.map((r) => r.bridge_ports)),
+      host_addresses: stamp(
+        rows.map((r) => [
+          r.cidr,
+          r.cidr6,
+          r.address,
+          r.address6,
+          r.netmask,
+          r.netmask6,
+          r.gateway,
+          r.gateway6,
+        ]),
+      ),
+    },
     async run() {
       authorize()
       step('execute')

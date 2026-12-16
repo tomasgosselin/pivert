@@ -65,7 +65,7 @@ export function transcript(body) {
       first.docker?.containers?.[0]?.image,
   )
 }
-export async function astraFixture(firewallRequest) {
+export async function piliFixture(firewallRequest) {
   const mock = await fakeOpenAI()
   mock.config.respond = transcript
   const f = await ctFixture({

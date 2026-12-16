@@ -359,7 +359,30 @@ function warning(action: string, changes: Field[] = []) {
     'Changes are not automatically reverted.',
   )
 }
-function reason(e: Pick<Entry, 'error' | 'detail'>) {
+function reason(e: Pick<Entry, 'error' | 'detail'> & { action?: string }) {
+  if (e.action === 'host_bridge' && e.error === 'stale') {
+    const changes: Record<string, string> = {
+      host_interfaces: l(
+        'La liste ou le type des interfaces du nœud a changé depuis l’aperçu.',
+        'Host interfaces or their types changed since the preview.',
+      ),
+      host_ports: l(
+        'Les ports d’un bridge ont changé depuis l’aperçu.',
+        'Bridge ports changed since the preview.',
+      ),
+      host_addresses: l(
+        'L’adressage ou la passerelle du nœud a changé depuis l’aperçu.',
+        'Host addressing or gateway changed since the preview.',
+      ),
+    }
+    return (
+      (changes[e.detail ?? ''] ?? l('Le réseau du nœud a changé.', 'The host network changed.')) +
+      l(
+        ' Aucun bridge créé. Pili relira les interfaces à la prochaine demande.',
+        ' No bridge was created. Pili will read the interfaces again on your next request.',
+      )
+    )
+  }
   if (e.error?.startsWith('router_') || e.error?.startsWith('pve_') || e.error?.startsWith('packages'))
     return sshMessage(e.error)
   const messages: Record<string, string> = {

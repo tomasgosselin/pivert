@@ -143,7 +143,7 @@ async function run() {
       .locator('.pv-health')
       .getByText(/test-vm/)
       .waitFor()
-    await button('Assistant').click()
+    await button('Pili').click()
     await page.getByText('IA locale uniquement', { exact: true }).waitFor()
     assert.ok(!requests.some((url) => url.startsWith('/api/assistant/')))
     assert.deepEqual(errors, [])

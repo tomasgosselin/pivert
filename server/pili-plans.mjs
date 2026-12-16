@@ -5,6 +5,8 @@ import { identifier, readError } from './inspection.mjs'
 import { topologyTools, validTopology } from './topology.mjs'
 import { configProposal, validConfigProposal } from './proxmox-config.mjs'
 import { apiProposal, validApiPlan } from './proxmox-api.mjs'
+import { routerProposal, validRouterPlan } from './opnsense-api.mjs'
+import { interfaceProposal, validInterface } from './opnsense-interface.mjs'
 import { sshProposal, validSshPlan } from './ssh-steps.mjs'
 
 // The same closed definitions describe the tools and check their JSON arguments.
@@ -18,6 +20,8 @@ const choice = (...values) => ({ type: 'string', enum: values })
 export const proposals = {
   prepare_ssh: sshProposal,
   prepare_proxmox_api: apiProposal,
+  prepare_opnsense_api: routerProposal,
+  prepare_opnsense_interface: interfaceProposal,
   prepare_proxmox: configProposal,
   ...topologyTools,
   prepare_firewall: firewallProposal,
@@ -64,6 +68,8 @@ export function validProposal(name, args) {
   if (name === 'prepare_ssh') return validSshPlan(args)
   if (name === 'prepare_proxmox') return validConfigProposal(args)
   if (name === 'prepare_proxmox_api') return validApiPlan(args)
+  if (name === 'prepare_opnsense_api') return validRouterPlan(args)
+  if (name === 'prepare_opnsense_interface') return validInterface(args)
   if (Object.hasOwn(topologyTools, name)) return validTopology(name, args)
   if (name === 'prepare_firewall') return validFirewall(args)
   const fields = proposals[name][1]
@@ -209,6 +215,13 @@ export function planError(error) {
     'packages',
     'packages_changed',
     'router_api',
+    'router_device',
+    'router_settings',
+    'router_check',
+    'router_ambiguous',
+    'router_already',
+    'rejected',
+    'uncertain',
     'router_denied',
     'router_response',
     'router_endpoint',
@@ -244,6 +257,7 @@ function outcome(body, reply, names, changes, addresses) {
     action === 'router_migration' ||
     action === 'proxmox_config' ||
     action === 'proxmox_api' ||
+    action === 'opnsense_api' ||
     action === 'ssh_commands'
   )
     return {
@@ -252,7 +266,7 @@ function outcome(body, reply, names, changes, addresses) {
       at: Date.now(),
       status: reply.status,
       reports: reply.reports,
-      ...(action === 'proxmox_api' && { observations: reply.observations }),
+      ...(['proxmox_api', 'opnsense_api'].includes(action) && { observations: reply.observations }),
       ...(action === 'ssh_commands' && reply.output && { output: reply.output }),
       cleanup: reply.cleanup,
       error: reply.error && planError(new SshError(reply.error)),

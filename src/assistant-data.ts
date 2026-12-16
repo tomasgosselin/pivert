@@ -49,6 +49,7 @@ const pages = [
 const actions = [
   'proxmox_config',
   'proxmox_api',
+  'opnsense_api',
   'ssh_commands',
   'start',
   'reboot',

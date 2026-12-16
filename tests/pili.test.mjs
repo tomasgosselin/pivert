@@ -7,13 +7,16 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import pkg from '../package.json' with { type: 'json' }
 import { proposals } from '../server/pili-plans.mjs'
-import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
+import { responseContext } from '../server/pili-context.mjs'
+import { piliFixture, call, completed, sse, finalText, planResult } from './pili-fixture.mjs'
 
 import { mockNetwork } from './network-fixture.mjs'
 import { mockFilters, edit, allow } from './firewall-fixture.mjs'
 import { moveFixture, simulate } from './move-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
 import { topologyFixture, migration } from './topology-fixture.mjs'
+import { assignment, routerFixture, routerConversation } from './opnsense-api-fixture.mjs'
+import { validRouterRead, validRouterPlan, inspectOpnsense } from '../server/opnsense-api.mjs'
 import { configFixture } from './config-fixture.mjs'
 import { apiFixture } from './api-fixture.mjs'
 import { adaptiveShellFixture, shellFixture, recallShell } from './ssh-steps-fixture.mjs'
@@ -151,7 +154,13 @@ test('Pili · mêmes fondements, droits recalculés à chaque question et inspec
   assert.deepEqual(admin, [
     ...reads,
     ...Object.keys(proposals).filter(
-      (name) => !['prepare_host_bridge', 'prepare_router_migration'].includes(name),
+      (name) =>
+        ![
+          'prepare_host_bridge',
+          'prepare_router_migration',
+          'prepare_opnsense_api',
+          'prepare_opnsense_interface',
+        ].includes(name),
     ),
     'read_conversation',
   ])
@@ -186,7 +195,15 @@ test('Pili · source REST de l’onglet sans interrogation ni transmission des p
     const request = f.mock.requests.at(-1)
     assert.match(request.instructions, expected)
     const tools = request.tools[0].tools
-    for (const name of ['inspect_router', 'prepare_router_migration'])
+    for (const name of [
+      'inspect_router',
+      'prepare_router_migration',
+      'inspect_opnsense_interfaces',
+      'discover_opnsense_api',
+      'read_opnsense_api',
+      'prepare_opnsense_api',
+      'prepare_opnsense_interface',
+    ])
       assert.equal(
         tools.some((t) => t.name === name),
         !!(remote && options.names && options.addresses && !options.only),
@@ -454,6 +471,97 @@ test('Pili · les erreurs répétées s’arrêtent, une lecture réussie redonn
   assert.ok(reply.messages.at(-1).done, reply.text)
   assert.equal(f.mock.requests.length - before, sequence.length + 1)
 })
+test('Pili · contexte chargé, résumés et relecture locale sans rejouer les appels', async (t) => {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { plans: true, names: true, addresses: true })
+  const service = f.state.service
+  const rows = Array.from({ length: 112 }, (_, id) => ({
+    id,
+    textA: 'alpha-'.repeat(26),
+    textB: 'beta-'.repeat(32),
+    password: 'never-transmit',
+  }))
+  const marker = 'position-' + randomUUID()
+  rows[60].label = marker
+  let reads = 0
+  f.state.service = (cmd, input) => {
+    if (!cmd.includes("pvesh get '" + lab.collection + "'")) return service(cmd, input)
+    reads++
+    return [JSON.stringify(rows)]
+  }
+  const calls = Array.from({ length: 13 }, () =>
+    call('read_proxmox_api', { path: '@node/' + lab.extension, parameters: [], offset: 0 }),
+  )
+  const reasoning = { type: 'reasoning', encrypted_content: 'opaque-reasoning' }
+  f.mock.config.respond = (body) => {
+    const outputs = body.input.filter((i) => i.type === 'function_call_output')
+    if (!outputs.length) return sse([completed([reasoning, ...calls])])
+    if (outputs.length === calls.length) {
+      const { resultIndex } = JSON.parse(outputs[0].output)
+      return sse([
+        completed([call('read_tool_result', { resultIndex, offset: 0, search: 'position-' })]),
+      ])
+    }
+    return finalText(JSON.parse(outputs.at(-1).output).matches[0].text)
+  }
+  const response = await f.ask()
+  assert.ok(response.messages.at(-1).done, JSON.stringify(response.messages.at(-1)))
+  assert.ok(response.messages.some((m) => m.delta?.includes(marker)))
+  assert.equal(reads, calls.length)
+  assert.equal(f.mock.requests.length, 3)
+  for (const body of f.mock.requests) {
+    assert.ok(Buffer.byteLength(JSON.stringify(body)) <= 512 * 1024)
+    assert.ok(body.input.some((i) => i.content === f.body.question))
+    assert.doesNotMatch(JSON.stringify(body), /never-transmit/)
+  }
+  const compact = f.mock.requests[1]
+  assert.ok(compact.tools[0].tools.some((t) => t.name === 'read_tool_result'))
+  assert.deepEqual(
+    compact.input.find((i) => i.type === 'reasoning'),
+    reasoning,
+  )
+  const outputs = compact.input.filter((i) => i.type === 'function_call_output')
+  assert.deepEqual(
+    outputs.map((i) => i.call_id),
+    calls.map((c) => c.call_id),
+  )
+  const summary = JSON.parse(outputs[0].output)
+  assert.ok(summary.truncated && summary.resultIndex)
+  assert.equal(summary.counts.rows, rows.length)
+  assert.equal(JSON.parse(outputs.at(-1).output).rows[60].label, marker)
+  f.mock.config.respond = () => finalText('Autre demande.')
+  await f.ask()
+  assert.ok(!f.mock.requests.at(-1).tools[0].tools.some((t) => t.name === 'read_tool_result'))
+})
+test('Pili · contexte UTF-8, conservation du dernier tour complet et du bilan précédent', () => {
+  const history = [
+    { role: 'user', content: 'ancienne question' },
+    { role: 'assistant', content: 'é'.repeat(5000) },
+  ]
+  const question = { role: 'user', content: 'Demande à conserver' }
+  const context = responseContext([...history, question], history.length, {})
+  const first = call('prepare_ct_resource', ram)
+  const next = call('list_guests', {})
+  const old = { type: 'reasoning', encrypted_content: 'A'.repeat(260000) }
+  const recent = { type: 'reasoning', encrypted_content: 'B'.repeat(270000) }
+  const outcome = { status: 'verified', action: 'settings', id: 121, observed: { memory: 4096 } }
+  context.start([old, first])
+  context.result(first.call_id, outcome)
+  context.start([recent, next])
+  context.result(next.call_id, { total: 1 })
+  const body = context.encode({ instructions: 'Règles' })
+  assert.ok(Buffer.byteLength(body) <= 512 * 1024)
+  const { input, instructions } = JSON.parse(body)
+  assert.match(instructions, /anciens échanges/)
+  assert.deepEqual(input[0], question)
+  assert.match(input[1].content, /verified.*4096/)
+  assert.deepEqual(input.slice(2, 4), [recent, next])
+  assert.equal(input[4].call_id, next.call_id)
+  assert.equal(input.length, 5)
+  assert.ok(!body.includes(first.call_id) && !body.includes(old.encrypted_content))
+  assert.equal(context.encode({ instructions: 'Règles' }), body)
+})
 test('Pili · un plan mal formé est corrigé, puis attend toujours l’accord', async (t) => {
   const lab = apiFixture()
   const f = await setup(t, lab)
@@ -509,7 +617,7 @@ test('Pili · pare-feu, lecture confidentielle, approbation unique et résultat 
     f = await setup(t, net)
   await f.send('opnsense/connect', login)
   f.mock.config.respond = (body) => {
-    if (!body.tools) return finalText('Règles relues. Connectivité non testée.')
+    if (planResult(body)) return finalText('Règles relues. Connectivité non testée.')
     const last = body.input.at(-1)
     if (last.type !== 'function_call_output')
       return sse([completed([call('inspect_firewall', { id: 121, page: 1 })])])
@@ -637,7 +745,7 @@ async function batch(t, { decision = 'apply', init, before, changes = configEdit
   f.body.question = 'Réorganise les cartes et adapte les priorités de démarrage.'
   Object.assign(f.body.live, { names: true, addresses: true, plans: true, router: 'off' })
   f.mock.config.respond = (body) => {
-    if (!body.tools) return finalText('Résultat contrôlé')
+    if (planResult(body)) return finalText('Résultat contrôlé')
     const outputs = body.input.filter((i) => i.type === 'function_call_output')
     if (!outputs.length)
       return sse([
@@ -674,7 +782,7 @@ async function batch(t, { decision = 'apply', init, before, changes = configEdit
   }
   assert.ok(last.done, JSON.stringify(last))
   assert.ok(result, JSON.stringify(observed))
-  assert.equal(f.mock.requests.at(-1).tools, undefined)
+  assert.equal(!!f.mock.requests.at(-1).tools, result.status === 'verified')
   const wire = JSON.stringify(f.mock.requests)
   assert.doesNotMatch(wire, /private-setting|cipassword|digest|SHA256|ssh\/apply/)
   if (plan) assert.ok(!wire.includes(plan.token))
@@ -841,7 +949,7 @@ async function nativeRequests(t, { init, customize, before, decision = 'apply' }
     for (const item of request.input)
       if (item.type === 'function_call_output') assert.doesNotMatch(item.output, /password|digest/)
   if (plan) assert.ok(!wire.includes(plan.token))
-  assert.equal(f.mock.requests.at(-1).tools, undefined)
+  assert.equal(!!f.mock.requests.at(-1).tools, result.status === 'verified')
   return { lab, f, plan, result }
 }
 
@@ -887,6 +995,57 @@ test('API native · deux modifications du même objet suivent la version vérifi
     result.observations.map((o) => o.value),
     [5, 11],
   )
+})
+const createThenSet = ([change, create]) => {
+  const path = create.path + '/late'
+  return [create, { ...change, path, verify: { ...change.verify, path } }]
+}
+test('API native · créer puis configurer dans un seul plan avec la version de l’objet créé', async (t) => {
+  const { lab, plan, result } = await nativeRequests(t, {
+    customize: createThenSet,
+    before: (lab) => assert.ok(lab.reads.every((path) => path === lab.collection)),
+  })
+  assert.equal(result.status, 'verified', JSON.stringify(result))
+  assert.equal(plan.api[1].previous, 1)
+  assert.equal(lab.records.get('late'), 5)
+  assert.match(lab.writes[1], /--digest=0{39}4/)
+  assert.deepEqual(
+    result.reports.map((r) => r.state),
+    ['verified', 'verified'],
+  )
+})
+test('API native · création concurrente, cible distincte et modification après création arrêtent la suite', async (t) => {
+  const taken = await nativeRequests(t, {
+    customize: createThenSet,
+    before: (lab) => lab.records.set('late', 7),
+  })
+  assert.equal(taken.result.error, 'pve_api_already')
+  assert.deepEqual(taken.lab.writes, [])
+  const other = await nativeRequests(t, {
+    customize: (steps) => {
+      const [create, change] = createThenSet(steps)
+      change.path += 'r'
+      change.verify.path = change.path
+      return [create, change]
+    },
+  })
+  assert.equal(other.plan, undefined)
+  assert.equal(other.result.error, 'pve_api_read')
+  assert.deepEqual(other.lab.writes, [])
+  const changed = await nativeRequests(t, {
+    customize: createThenSet,
+    before(lab, f) {
+      let reads = 0
+      f.state.beforeCommand = async (cmd) => {
+        if (cmd.includes("pvesh get '" + lab.collection + "/late'") && ++reads === 2)
+          lab.records.set('late', 7)
+      }
+    },
+  })
+  assert.equal(changed.result.status, 'partial')
+  assert.equal(changed.result.error, 'stale')
+  assert.equal(changed.lab.writes.length, 1)
+  assert.equal(changed.lab.records.get('late'), 7)
 })
 test('API native · un acquittement sans effet relu ne suffit pas', async (t) => {
   const { result, lab } = await nativeRequests(t, { init: (lab) => (lab.ignore = true) })
@@ -1008,7 +1167,7 @@ test('Accès · une déconnexion pendant l’exécution arrête le plan et garde
   )
 })
 // Approve each plan as soon as it is shown and keep the streamed outcomes.
-async function applied(f, { signal = AbortSignal.timeout(20000), onOutcome } = {}) {
+async function applied(f, { signal = AbortSignal.timeout(20000), onOutcome, onPlan } = {}) {
   const response = await f.send('assistant/investigate', f.body, {}, signal)
   let buffer = '',
     last
@@ -1019,7 +1178,10 @@ async function applied(f, { signal = AbortSignal.timeout(20000), onOutcome } = {
     for (const line of lines) {
       last = JSON.parse(line)
       const event = last.observation
-      if (event?.type === 'plan') void f.request('apply', { token: event.plan.token })
+      if (event?.type === 'plan') {
+        if (onPlan) await onPlan(event.plan)
+        else void f.request('apply', { token: event.plan.token })
+      }
       if (event?.type === 'outcome') {
         outcomes.push({ ...last.turn, value: event.value })
         onOutcome?.()
@@ -1036,12 +1198,107 @@ const savedChat = async (f) =>
       action: 'read',
     })
   ).json()
+test('Pili · après un plan CT, relire et soumettre la suite avec un nouvel accord dans le même fil', async (t) => {
+  for (const decision of ['apply', 'cancel']) {
+    const f = await setup(t)
+    Object.assign(f.body.live, { plans: true, only: 121 })
+    f.body.question = 'Augmente sa mémoire puis active le démarrage automatique.'
+    f.mock.config.respond = (body) => {
+      const results = body.input
+        .filter((i) => i.type === 'function_call_output')
+        .map((i) => JSON.parse(i.output))
+      if (results.length === 3) return finalText('Suite ' + results[2].status)
+      if (!body.tools) return finalText('Arrêt prématuré')
+      assert.ok(!body.tools[0].tools.some((tool) => tool.name === 'prepare_ssh'))
+      if (!results.length) return sse([completed([call('prepare_ct_resource', ram)])])
+      assert.equal(results[0].status, 'verified')
+      if (results.length === 1) return sse([completed([call('list_guests', {})])])
+      assert.equal(results[1].guests.length, 1)
+      assert.equal(results[1].guests[0].memoryMiB, 4096)
+      return sse([completed([call('prepare_ct_onboot', { target: '121', enabled: true })])])
+    }
+    const tokens = []
+    const { last, outcomes } = await applied(f, {
+      async onPlan(plan) {
+        assert.equal(f.state.cfg.onboot, 0)
+        if (tokens.length) {
+          assert.equal(f.state.cfg.memory, 4096)
+          assert.notEqual(plan.token, tokens[0])
+          assert.equal((await f.request('apply', { token: tokens[0] })).json.error, 'plan')
+        }
+        tokens.push(plan.token)
+        assert.equal(
+          (await f.request(tokens.length === 1 ? 'apply' : decision, { token: plan.token })).status,
+          200,
+        )
+      },
+    })
+    assert.ok(last.done, JSON.stringify(last))
+    assert.equal(tokens.length, 2)
+    assert.equal(f.state.cfg.onboot, decision === 'apply' ? 1 : 0)
+    const statuses = ['verified', decision === 'apply' ? 'verified' : 'cancelled']
+    assert.deepEqual(
+      outcomes.map((o) => o.value.status),
+      statuses,
+    )
+    assert.equal(!!f.mock.requests.at(-1).tools, decision === 'apply')
+    for (const token of tokens) assert.ok(!JSON.stringify(f.mock.requests).includes(token))
+    const chat = await savedChat(f)
+    assert.equal(chat.turns.length, 1)
+    assert.deepEqual(
+      chat.turns[0].operations.map((o) => o.status),
+      statuses,
+    )
+  }
+})
+test('Pili · le nouvel invité relu après un clone devient une cible dans la demande en cours', async (t) => {
+  const f = await setup(t)
+  f.body.live.plans = true
+  const clone = { node: f.state.host, vmid: 130, name: 'copie', type: 'lxc', status: 'stopped' }
+  f.state.service = (cmd) => {
+    if (cmd === "/usr/sbin/pct clone 121 130 --full 1 --hostname 'copie'") {
+      f.state.extra = [clone]
+      return ['']
+    }
+    if (cmd.startsWith("/usr/bin/pvesh get '/cluster/resources'")) return [JSON.stringify(f.state.extra)]
+    if (cmd.endsWith('pct status 130')) return ['status: ' + clone.status + '\n']
+    if (cmd.endsWith('pct start 130')) {
+      clone.status = 'running'
+      return ['']
+    }
+  }
+  f.mock.config.respond = (body) => {
+    const outputs = body.input.filter((i) => i.type === 'function_call_output')
+    if (!outputs.length)
+      return sse([completed([call('prepare_ct_clone', { target: '121', newId: 130, name: 'copie' })])])
+    if (outputs.length === 1) return sse([completed([call('list_guests', {})])])
+    if (outputs.length === 2) {
+      const { newId } = JSON.parse(outputs[0].output)
+      assert.ok(JSON.parse(outputs[1].output).guests.some((g) => g.id === newId))
+      return sse([completed([call('prepare_ct_power', { target: String(newId), action: 'start' })])])
+    }
+    return finalText('Bilan du clone.')
+  }
+  const { last, outcomes } = await applied(f)
+  assert.ok(last.done)
+  assert.deepEqual(
+    outcomes.map((o) => o.value.status),
+    ['verified', 'verified'],
+  )
+  assert.equal(clone.status, 'running')
+  assert.equal(writes(f).length, 2)
+  assert.doesNotMatch(JSON.stringify(f.mock.requests), /copie.*pve-lab|private-setting/)
+  // The original inventory has not been silently extended for other requests.
+  const next = await propose(f, 'power', { target: '130', action: 'shutdown' })
+  assert.equal(next.result.error, 'unknown_target')
+  assert.equal(writes(f).length, 2)
+})
 test('Mémoire · le bilan survit à une panne du fournisseur, puis l’échange suivant le retrouve', async (t) => {
   const lab = apiFixture()
   const f = await setup(t, lab)
   Object.assign(f.body.live, { names: true, addresses: true, plans: true })
   f.mock.config.respond = (body) =>
-    body.tools ? lab.respond(body) : new Response('{}', { status: 500 })
+    planResult(body) ? new Response('{}', { status: 500 }) : lab.respond(body)
   const { last, outcomes } = await applied(f)
   assert.ok(last.error)
   assert.equal(outcomes[0].value.status, 'verified')
@@ -1443,6 +1700,42 @@ test('SSH Pili · masquage selon le profil, blocs privés et taille des extraits
   assert.equal(pages.read({ ref, offset: 0, search: null }).text, long[0].command.stdout)
 })
 
+test('SSH Pili · les disques, chemins et diagnostics restent lisibles sans divulguer les valeurs privées', () => {
+  const reading = {
+    profile: { host: 'local.example', user: 'lab' },
+    node: 'node-lab',
+    guests: new Map(),
+    bridges: [],
+  }
+  const diagnostics = [
+    'ata-Samsung_SSD_870_EVO_1TB_S6PTNX0T123456X',
+    '/dev/disk/by-id/nvme-Example_Enterprise_SSD_1TB_12345678901234567-part1',
+    '/mnt/pve/archives/images/3200/vm-3200-disk-0.qcow2',
+    'rpool/data/subvol-12075-disk-0/var/lib/docker/volumes',
+    'unexpected token in expression',
+    'Token expired',
+    'token bucket rate limit',
+  ]
+  const opaque = 'F9wr'.repeat(12)
+  const text = [
+    ...diagnostics,
+    'node-lab 192.0.2.1 ' + diagnostics[1],
+    'token: do-not-forward',
+    'TOKEN do-not-forward',
+    '--token do-not-forward',
+    'invalid token do-not-forward',
+    'PVEAPIToken=do-not-forward',
+    '{"refresh_token":"do-not-forward"}',
+    'token expired, token=do-not-forward',
+    diagnostics[2] + ' password=do-not-forward',
+    opaque,
+    '/mnt/data/' + opaque,
+    'abc' + opaque.slice(0, 20) + '/' + opaque.slice(20),
+  ].join('\n')
+  const [clean] = projectSsh([{ command: { stdout: text } }], reading, {})
+  for (const diagnostic of diagnostics) assert.ok(clean.command.stdout.includes(diagnostic), diagnostic)
+  assert.doesNotMatch(clean.command.stdout, /do-not-forward|F9wr|node-lab|192\.0/)
+})
 test('SSH Pili · recherche littérale, pages Unicode et limites de mémoire', () => {
   const pages = sshPages()
   const text = 'a '.repeat(2047) + '👋🌻\n' + ('ok\n'.repeat(200) + 'État [A.1]\n').repeat(8)
@@ -1731,7 +2024,7 @@ test('SSH Pili · découverte API insuffisante, accord unique, commandes exactes
     ],
   )
   assert.equal(history[0].state, 'done')
-  assert.equal(f.mock.requests.at(-1).tools, undefined)
+  assert.deepEqual(f.mock.requests.at(-1).tools, f.mock.requests[0].tools)
   assert.deepEqual(JSON.parse(f.mock.requests.at(-1).input.at(-1).output), outcome.value)
   assert.equal(f.events.forwarded, 0)
 })
@@ -1851,7 +2144,7 @@ const propose = async (f, name, args, beforeClick, decision = 'apply') => {
   const item = call('prepare_ct_' + name, args)
   const start = f.mock.requests.length
   f.mock.config.respond = (body) =>
-    body.tools ? sse([completed([item])]) : finalText('Résultat expliqué.')
+    planResult(body) ? finalText('Résultat expliqué.') : sse([completed([item])])
   const response = await f.send(
     'assistant/investigate',
     {
@@ -1885,12 +2178,18 @@ const propose = async (f, name, args, beforeClick, decision = 'apply') => {
   assert.ok(result)
   const final = f.mock.requests.at(-1)
   checkIdentity(final)
-  assert.match(final.instructions, /Mode compte rendu/)
-  assert.doesNotMatch(
-    final.instructions,
-    /Un seul appel de préparation|consulte spontanément|Mode administration|pveplan/,
-  )
-  assert.equal(final.tools, undefined)
+  if (result.status === 'verified') {
+    assert.match(final.instructions, /Mode administration/)
+    assert.match(final.instructions, /nouveau plan pour un nouveau clic/)
+    assert.deepEqual(final.tools, f.mock.requests[start].tools)
+  } else {
+    assert.match(final.instructions, /Mode compte rendu/)
+    assert.doesNotMatch(
+      final.instructions,
+      /Un seul appel de préparation|consulte spontanément|Mode administration|pveplan/,
+    )
+    assert.equal(final.tools, undefined)
+  }
   assert.equal(final.input.at(-1).call_id, item.call_id)
   assert.deepEqual(JSON.parse(final.input.at(-1).output), result)
   const payload = JSON.stringify(final)
@@ -1973,7 +2272,7 @@ async function runTopology(
   init?.(lab)
   f.mock.config.respond = (body) => {
     const outputs = body.input.filter((i) => i.type === 'function_call_output')
-    if (!body.tools) return finalText('Résultat du plan')
+    if (planResult(body)) return finalText('Résultat du plan')
     const seq = [
       ...(list ? [call('list_networks', {})] : []),
       ...(bridge
@@ -2437,6 +2736,22 @@ test('Pili · pas de plan en lecture seule, via texte, appels multiples ou param
   assert.equal(f.events.commands.length, initial)
 })
 
+test('Pili · un accord reçu à temps reste valable pendant les contrôles du plan', async (t) => {
+  const f = await setup(t)
+  let shifted = false
+  const { result, reply, plan } = await propose(f, 'resource', ram, (p) => {
+    f.state.beforeCommand = async () => {
+      if (shifted) return
+      shifted = true
+      t.mock.method(Date, 'now', () => p.expires + 1)
+    }
+  })
+  assert.ok(shifted)
+  assert.equal(result.status, 'verified', JSON.stringify(result))
+  assert.equal(reply.status, 200)
+  assert.equal(f.state.cfg.memory, 4096)
+  assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
+})
 test('Pili · jeton périmé, y compris si l’horloge avance avant le clic', async (t) => {
   const f = await setup(t)
   const { result, reply } = await propose(f, 'resource', ram, async (p) => {
@@ -3038,4 +3353,222 @@ test('Réseaux · adresses divergentes exposées par source uniquement avec part
   f.body.live.addresses = false
   const [hidden] = await run(get)
   assert.doesNotMatch(JSON.stringify(hidden), /proxmoxActive|192\.0\.2\.|10\.1\.1\.|aa:bb/)
+})
+
+async function apiRouter(t, steps, options = {}) {
+  const lab = Object.assign(routerFixture(), options)
+  const f = await setup(t, lab)
+  await f.request('create', { password: randomUUID() })
+  await f.send('opnsense/save', login)
+  Object.assign(f.body.live, { plans: true, names: true, addresses: true })
+  f.mock.config.respond = routerConversation(steps)
+  return { lab, f }
+}
+const addPort = (args = assignment) => ['prepare_opnsense_interface', args]
+test('API OPNsense · découverte, port libre, accord unique, apply et identifiant relu', async (t) => {
+  const { f, lab } = await apiRouter(t, [
+    ['discover_opnsense_api', { query: 'interfaces/assignment', offset: 0 }],
+    ['read_opnsense_api', { path: 'interfaces/assignment/get_item', offset: 0 }],
+    ['inspect_opnsense_interfaces', {}],
+    addPort(),
+  ])
+  let reviewed
+  const { outcomes, last } = await applied(f, {
+    onPlan: async (plan) => {
+      assert.equal(lab.writes.length, 0)
+      reviewed = plan
+      await f.request('apply', { token: plan.token })
+    },
+  })
+  assert.equal(outcomes[0]?.value.status, 'verified', JSON.stringify(last))
+  assert.equal(reviewed.action, 'opnsense_api')
+  assert.deepEqual(
+    reviewed.api.map((s) => s.path),
+    lab.writes.map((s) => s.path),
+  )
+  assert.deepEqual(outcomes[0].value.observations, [
+    { index: 1, value: 'opt7' },
+    { index: 2, value: 'ok' },
+  ])
+  assert.deepEqual(lab.writes[0].body.interface, {
+    if: 'vtnet2',
+    descr: 'Atelier',
+    lock: '1',
+    enable: '1',
+    type4: 'staticv4',
+    ipaddr: '192.0.2.1/24',
+  })
+  assert.equal(lab.pending, false)
+  const sent = JSON.stringify(f.mock.requests)
+  assert.match(sent, /Port 2/)
+  assert.match(sent, /assignment\/add_item/)
+  assert.ok(!sent.includes(login.secret) && !sent.includes(login.key) && !sent.includes('do-not-share'))
+  const journal = JSON.stringify((await f.request('activity')).json)
+  assert.doesNotMatch(journal, /vtnet2|Atelier|192\.0\.2\.1/)
+})
+test('API OPNsense · modèle 26.7 initial, affectation seule sans reconfigure ni réglage inventé', async (t) => {
+  const { f, lab } = await apiRouter(t, [addPort({ ...assignment, enabled: false, ipv4: null })], {
+    legacy: true,
+  })
+  const { outcomes } = await applied(f)
+  assert.equal(outcomes[0].value.status, 'verified')
+  assert.deepEqual(lab.writes, [
+    {
+      path: 'interfaces/assignment/add_item',
+      body: { interface: { if: 'vtnet2', descr: 'Atelier', lock: '1' } },
+    },
+  ])
+  assert.equal(outcomes[0].value.observations[0].value, 'opt7')
+})
+test('API OPNsense · absence, refus, réglages indisponibles, port occupé et file existante', async (t) => {
+  for (const [options, error] of [
+    [{ fail: { path: 'get_item', status: 404 } }, 'router_endpoint'],
+    [{ fail: { path: 'pending', status: 403 } }, 'router_denied'],
+    [{ fail: { path: 'pending', status: 404 } }, 'router_endpoint'],
+    [{ legacy: true }, 'router_settings'],
+    [{ pending: true }, 'router_pending'],
+    [{ rows: [{ identifier: 'wan', if: assignment.device }] }, 'router_device'],
+  ]) {
+    const { lab, f } = await apiRouter(t, [addPort()], options)
+    const r = await f.ask(f.body)
+    assert.match(r.text, new RegExp(error))
+    assert.equal(lab.writes.length, 0)
+  }
+})
+test('API OPNsense · annulation ou modification pendant le clic, aucune écriture', async (t) => {
+  for (const decision of ['cancel', 'apply']) {
+    const { lab, f } = await apiRouter(t, [addPort()])
+    const { outcomes } = await applied(f, {
+      onPlan: async (plan) => {
+        lab.rows.push({ identifier: 'opt8', if: 'vtnet3', descr: 'New' })
+        await f.request(decision, { token: plan.token })
+      },
+    })
+    assert.equal(outcomes[0].value.status, decision === 'cancel' ? 'cancelled' : 'failed')
+    assert.equal(lab.writes.length, 0)
+  }
+})
+test('API OPNsense · concurrent, réponse perdue ou relecture incorrecte, aucun second ajout', async (t) => {
+  for (const mode of ['concurrent', 'lost', 'mismatch']) {
+    const { lab, f } = await apiRouter(t, [addPort()], { [mode]: true })
+    const { outcomes } = await applied(f)
+    assert.equal(outcomes[0].value.status, 'partial')
+    assert.equal(lab.writes.length, mode === 'mismatch' ? 2 : 1)
+    assert.equal(lab.writes.filter((s) => s.path.endsWith('add_item')).length, 1)
+  }
+})
+const addSubnet = {
+  path: 'kea/dhcpv4/add_subnet',
+  body: JSON.stringify({ subnet4: { subnet: '192.0.2.0/24' } }),
+  effect: 'Ajouter un sous-réseau DHCP.',
+  verify: {
+    path: 'kea/dhcpv4/search_subnet',
+    where: [{ name: 'subnet', value: '192.0.2.0/24' }],
+    field: '',
+    test: 'present',
+    expected: null,
+  },
+}
+test('API OPNsense · POST générique Kea, présence contrôlée et faux succès détecté', async (t) => {
+  for (const noChange of [false, true]) {
+    const { lab, f } = await apiRouter(t, [['prepare_opnsense_api', { steps: [addSubnet] }]], {
+      noChange,
+    })
+    const { outcomes } = await applied(f)
+    assert.equal(outcomes[0].value.status, noChange ? 'partial' : 'verified')
+    assert.equal(lab.writes.length, 1)
+    assert.equal(lab.writes[0].body.subnet4.subnet, '192.0.2.0/24')
+  }
+})
+test('API OPNsense · catalogue paginé et clôture des méthodes, chemins et champs privés', async () => {
+  const all = await inspectOpnsense({}, 'discover_opnsense_api', { query: '', offset: 0 })
+  assert.ok(all.total > 80 && all.next === 80)
+  for (const path of [
+    'https://example.test/evil',
+    'core/backup/download',
+    'interfaces/assignment/get_item/../wan',
+    'interfaces/assignment/get_item/wan?x=1',
+    'interfaces/assignment/get_item/%2f',
+    'interfaces/assignment/add_item',
+    'kea/dhcpv4/add_subnet',
+    'kea/dhcpv4/search_subnet/extra',
+    'non/existing/path',
+  ]) {
+    assert.ok(!validRouterRead('read_opnsense_api', { path, offset: 0 }), path)
+  }
+  for (const step of [
+    { body: '{"x":{"password":"abc"}}' },
+    { body: '{"__proto__":{}}' },
+    { path: 'kea/dhcpv4/search_subnet' },
+    { verify: { ...addSubnet.verify, path: 'interfaces/assignment/search_item' } },
+  ]) {
+    assert.ok(!validRouterPlan({ steps: [{ ...addSubnet, ...step }] }))
+  }
+})
+
+test('API native · capacités publiées et pages suivantes au-delà de 256 ressources', async (t) => {
+  const lab = apiFixture()
+  lab.children = Array.from({ length: 270 }, (_, i) => ({
+    name: 'resource' + i,
+    capabilities: i === 269 ? '-rwcd' : 'Dr---',
+  }))
+  lab.children.unshift({ name: 'access', capabilities: 'Dr---' })
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { names: true, addresses: true })
+  const pages = []
+  f.mock.config.respond = (body) => {
+    if (body.input.at(-1).type === 'function_call_output') {
+      const value = JSON.parse(body.input.at(-1).output)
+      pages.push(value)
+      if (!value.next) return finalText('Catalogue parcouru.')
+    }
+    return sse([
+      completed([
+        call('discover_proxmox_api', { path: '@node', children: true, offset: pages.at(-1)?.next ?? 0 }),
+      ]),
+    ])
+  }
+  await f.ask(f.body)
+  assert.deepEqual(
+    pages.map((p) => p.next),
+    [128, 256, null],
+  )
+  assert.equal(pages.flatMap((p) => p.children).length, 270)
+  assert.deepEqual(pages[0].childMethods.resource0, ['GET'])
+  assert.deepEqual(pages[2].childMethods.resource269, ['GET', 'PUT', 'POST', 'DELETE'])
+  assert.ok(!pages[0].children.includes('access'))
+})
+
+test('API OPNsense · mise à jour et application groupées, contrôle de la file et relecture finale', async (t) => {
+  const base = 'interfaces/assignment/'
+  const steps = [
+    {
+      path: base + 'set_item/lan',
+      body: JSON.stringify({ interface: { descr: 'Local' } }),
+      effect: 'Renommer le réseau.',
+      verify: {
+        path: base + 'get_item/lan',
+        field: 'interface.descr',
+        where: [],
+        test: 'equals',
+        expected: 'Local',
+      },
+    },
+    {
+      path: base + 'reconfigure',
+      body: '{}',
+      effect: 'Appliquer les changements.',
+      verify: { path: base + 'pending', field: 'status', where: [], test: 'equals', expected: 'ok' },
+    },
+  ]
+  for (const mode of ['ok', 'concurrent', 'notApplied']) {
+    const { lab, f } = await apiRouter(t, [['prepare_opnsense_api', { steps }]], { [mode]: true })
+    const { outcomes } = await applied(f)
+    assert.equal(
+      outcomes[0]?.value.status,
+      mode === 'ok' ? 'verified' : 'partial',
+      JSON.stringify(outcomes),
+    )
+    assert.equal(lab.writes.length, mode === 'concurrent' ? 1 : 2)
+  }
 })

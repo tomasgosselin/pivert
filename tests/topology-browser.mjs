@@ -2,12 +2,15 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
-import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
+import { piliFixture, call, completed, sse, finalText, planResult } from './pili-fixture.mjs'
 import { login } from './appliance-fixture.mjs'
 import { topologyFixture, migration } from './topology-fixture.mjs'
+import { assignment, routerFixture, routerConversation } from './opnsense-api-fixture.mjs'
 
 const lab = topologyFixture()
-const f = await piliFixture(lab.send)
+const router = routerFixture(lab)
+let assigning = false
+const f = await piliFixture((...args) => (assigning ? router : lab).send(...args))
 lab.configure(f)
 const browser = await chromium.launch({ channel: process.env.PVE_MANAGER_BROWSER || 'chrome' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
@@ -111,7 +114,7 @@ try {
   await checklist.waitFor({ state: 'hidden' })
   await input.fill('Voilà')
   f.mock.config.respond = (body) => {
-    if (!body.tools) return finalText('Résultat du plan réseau')
+    if (planResult(body)) return finalText('Résultat du plan réseau')
     const seq = [
       call('list_networks', {}),
       call('inspect_router', { id: 150 }),
@@ -152,7 +155,7 @@ try {
   // Follow the CT move with a bridge request, without a manual inventory refresh.
   const writes = lab.writes.length
   f.mock.config.respond = (body) => {
-    if (body.tools) return sse([completed([call('prepare_host_bridge', { bridge: 'vmbr5' })])])
+    if (!planResult(body)) return sse([completed([call('prepare_host_bridge', { bridge: 'vmbr5' })])])
     const result = JSON.parse(body.input.at(-1).output)
     return finalText(result.pending ? 'En attente d’activation.' : 'Création interrompue.')
   }
@@ -184,6 +187,24 @@ try {
   assert.equal(lab.writes.length, writes + 1)
   assert.match(lab.writes.at(-1), /pvesh create .*--iface 'vmbr5'/)
   await page.screenshot({ path: '.reports/pili-bridge.png' })
+  assigning = true
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  f.mock.config.respond = routerConversation([
+    ['inspect_opnsense_interfaces', {}],
+    ['prepare_opnsense_interface', assignment],
+  ])
+  await input.fill('Affecte le port vtnet2 à Atelier et active son adresse 192.0.2.1/24.')
+  await click('Envoyer à Pili')
+  await plan.getByText('POST interfaces/assignment/add_item').waitFor()
+  await plan.getByText('POST interfaces/assignment/reconfigure').waitFor()
+  assert.match(await plan.innerText(), /192\.0\.2\.1\/24/)
+  assert.equal(router.writes.length, 0)
+  await plan.screenshot({ path: '.reports/pili-assignment.png' })
+  await apply.click()
+  await page.getByText('Bilan OPNsense du laboratoire', { exact: true }).waitFor()
+  assert.equal(router.writes.length, 2)
+  assert.equal(router.pending, false)
+  assert.match(await page.locator('body').innerText(), /opt7/)
   assert.ok(!JSON.stringify(f.mock.requests).includes(password))
   assert.deepEqual(errors, [])
   console.log('Pili · coffre, migration simulée, relecture automatique et contrôle du bridge vérifiés.')

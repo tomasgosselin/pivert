@@ -129,6 +129,8 @@ export type FirewallReport = {
 }
 type ApiParams = { name: string; value: string }[]
 export type ApiStep = {
+  router?: string
+  body?: Record<string, unknown>
   path: string
   method: 'POST' | 'PUT' | 'DELETE'
   effect: string
@@ -308,6 +310,26 @@ export function sshMessage(code: string) {
     pve_pending: l(
       'La configuration en service diffère du réglage enregistré. Vérifie les changements en attente dans Proxmox.',
       'The active configuration differs from saved settings. Check pending changes in Proxmox.',
+    ),
+    router_device: l(
+      'Port indisponible ou nom d’interface déjà utilisé.',
+      'Port unavailable or interface name already in use.',
+    ),
+    router_settings: l(
+      'Cette API permet l’affectation seule. Activation et IPv4 nécessitent les réglages d’interface.',
+      'This API only supports assignment. Enabling the interface and setting IPv4 require interface settings.',
+    ),
+    router_ambiguous: l(
+      'Plusieurs résultats correspondent au contrôle OPNsense.',
+      'Multiple results match the OPNsense check.',
+    ),
+    router_already: l(
+      'Le contrôle OPNsense est déjà satisfait avant la modification.',
+      'The OPNsense check already passes before the change.',
+    ),
+    router_check: l(
+      'La relecture OPNsense ne confirme pas le changement.',
+      'The OPNsense readback does not confirm the change.',
     ),
     router_api: l(
       'Plusieurs valeurs sélectionnées dans un champ d’interface OPNsense.',

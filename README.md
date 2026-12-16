@@ -147,9 +147,24 @@ Avec le nœud SSH connecté, décris le résultat attendu dans Pili. Si tu as d�
 2. Vérifie les effets, les paramètres, la cible et les contrôles proposés dans le fil. Une opération à portée **datacenter** peut affecter des ressources partagées. **Appliquer** autorise une fois la séquence affichée. Tu peux aussi modifier la demande ou annuler.
 3. PiVErt reconstruit le plan sur le serveur actif et contrôle que les méthodes et les valeurs examinées sont toujours valides. Il applique les requêtes une par une, suit les [tâches asynchrones Proxmox](https://github.com/proxmox/pve-manager/blob/master/PVE/API2/Tasks.pm) et effectue les relectures annoncées. Un contrôle de tâche seul indique si Proxmox a terminé la tâche avec succès.
 
+Un plan peut créer un objet puis le configurer si son identifiant est connu et vérifiable dans la liste parente. L’aperçu indique alors **Après l’étape** avec le numéro de la création. PiVErt lit la configuration dès que la création est vérifiée et la compare à une nouvelle lecture avant la modification.
+
 Un plan natif contient au maximum 64 appels de modification. Si une étape échoue ou reste incertaine, les suivantes sont arrêtées. **Les changements déjà réalisés restent en place.** Consulte le détail dans la conversation et le suivi par étape dans **Activité**. Les modifications génériques ne font pas l’objet d’une restauration automatique.
 
 Les appels natifs utilisent les droits du profil SSH et visent le nœud actif ou les ressources partagées de son datacenter. Le terminal, les scripts libres, les consoles, la transmission de secrets et les transferts de fichiers sont exclus de ce canal. Le modèle reçoit des résultats filtrés. Les valeurs textuelles des lectures natives et les noms des sous-ressources nécessitent le partage des noms et des adresses. L’application ne publie au modèle aucun moyen d’approuver sa propre demande.
+
+La découverte des sous-ressources Proxmox est paginée. Les méthodes annoncées pour chaque chemin donnent un premier repère. Pili vérifie ensuite les options de l’installation avant de préparer une écriture.
+
+### Affecter une interface et utiliser l’API OPNsense
+
+Dans **Accès et analyse**, sélectionne la source OPNsense et vérifie que le coffre est ouvert. Dans **Voir les données**, autorise la lecture du nœud, le partage des noms et des adresses et, pour agir, la préparation de plans. Les outils REST généraux restent indisponibles dans le périmètre d’un seul CT.
+
+Demande par exemple « Affiche les ports libres de mon routeur » puis « Affecte le port correspondant à cette adresse MAC à Atelier ». Pili compare les affectations avec les ports proposés par le routeur. Vérifie le port, le nom, l’activation et l’adressage dans le plan avant de cliquer sur **Appliquer**.
+
+- Les premières versions 26.7 de l’API permettent l’affectation seule. Les [réglages ajoutés en 26.7.6](https://docs.opnsense.org/releases/CE_26.7.html) permettent aussi l’activation et une IPv4 statique ou DHCP. PiVErt lit le modèle réel pour choisir le parcours. La nouvelle interface est protégée contre la suppression.
+- Sur le modèle complet, PiVErt contrôle les changements en attente avant d’appliquer les réglages. Il relit ensuite l’identifiant attribué, le port et les champs enregistrés. Cette vérification porte sur la configuration. Un bail DHCP et la connectivité restent à vérifier séparément.
+- Le [catalogue embarqué](server/opnsense-routes.txt) couvre le cœur et les extensions documentés. Une route publiée peut manquer sur la version installée ou être interdite au compte. Pili peut lire les routes de consultation et proposer des POST avec un contrôle GET indépendant. Les signatures seules, notamment les exports sensibles, les transferts de fichiers et certaines commandes sans contrôle disponible, restent consultables sans exécution.
+- Un accord vaut pour le plan affiché. Si la réponse se perd après une écriture, PiVErt s’arrête et indique le résultat partiel. Relis les affectations avant de reprendre. Les appels REST généraux ne sont pas annulés automatiquement.
 
 ### Faire exécuter des commandes SSH par Pili
 
@@ -190,9 +205,11 @@ PiVErt relit la configuration avant chaque écriture et contrôle les valeurs en
 Avec le profil SSH actif et la lecture autorisée, **Préparer des plans CT, VM, nœud, réseau et pare-feu à ma demande** est coché par défaut. Décoche cette option pour conserver uniquement les outils de lecture. Pili peut préparer une mise à jour des paquets, un démarrage, un arrêt propre, un redémarrage, une modification de RAM, de cœurs, de swap ou de démarrage automatique, un snapshot ou un clone complet.
 
 1. Demande « Passe Paperless à 4 Go de RAM ». PiVErt recherche le CT par VMID, nom ou sélection et relit sa configuration. Précise le VMID si plusieurs machines correspondent. Pour un clone, indique le nouveau nom et le VMID de destination. Sans nom de snapshot, PiVErt propose un nom horodaté.
-2. Vérifie le nœud, le CT, les valeurs avant et après, les conséquences et les étapes dans la carte de la conversation. Pour 4 Go, la valeur proposée est de 4096 Mio. **Annuler** abandonne le plan. Seul **Appliquer** autorise cette opération, une seule fois et pendant deux minutes. Le modèle ne reçoit jamais le jeton du plan. Fermer le panneau avant approbation invalide la proposition.
+2. Vérifie le nœud, le CT, les valeurs avant et après, les conséquences et les étapes dans la carte de la conversation. Pour 4 Go, la valeur proposée est de 4096 Mio. **Annuler** abandonne le plan. Tu disposes de deux minutes pour cliquer sur **Appliquer**. Un accord reçu à temps reste valable pendant les contrôles de cette opération et ne sert qu’une fois. Le modèle ne reçoit jamais le jeton du plan. Fermer le panneau avant approbation invalide la proposition.
 3. PiVErt contrôle à nouveau le plan et la configuration. Si la cible ou la configuration a changé, demande un nouveau plan. Après exécution, PiVErt vérifie le résultat, actualise l’inventaire et le panneau **Activité**, puis Pili explique le résultat filtré. Un résultat non confirmé nécessite une vérification avant toute nouvelle tentative.
 4. Poursuis avec « Et donne-lui aussi deux cœurs supplémentaires ». La reprise de l’échange conserve le VMID si le nœud, le nom du CT et le partage sont compatibles. PiVErt calcule la nouvelle limite à partir de la valeur relue. Un nouveau clic est nécessaire pour ce deuxième plan.
+
+Si une demande nécessite plusieurs plans, Pili peut examiner le résultat vérifié puis proposer la suite dans le même échange. Par exemple, après un clone, elle peut relire l’inventaire et proposer de démarrer la copie si la demande le prévoit et si le partage couvre le nœud. Chaque plan attend son propre accord. Annuler la suite conserve les opérations déjà effectuées et leurs bilans.
 
 Le résultat transmis contient le VMID, l’action, son état, l’heure et les seules valeurs utiles à la vérification ou un motif d’échec filtré. Le journal complet, l’empreinte de configuration et les clés restent sur le poste. Une interruption de la réponse après approbation n’annule pas une opération en cours. Consulte **Activité** avant de la relancer.
 
@@ -226,6 +243,8 @@ Dans **Voir les données**, tu peux désactiver la reprise. En conversation sans
 L’option **Joindre l’activité récente de PiVErt** inclut la page, l’état connu de la machine sélectionnée et jusqu’à huit opérations récentes avec leur résultat et leur heure. Elle est désactivée par défaut. Cet extrait provient du journal local du nœud connecté. Les opérations sont rattachées à des références comme `M1`. Les noms, adresses, valeurs modifiées, sorties du terminal, fichiers et clés sont exclus de ce résumé. Vérifie l’aperçu avant de le joindre à une question.
 
 Le **mode éco** est actif à l’ouverture. Il compacte la carte lorsque cela raccourcit le JSON, reprend jusqu’à six échanges compatibles avec 1 500 caractères par réponse et demande une réponse courte. Il ne garantit aucun nombre de requêtes. [La limite sur cinq heures de ChatGPT Plus](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) est partagée entre les applications qui utilisent ton forfait. Les diagnostics locaux fonctionnent sans connexion ChatGPT.
+
+Quand un envoi dépasse 512 Kio, PiVErt résume en priorité les anciennes lectures et raccourcit au besoin l’historique transmis. La discussion enregistrée reste intacte. Pendant cette demande, Pili peut rechercher un passage dans les résultats filtrés mis en mémoire, dans la limite de 16 Mio. Déplie **Relecture d’un résultat résumé** pour voir le passage transmis. Cette consultation locale ne rejoue aucune opération.
 
 ### Données et autorisations
 

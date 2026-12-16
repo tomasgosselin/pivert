@@ -31,6 +31,13 @@ export const call = (name, args) => ({
   status: 'completed',
 })
 export const finalText = (delta) => sse([{ type: 'response.output_text.delta', delta }, completed([])])
+// An approved plan can leave tools available. Decide from its actual result.
+export function planResult(body) {
+  const last = body.input.at(-1)
+  if (last.type !== 'function_call_output') return
+  const value = JSON.parse(last.output)
+  if (value.status && !value.retry && (value.action || !body.tools)) return value
+}
 export function transcript(body) {
   const outputs = body.input.filter((i) => i.type === 'function_call_output')
   if (outputs.length === 0) {

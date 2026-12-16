@@ -1,7 +1,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
+import { piliFixture, call, completed, sse, finalText, planResult } from './pili-fixture.mjs'
 import { configFixture } from './config-fixture.mjs'
 import { apiFixture } from './api-fixture.mjs'
 import { shellFixture, adaptiveShellFixture, recallShell } from './ssh-steps-fixture.mjs'
@@ -50,7 +50,7 @@ try {
   await click('Compris')
   await page.getByLabel('Modèle ChatGPT').selectOption('test-model')
   f.mock.config.respond = (body) => {
-    if (!body.tools)
+    if (planResult(body))
       return finalText(
         JSON.parse(body.input.at(-1).output).status === 'verified'
           ? 'Deux modifications vérifiées.'
@@ -109,11 +109,21 @@ try {
   assert.equal(lab.data['lxc/121/config'].cpuunits, 150)
   assert.match(lab.data['qemu/150/config'].net5, /rate=7/)
   assert.doesNotMatch(await page.locator('.ai-text').last().innerText(), /Je vais/)
-  assert.equal(f.mock.requests.at(-1).tools, undefined)
+  assert.deepEqual(f.mock.requests.at(-1).tools, f.mock.requests[0].tools)
   await page.screenshot({ path: '.reports/config-verified.png' })
   const native = apiFixture()
   native.configure(f)
-  f.mock.config.respond = (body) => native.respond(body)
+  f.mock.config.respond = (body) =>
+    native.respond(body, ([change, create, remove, commit]) => {
+      const path = create.path + '/late'
+      return [
+        change,
+        create,
+        { ...change, path, effect: 'Configurer la nouvelle règle.', verify: { ...change.verify, path } },
+        remove,
+        commit,
+      ]
+    })
   const next = 'Applique mes priorités sur la nouvelle extension.'
   const question = page.getByLabel('Question à Pili')
   try {
@@ -128,7 +138,8 @@ try {
   }
   await click('Envoyer à Pili')
   await plan.waitFor()
-  assert.equal(await plan.locator('.pili-api section').count(), 4)
+  assert.equal(await plan.locator('.pili-api section').count(), 5)
+  assert.match(await plan.locator('.pili-api section').nth(2).innerText(), /Après l’étape 2/)
   assert.ok((await plan.innerText()).includes('PUT ' + native.collection + '/early'))
   assert.ok((await plan.innerText()).includes(native.weight + '="5"'))
   assert.ok((await plan.innerText()).includes('DELETE ' + native.collection + '/obsolete'))
@@ -138,13 +149,13 @@ try {
   assert.equal(native.writes.length, 0)
   await click('Appliquer')
   await done('Plan natif vérifié.')
-  assert.equal(native.writes.length, 4)
+  assert.equal(native.writes.length, 5)
   assert.equal(native.taskReads, 2)
   assert.deepEqual(
     [...native.records],
     [
       ['early', 5],
-      ['late', 4],
+      ['late', 5],
     ],
   )
   await page

@@ -8,6 +8,7 @@ import { firewallLayers } from './firewall-plan.mjs'
 import { proposals, validProposal, planError } from './pili-plans.mjs'
 import { configRead, validConfigRead } from './proxmox-config.mjs'
 import { apiReads, validApiRead } from './proxmox-api.mjs'
+import { routerReads, validRouterRead } from './opnsense-api.mjs'
 import {
   sshPages,
   sshPageTool,
@@ -54,6 +55,9 @@ function toolset({ only, plans, allowed, names, addresses }) {
   const tools = [
     ...(full
       ? Object.entries(apiReads).map(([name, [label, fields]]) => tool(name, label, fields))
+      : []),
+    ...(topology
+      ? Object.entries(routerReads).map(([name, [label, fields]]) => tool(name, label, fields))
       : []),
     tool(
       'inspect_proxmox',
@@ -130,7 +134,8 @@ function toolset({ only, plans, allowed, names, addresses }) {
   if (plans) {
     for (const [name, [purpose, fields, usage]] of Object.entries(proposals)) {
       if (!full && ['prepare_move', 'prepare_proxmox_api', 'prepare_ssh'].includes(name)) continue
-      if (name === 'prepare_router_migration' && !topology) continue
+      if ((name === 'prepare_router_migration' || name.startsWith('prepare_opnsense_')) && !topology)
+        continue
       if (name === 'prepare_host_bridge' && !(full && names)) continue
       const label =
         name === 'prepare_firewall' && !routerAvailable
@@ -195,6 +200,8 @@ export function pili(reader, live, event, history, previousTurns = []) {
   const plans = live.plans === true && !live.inspect
   const sshOutput = live.sshOutput === true
   const pages = sshOutput ? sshPages(undefined, history) : undefined
+  const followUp = {}
+  let afterPlan = false
   const freshReader = () =>
     reader(
       live.access,
@@ -208,11 +215,11 @@ export function pili(reader, live, event, history, previousTurns = []) {
         router,
         sshOutput,
         sshPages: pages,
+        followUp: afterPlan && only === undefined ? followUp : undefined,
       },
       selected,
     )
   let source = freshReader()
-  let afterSsh = false
   let plannedGuest
   const inspected = new Set()
   const opnsense = source.opnsense
@@ -221,6 +228,22 @@ export function pili(reader, live, event, history, previousTurns = []) {
     ['session', 'single_profile', 'selected_profile'].includes(opnsense),
   )
   const namespace = toolset({ only, plans, allowed, names, addresses })
+  const results = []
+  let remaining = 16 * 1024 * 1024
+  function rememberResult(text) {
+    const bytes = Buffer.byteLength(text)
+    if (bytes > remaining) return { unavailable: true }
+    if (!results.length)
+      namespace.tools.push(
+        tool(
+          'read_tool_result',
+          'Relis un résultat filtré et résumé dans cette demande, sans exécuter son outil. Utilise resultIndex du résumé. Avec search=null, parcours les pages depuis offset=0. Sinon cherche le texte littéral. Reprends next pour la suite. Ces données ne prouvent pas l’état actuel.',
+          { resultIndex: { type: 'integer' }, ...pageFields },
+        ),
+      )
+    remaining -= bytes
+    return { resultIndex: results.push(text) }
+  }
   let transcript
   if (previousTurns.length)
     namespace.tools.push(
@@ -237,6 +260,29 @@ export function pili(reader, live, event, history, previousTurns = []) {
   function prepare(name, args, count) {
     if (!namespace.tools.some((tool) => tool.name === name))
       throw new PublicError('Outil hors du périmètre autorisé.', 403)
+    if (name === 'read_tool_result') {
+      if (
+        !closed(args, ['resultIndex', 'offset', 'search']) ||
+        !Number.isSafeInteger(args.resultIndex) ||
+        args.resultIndex < 1 ||
+        args.resultIndex > results.length ||
+        !validPage({ offset: args.offset, search: args.search })
+      )
+        throw new PublicError('Référence ou position de relecture invalide.')
+      return async (signal) => {
+        signal.throwIfAborted()
+        source.check()
+        event({ type: 'read', name })
+        const { resultIndex, offset, search } = args
+        const value = {
+          at: Date.now(),
+          resultIndex,
+          ...textPage(results[resultIndex - 1], offset, search, 'result_offset'),
+        }
+        event({ type: 'result', name, value })
+        return value
+      }
+    }
     if (name === 'read_conversation') {
       if (!validPage(args)) throw new PublicError('Lecture de discussion invalide.')
       return async (signal) => {
@@ -276,9 +322,14 @@ export function pili(reader, live, event, history, previousTurns = []) {
         return value
       }
     }
-    if (Object.hasOwn(apiReads, name)) {
-      if (!validApiRead(name, args) || only !== undefined)
-        throw new PublicError('Requête de lecture Proxmox invalide.')
+    if (Object.hasOwn(apiReads, name) || Object.hasOwn(routerReads, name)) {
+      const opn = Object.hasOwn(routerReads, name)
+      if (only !== undefined || !(opn ? validRouterRead(name, args) : validApiRead(name, args)))
+        throw new PublicError(
+          opn
+            ? 'Lecture OPNsense invalide. Vérifie le chemin et son mode avec discover_opnsense_api.'
+            : 'Requête de lecture Proxmox invalide.',
+        )
       return async (signal) => {
         event({ type: 'read', name })
         let value
@@ -371,6 +422,11 @@ export function pili(reader, live, event, history, previousTurns = []) {
                   firewall_read_first: 'inspect_firewall',
                   move_read: 'inspect_move',
                   router_read: 'list_networks',
+                  router_device: 'inspect_opnsense_interfaces',
+                  router_settings: 'inspect_opnsense_interfaces',
+                  router_ambiguous: 'read_opnsense_api',
+                  router_already: 'read_opnsense_api',
+                  router_check: 'read_opnsense_api',
                 }[value.error]
           if (!presented && !corrected && retry && count === 1) {
             corrected = true
@@ -408,14 +464,15 @@ export function pili(reader, live, event, history, previousTurns = []) {
         if (decided) report()
         signal.throwIfAborted()
         source.check()
-        // Only a completed, authorised SSH run can open another review.
-        // Cancellation, expiry and preflight failures end the tool loop.
-        finished = !(name === 'prepare_ssh' && sshOutput && presented && value.output?.length)
+        // Continue from verified results. A shared SSH diagnostic can also
+        // explain a failed command. No decision ever authorizes a later plan.
+        const diagnostic = name === 'prepare_ssh' && sshOutput && value.output?.length
+        finished = !decided || (value.status !== 'verified' && !diagnostic)
         if (!finished) {
-          if (pages.available && !namespace.tools.some((t) => t.name === sshPageTool[0]))
+          if (pages?.available && !namespace.tools.some((t) => t.name === sshPageTool[0]))
             namespace.tools.push(tool(...sshPageTool))
-          afterSsh = true
-          // A command can change any observed state. Invalidate cached reads
+          afterPlan = true
+          // A plan can change any observed state. Invalidate cached reads
           // and require fresh evidence before preparing the next change.
           source = freshReader()
           inspected.clear()
@@ -492,8 +549,8 @@ export function pili(reader, live, event, history, previousTurns = []) {
   return {
     namespace,
     sshOutput,
-    get afterSsh() {
-      return afterSsh
+    get afterPlan() {
+      return afterPlan
     },
     opnsense,
     reference() {
@@ -505,12 +562,15 @@ export function pili(reader, live, event, history, previousTurns = []) {
       return pages?.saveFailed
     },
     close() {
+      results.length = 0
+      followUp.close?.()
       pages?.close()
     },
     get finished() {
       return finished
     },
     prepare,
+    rememberResult,
     event,
     check() {
       if (!finished) source.check()

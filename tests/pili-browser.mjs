@@ -1,7 +1,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { piliFixture, call, completed, sse, finalText } from './pili-fixture.mjs'
+import { piliFixture, call, completed, sse, finalText, planResult } from './pili-fixture.mjs'
 import { reportCommand } from '../src/host.ts'
 
 const f = await piliFixture()
@@ -142,7 +142,7 @@ try {
   let args = { target: 'services-web', field: 'memory', mode: 'set', value: 4096 }
   const delay = Promise.withResolvers()
   f.mock.config.respond = async (body) => {
-    if (body.tools) return sse([completed([call(tool, args)])])
+    if (!planResult(body)) return sse([completed([call(tool, args)])])
     const result = JSON.parse(body.input.at(-1).output)
     if (result.status === 'cancelled') return finalText('Plan annulé. Aucune modification.')
     if (result.status === 'failed' && result.error === 'stale')
@@ -184,8 +184,8 @@ try {
     delay.resolve()
   }
   await done(4)
-  assert.match(f.mock.requests.at(-1).instructions, /Mode compte rendu/)
-  assert.equal(f.mock.requests.at(-1).tools, undefined)
+  assert.match(f.mock.requests.at(-1).instructions, /nouveau plan pour un nouveau clic/)
+  assert.ok(f.mock.requests.at(-1).tools)
   assert.equal(f.state.cfg.memory, 4096)
   assert.equal(operations.length, 1)
   assert.deepEqual(Object.keys(operations[0]), ['token'])
@@ -241,30 +241,41 @@ try {
   assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct reboot')))
   await page.screenshot({ path: '.reports/pili-stale.png' })
   await staleRefresh
-  // A second call by the model after execution must never produce a second
-  // plan. The UI still shows the verified local result if that turn fails.
-  f.mock.config.respond = (body) =>
-    sse([
+  // The second plan requires a separate click. Cancellation ends the loop,
+  // even when the provider tries to submit yet another call.
+  f.mock.config.respond = (body) => {
+    const result = planResult(body)
+    if (!result)
+      return sse([completed([call('prepare_ct_onboot', { target: '@selected', enabled: true })])])
+    return sse([
       completed([
-        call(
-          body.tools ? 'prepare_ct_onboot' : 'prepare_ct_power',
-          body.tools ? { target: '@selected', enabled: true } : { target: '121', action: 'shutdown' },
-        ),
+        call('prepare_ct_power', { target: '121', action: body.tools ? 'reboot' : 'shutdown' }),
       ]),
     ])
-  await ask('Active son démarrage automatique.')
+  }
+  const prompt = 'Active son démarrage automatique puis redémarre-le.'
+  await ask(prompt)
   await plan.waitFor()
   await click('Appliquer')
+  await plan
+    .getByText(/Redémarrer/)
+    .first()
+    .waitFor()
+  assert.equal(operations.length, 4)
+  assert.equal(f.state.cfg.onboot, 1)
+  assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct reboot')))
+  await click('Annuler')
   await page.getByText(/Explication de Pili indisponible/).waitFor()
   assert.equal(await plan.count(), 0)
   assert.equal(await input.inputValue(), '')
   assert.equal(f.state.cfg.onboot, 1)
   assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct shutdown')))
-  assert.match(await page.locator('.pili-outcome').last().innerText(), /Résultat vérifié/)
+  assert.match(await page.locator('.pili-outcome').last().innerText(), /Plan annulé/)
+  assert.match(await page.locator('.pili-outcome').nth(-2).innerText(), /Résultat vérifié/)
   assert.equal(operations.length, 4)
   // The operation was already saved. The same exchange continues without a
   // duplicate, a reload or a conflict with the stored chat.
-  const onboot = page.locator('.ai-question').filter({ hasText: 'Active son démarrage automatique.' })
+  const onboot = page.locator('.ai-question').filter({ hasText: prompt })
   assert.equal(await onboot.count(), 1)
   const exchanges = await page.locator('.ai-turn .ai-text').count()
   f.mock.config.respond = () => finalText('Le démarrage automatique est déjà actif.')

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { call, completed, sse, finalText } from './pili-fixture.mjs'
+import { call, completed, sse, finalText, planResult } from './pili-fixture.mjs'
 
 // Generate a different server extension and parameter on every run. Only
 // the SSH fixture knows them. The simulated model must read discovery first.
@@ -25,6 +25,7 @@ export function apiFixture() {
     weight,
     records,
     writes,
+    reads: [],
     collection,
     taskReads: 0,
     configure(f) {
@@ -35,7 +36,8 @@ export function apiFixture() {
         const [, verb, path, flags] = found
         if (path === base) {
           if (verb === 'usage') return [usage('get', path, '', 'Node index.')]
-          if (verb === 'ls') return [JSON.stringify([{ name: extension, capabilities: 'Dr---' }])]
+          if (verb === 'ls')
+            return [JSON.stringify(lab.children ?? [{ name: extension, capabilities: 'Dr-c-' }])]
         }
         if (path === base + '/tasks/' + upid + '/status' && verb === 'get') {
           lab.taskReads++
@@ -78,10 +80,13 @@ export function apiFixture() {
           description: 'do-not-forward',
           secret: 'do-not-forward',
         })
-        if (verb === 'get')
+        if (verb === 'get') {
+          lab.reads.push(path)
+          if (path !== collection && !records.has(key)) return ['', 1]
           return path === collection
             ? [JSON.stringify([...records].map(row))]
             : [JSON.stringify({ ...row([key, value]), digest })]
+        }
         writes.push(cmd)
         if (lab.failAt === writes.length) return ['', 1]
         const args = Object.fromEntries(
@@ -105,8 +110,8 @@ export function apiFixture() {
       }
     },
     respond(body, customize = (steps) => steps) {
-      if (!body.tools) {
-        const result = JSON.parse(body.input.at(-1).output)
+      const result = planResult(body)
+      if (result) {
         return finalText(
           result.status === 'verified' ? 'Plan natif vérifié.' : 'Résultat ' + result.status,
         )

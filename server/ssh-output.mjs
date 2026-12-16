@@ -26,7 +26,24 @@ export function localPreview({ stdout, stderr, exit, incomplete }) {
 
 const hidden = '[masqué]'
 const sensitive =
-  /pass(?:word|wd|phrase)|mot de passe|secret|credential|(?:api|access|private|signing|auth)[_ .-]?key|token|ticket|csrf|cookie|authorization|bearer\s|(?:^|\W)(?:pwd|psk|pin|passwd|key|auth|session|signature|otp|totp|community)\s*['"]?\s*[:=]|(?:ssh-(?:rsa|ed25519)|ecdsa-sha2|SHA256:)|:\/\/[^\s/]+@|\b(?:sk|ghp|gho|github_pat|xox[baprs])[-_]|(?:^|\s)[^\s:]+:\$[A-Za-z0-9]+\$|[a-z0-9+/_-]{40,}/i
+  /pass(?:word|wd|phrase)|mot de passe|secret|credential|(?:api|access|private|signing|auth)[_ .-]?key|ticket|csrf|cookie|authorization|bearer\s|(?:^|\W)(?:pwd|psk|pin|passwd|key|auth|session|signature|otp|totp|community)\s*['"]?\s*[:=]|(?:ssh-(?:rsa|ed25519)|ecdsa-sha2|SHA256:)|:\/\/[^\s/]+@|\b(?:sk|ghp|gho|github_pat|xox[baprs])[-_]|(?:^|\s)[^\s:]+:\$[A-Za-z0-9]+\$/i
+const diagnostic =
+  /\b(?:(?:unexpected|invalid|expired|missing|no)\s+token(?=\s*(?:$|[.,;!?])|\s+in\b)|token\s+(?:expired|missing|invalid|bucket|count|not found)\b(?!\s*['"]?\s*[:=]))/gi
+const diskId = /^(?:ata|scsi|wwn|nvme|usb|virtio|dm-uuid|lvm-pv-uuid)-[\w+-]{1,240}$/i
+function privateLine(line) {
+  if (sensitive.test(line)) return true
+  // A diagnostic is not an assignment. Check the rest of the line too,
+  // including compound names, CLI options and unlabelled opaque values.
+  if (/token/i.test(line) && /token/i.test(line.replace(diagnostic, ''))) return true
+  for (const [word] of line.matchAll(/[a-z0-9+/_-]{40,}/gi)) {
+    if (diskId.test(word)) continue
+    // Slashes in a path used to count towards the length of a single key.
+    // Don't split arbitrary base64 strings, which can also contain slashes.
+    if (!/^\/[a-z][\w-]*\/|^[\w-]+\/(?:data|images|subvol-\d+|vm-\d+)\//i.test(word)) return true
+    for (const [part] of word.matchAll(/[a-z0-9+_-]{40,}/gi)) if (!diskId.test(part)) return true
+  }
+  return false
+}
 const address =
   /(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?|(?:[\da-f]{2}[:-]){5}[\da-f]{2}|(?:[\da-f]{0,4}:){2,7}[\da-f]{0,4}(?:\/\d{1,3})?/gi
 const networkName = /\b(?:vmbr|vnet|bond|enp|eno|ens|eth|tap|veth|fwbr|fwln|fwpr)[\w.-]*\d[\w.-]*\b/gi
@@ -60,7 +77,7 @@ function filterFor(reading, policy) {
       if (end < 0) end = raw.length
       let line = raw.slice(start, end)
       if (/-----BEGIN /i.test(line)) block = true
-      if (block || sensitive.test(line) || line.includes('�')) {
+      if (block || privateLine(line) || line.includes('�')) {
         if (lines.at(-1) !== hidden) lines.push(hidden)
         if (/-----END /i.test(line)) block = false
       } else {

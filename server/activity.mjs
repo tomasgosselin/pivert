@@ -76,8 +76,11 @@ export function operations(directory) {
     },
     consume(tab, token) {
       const plan = plans.get(token)
-      if (plan?.expires <= Date.now()) expire(token)
-      requireValue(plan?.tab === tab && plan.expires > Date.now(), 'plan')
+      // The deadline applies to receipt of the decision. Rechecking the
+      // approved target and state may take longer than the remaining time.
+      const now = Date.now()
+      if (plan?.expires <= now) expire(token)
+      requireValue(plan?.tab === tab && plan.expires > now, 'plan')
       plans.delete(token)
       return plan
     },
@@ -146,6 +149,7 @@ export function operations(directory) {
             'router_migration',
             'proxmox_config',
             'proxmox_api',
+            'opnsense_api',
             'ssh_commands',
           ].includes(view.action)
         ) {

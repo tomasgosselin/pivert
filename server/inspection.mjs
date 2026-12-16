@@ -1,6 +1,6 @@
 // Read-only operations shared by the CT panel and the local assistant.
 // No arbitrary command, file, endpoint or user-supplied label reaches pct.
-import { collect, execute, quote } from './ssh-session.mjs'
+import { execute, quote } from './ssh-session.mjs'
 import { getPve, numberIn } from './guests.mjs'
 import { networkCards } from './network-links.mjs'
 import { listDocker, verifyTarget } from './containers.mjs'
@@ -51,8 +51,7 @@ export function readError(error) {
     : 'unavailable'
 }
 
-export async function listGuests(client, reading, policy) {
-  const current = await collect(client, reading.profile)
+export function listGuests(current, reading, policy) {
   check(current.name === reading.node, 'changed')
   const rows = current.guests.filter((g) => policy.only === undefined || g.id === policy.only)
   if (policy.only !== undefined)

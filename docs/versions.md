@@ -28,6 +28,7 @@ Chaque jalon renvoie à son code. Le [journal](../CHANGELOG.md) décrit les chan
 | v2.5.4 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.4) | Actualisation de la fiche, choix de la méthode d’ajout de clé et vérification de la connexion SSH à la VM ou au CT |
 | v2.5.5 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.5) | Plans à appliquer, journal Activité sur disque, inventaire complet dès la connexion et opérations CT en arrière-plan |
 | v2.5.12 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.12) | Astra inspecte les CT, les réseaux et les pare-feu, puis peut préparer des opérations et des déplacements entre zones soumis à ton approbation. |
+| v2.5.27 | [Publication](https://github.com/tomasgosselin/pivert/releases/tag/v2.5.27) | Pili découvre les API Proxmox et OPNsense, affecte une interface, vérifie les changements et peut proposer la suite après un bilan. |
 
 La version 2.5.12 regroupe les évolutions d’Astra depuis la 2.5.5. Le [journal des versions](../CHANGELOG.md#2512) détaille les étapes 2.5.6 à 2.5.12. Les essais ont utilisé des hôtes, un routeur et un modèle simulés.
 

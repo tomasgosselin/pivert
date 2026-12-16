@@ -1,0 +1,2478 @@
+# https://github.com/opnsense/docs/tree/6c30f9c5a2e5835eba3bf65d81a946f3a843959f/source/development/api
+be GET opncentral/sync/listClasses
+be GET opncentral/sync/listServices
+be GET opncentral/sync/metrics
+be GET opncentral/sync/readConfig $paths
+be POST opncentral/sync/reconfigure
+be POST opncentral/sync/restartService
+core GET auth/group/get $uuid=null
+core GET auth/priv/get
+core GET auth/priv/get_item $id
+core GET auth/priv/search
+core GET auth/user/download
+core GET auth/user/get $uuid=null
+core GET auth/user/new_otp_seed
+core GET auth/user/search_api_key
+core GET captiveportal/access/api
+core GET captiveportal/service/status
+core GET captiveportal/session/list $zoneid=0
+core GET captiveportal/session/search
+core GET captiveportal/session/zones
+core GET captiveportal/settings/get
+core GET captiveportal/settings/get_zone $uuid=null
+core GET captiveportal/template/get
+core GET captiveportal/template/get_template $fileid=null
+core GET captiveportal/voucher/list_providers
+core GET captiveportal/voucher/list_voucher_groups $provider
+core GET captiveportal/voucher/list_vouchers $provider,$group
+core GET core/backup/backups $host
+core GET core/backup/diff $host,$backup1,$backup2
+core GET core/backup/download $host,$backup=null
+core GET core/backup/providers
+core GET core/dashboard/get_dashboard
+core GET core/dashboard/picture
+core GET core/dashboard/product_info_feed
+core GET core/defaults/get
+core GET core/defaults/get_installed_sections
+core GET core/firmware/get
+core GET core/firmware/getOptions
+core GET core/firmware/info
+core GET core/firmware/running
+core GET core/firmware/upgradestatus
+core GET core/hasync/get
+core GET core/hasync_status/remote_service $action,$service,$service_id
+core GET core/hasync_status/services
+core GET core/hasync_status/version
+core GET core/initial_setup/configure
+core GET core/initial_setup/get
+core GET core/menu/search
+core GET core/menu/tree
+core GET core/service/search
+core GET core/snapshots/get $uuid=null
+core GET core/snapshots/is_supported
+core GET core/snapshots/search
+core GET core/system/status
+core GET core/tunables/get
+core GET core/tunables/get_item $uuid=null
+core GET cron/settings/get
+core GET cron/settings/get_job $uuid=null
+core GET dhcrelay/settings/get
+core GET dhcrelay/settings/get_dest $uuid=null
+core GET dhcrelay/settings/get_relay $uuid=null
+core GET diagnostics/activity/get_activity
+core GET diagnostics/cpu_usage/get_c_p_u_type
+core GET diagnostics/cpu_usage/stream
+core GET diagnostics/dns/reverse_lookup
+core GET diagnostics/dns_diagnostics/get
+core GET diagnostics/firewall/list_rule_ids
+core GET diagnostics/firewall/log
+core GET diagnostics/firewall/log_filters
+core GET diagnostics/firewall/pf_states
+core GET diagnostics/firewall/pf_statistics $section=null
+core GET diagnostics/firewall/stats
+core GET diagnostics/firewall/stream_log
+core GET diagnostics/interface/get_arp
+core GET diagnostics/interface/get_bpf_statistics
+core GET diagnostics/interface/get_interface_config
+core GET diagnostics/interface/get_interface_names
+core GET diagnostics/interface/get_interface_statistics
+core GET diagnostics/interface/get_memory_statistics
+core GET diagnostics/interface/get_ndp
+core GET diagnostics/interface/get_netisr_statistics
+core GET diagnostics/interface/get_pfsync_nodes
+core GET diagnostics/interface/get_protocol_statistics
+core GET diagnostics/interface/get_routes
+core GET diagnostics/interface/get_socket_statistics
+core GET diagnostics/interface/get_vip_status
+core GET diagnostics/interface/search_arp
+core GET diagnostics/interface/search_ndp
+core GET diagnostics/lvtemplate/get
+core GET diagnostics/lvtemplate/get_item $uuid=null
+core GET diagnostics/netflow/cache_stats
+core GET diagnostics/netflow/getconfig
+core GET diagnostics/netflow/is_enabled
+core GET diagnostics/netflow/setconfig
+core GET diagnostics/netflow/status
+core GET diagnostics/networkinsight/export $provider=null,$from_date=null,$to_date=null,$resolution=null
+core GET diagnostics/networkinsight/get_interfaces
+core GET diagnostics/networkinsight/get_metadata
+core GET diagnostics/networkinsight/get_protocols
+core GET diagnostics/networkinsight/get_services
+core GET diagnostics/networkinsight/timeserie $provider=null,$measure=null,$from_date=null,$to_date=null,$resolution=null,$field=null,$emulation=null
+core GET diagnostics/networkinsight/top $provider=null,$from_date=null,$to_date=null,$field=null,$measure=null,$max_hits=null
+core GET diagnostics/packet_capture/download $jobid
+core GET diagnostics/packet_capture/get
+core GET diagnostics/packet_capture/mac_info $macaddr
+core GET diagnostics/packet_capture/search_jobs
+core GET diagnostics/packet_capture/view $jobid,$detail=normal
+core GET diagnostics/ping/get
+core GET diagnostics/ping/search_jobs
+core GET diagnostics/portprobe/get
+core GET diagnostics/system/memory
+core GET diagnostics/system/system_disk
+core GET diagnostics/system/system_information
+core GET diagnostics/system/system_mbuf
+core GET diagnostics/system/system_resources
+core GET diagnostics/system/system_swap
+core GET diagnostics/system/system_temperature
+core GET diagnostics/system/system_time
+core GET diagnostics/systemhealth/export_as_c_s_v $rrd='',$detail=-1
+core GET diagnostics/systemhealth/get
+core GET diagnostics/systemhealth/get_interfaces
+core GET diagnostics/systemhealth/get_rrd_list
+core GET diagnostics/systemhealth/get_system_health $rrd='',$detail=-1
+core GET diagnostics/traceroute/get
+core GET diagnostics/traffic/_interface
+core GET diagnostics/traffic/_top $interfaces
+core GET diagnostics/traffic/stream $poll_interval=1
+core GET dnsmasq/leases/search
+core GET dnsmasq/service/status
+core GET dnsmasq/settings/download_hosts
+core GET dnsmasq/settings/get
+core GET dnsmasq/settings/get_boot $uuid=null
+core GET dnsmasq/settings/get_domain $uuid=null
+core GET dnsmasq/settings/get_host $uuid=null
+core GET dnsmasq/settings/get_option $uuid=null
+core GET dnsmasq/settings/get_range $uuid=null
+core GET dnsmasq/settings/get_tag $uuid=null
+core GET dnsmasq/settings/get_tag_list
+core GET firewall/alias/get
+core GET firewall/alias/get_alias_u_u_i_d $name
+core GET firewall/alias/get_geo_i_p
+core GET firewall/alias/get_item $uuid=null
+core GET firewall/alias/get_table_size
+core GET firewall/alias/list_categories
+core GET firewall/alias/list_countries
+core GET firewall/alias/list_network_aliases
+core GET firewall/alias/list_user_groups
+core GET firewall/alias_util/aliases
+core GET firewall/alias_util/list $alias
+core GET firewall/category/download
+core GET firewall/category/get
+core GET firewall/category/get_item $uuid=null
+core GET firewall/d_nat/download_rules
+core GET firewall/d_nat/get_rule $uuid=null
+core GET firewall/d_nat/move_rule_before $selected_uuid,$target_uuid
+core GET firewall/d_nat/search_rule
+core GET firewall/d_nat/toggle_rule_log $uuid,$log
+core GET firewall/d_nat/upload_rules
+core GET firewall/filter/download_rules
+core GET firewall/filter/get_interface_list
+core GET firewall/filter/get_rule $uuid=null
+core GET firewall/filter/search_rule
+core GET firewall/filter/toggle_rule_log $uuid,$log
+core GET firewall/filter/upload_rules
+core GET firewall/filter_base/get
+core GET firewall/filter_base/list_categories
+core GET firewall/filter_base/list_network_select_options
+core GET firewall/filter_base/list_port_select_options
+core GET firewall/filter_util/rule_stats
+core GET firewall/group/get
+core GET firewall/group/get_item $uuid=null
+core GET firewall/migration/count_outbound
+core GET firewall/migration/count_rules
+core GET firewall/migration/download_outbound
+core GET firewall/migration/download_rules
+core GET firewall/npt/download_rules
+core GET firewall/npt/get_rule $uuid=null
+core GET firewall/npt/move_rule_before $selected_uuid,$target_uuid
+core GET firewall/npt/toggle_rule_log $uuid,$log
+core GET firewall/npt/upload_rules
+core GET firewall/one_to_one/download_rules
+core GET firewall/one_to_one/get_rule $uuid=null
+core GET firewall/one_to_one/move_rule_before $selected_uuid,$target_uuid
+core GET firewall/one_to_one/toggle_rule_log $uuid,$log
+core GET firewall/one_to_one/upload_rules
+core GET firewall/source_nat/download_rules
+core GET firewall/source_nat/get
+core GET firewall/source_nat/get_rule $uuid=null
+core GET firewall/source_nat/move_rule_before $selected_uuid,$target_uuid
+core GET firewall/source_nat/search_rule
+core GET firewall/source_nat/toggle_rule_log $uuid,$log
+core GET firewall/source_nat/upload_rules
+core GET hostdiscovery/service/search
+core GET hostdiscovery/service/status
+core GET hostdiscovery/settings/get
+core GET ids/service/get_alert_info $alertId,$fileid=''
+core GET ids/service/get_alert_logs
+core GET ids/service/status
+core GET ids/settings/check_policy_rule
+core GET ids/settings/get
+core GET ids/settings/get_policy $uuid=null
+core GET ids/settings/get_policy_rule $uuid=null
+core GET ids/settings/get_rule_info $sid=null
+core GET ids/settings/get_ruleset $id
+core GET ids/settings/get_rulesetproperties
+core GET ids/settings/get_user_rule $uuid=null
+core GET ids/settings/list_rule_metadata
+core GET ids/settings/list_rulesets
+core GET interfaces/assignment/get
+core GET interfaces/assignment/get_item $ifname=null
+core GET interfaces/assignment/pending
+core GET interfaces/bridge_settings/get
+core GET interfaces/bridge_settings/get_item $uuid=null
+core GET interfaces/gif_settings/get
+core GET interfaces/gif_settings/get_if_options
+core GET interfaces/gif_settings/get_item $uuid=null
+core GET interfaces/gre_settings/get
+core GET interfaces/gre_settings/get_if_options
+core GET interfaces/gre_settings/get_item $uuid=null
+core GET interfaces/lagg_settings/get
+core GET interfaces/lagg_settings/get_item $uuid=null
+core GET interfaces/loopback_settings/get
+core GET interfaces/loopback_settings/get_item $uuid=null
+core GET interfaces/neighbor_settings/get
+core GET interfaces/neighbor_settings/get_item $uuid=null
+core GET interfaces/overview/export
+core GET interfaces/overview/get_interface $if=null
+core GET interfaces/overview/interfaces_info $details=false
+core GET interfaces/settings/get
+core GET interfaces/vip_settings/get
+core GET interfaces/vip_settings/get_item $uuid=null
+core GET interfaces/vip_settings/get_unused_vhid
+core GET interfaces/vlan_settings/get
+core GET interfaces/vlan_settings/get_item $uuid=null
+core GET interfaces/vxlan_settings/get
+core GET interfaces/vxlan_settings/get_item $uuid=null
+core GET interfaces/wireless_settings/get
+core GET interfaces/wireless_settings/get_item $uuid=null
+core GET ipsec/connections/connection_exists $uuid
+core GET ipsec/connections/get
+core GET ipsec/connections/get_child $uuid=null
+core GET ipsec/connections/get_connection $uuid=null
+core GET ipsec/connections/get_local $uuid=null
+core GET ipsec/connections/get_remote $uuid=null
+core GET ipsec/connections/is_enabled
+core GET ipsec/connections/swanctl
+core GET ipsec/key_pairs/gen_key_pair $type,$size=null
+core GET ipsec/key_pairs/get
+core GET ipsec/key_pairs/get_item $uuid=null
+core GET ipsec/leases/pools
+core GET ipsec/leases/search
+core GET ipsec/legacy_subsystem/status
+core GET ipsec/manual_spd/get $uuid=null
+core GET ipsec/pools/get $uuid=null
+core GET ipsec/pre_shared_keys/get
+core GET ipsec/pre_shared_keys/get_item $uuid=null
+core GET ipsec/sad/search
+core GET ipsec/service/status
+core GET ipsec/sessions/search_phase1
+core GET ipsec/sessions/search_phase2
+core GET ipsec/settings/get
+core GET ipsec/spd/search
+core GET ipsec/tunnel/search_phase1
+core GET ipsec/tunnel/search_phase2
+core GET ipsec/vti/get $uuid=null
+core GET kea/ctrl_agent/get
+core GET kea/ddns/get
+core GET kea/dhcpv4/download_reservations
+core GET kea/dhcpv4/get
+core GET kea/dhcpv4/get_option $uuid=null
+core GET kea/dhcpv4/get_peer $uuid=null
+core GET kea/dhcpv4/get_reservation $uuid=null
+core GET kea/dhcpv4/get_subnet $uuid=null
+core GET kea/dhcpv6/download_reservations
+core GET kea/dhcpv6/get
+core GET kea/dhcpv6/get_option $uuid=null
+core GET kea/dhcpv6/get_pd_pool $uuid=null
+core GET kea/dhcpv6/get_peer $uuid=null
+core GET kea/dhcpv6/get_reservation $uuid=null
+core GET kea/dhcpv6/get_subnet $uuid=null
+core GET kea/leases/search
+core GET kea/service/status
+core GET monit/service/status
+core GET monit/settings/get
+core GET monit/settings/get_alert $uuid=null
+core GET monit/settings/get_general
+core GET monit/settings/get_service $uuid=null
+core GET monit/settings/get_test $uuid=null
+core GET monit/status/get $format=xml
+core GET ntpd/service/gps
+core GET ntpd/service/meta
+core GET ntpd/service/status
+core GET openvpn/client_overwrites/get $uuid=null
+core GET openvpn/export/accounts $vpnid=null
+core GET openvpn/export/providers
+core GET openvpn/export/templates
+core GET openvpn/instances/gen_key $type=secret
+core GET openvpn/instances/get $uuid=null
+core GET openvpn/instances/get_static_key $uuid=null
+core GET openvpn/service/search_routes
+core GET openvpn/service/search_sessions
+core GET radvd/service/status
+core GET radvd/settings/get
+core GET radvd/settings/get_entry $uuid=null
+core GET routes/gateway/status
+core GET routes/routes/get
+core GET routes/routes/getroute $uuid=null
+core GET routing/group_settings/get $uuid=null
+core GET routing/settings/get
+core GET routing/settings/get_gateway $uuid=null
+core GET routing/settings/search_gateway
+core GET syslog/service/stats
+core GET syslog/service/status
+core GET syslog/settings/get
+core GET syslog/settings/get_destination $uuid=null
+core GET trafficshaper/service/statistics
+core GET trafficshaper/settings/download_pipes
+core GET trafficshaper/settings/download_queues
+core GET trafficshaper/settings/get
+core GET trafficshaper/settings/get_pipe $uuid=null
+core GET trafficshaper/settings/get_queue $uuid=null
+core GET trafficshaper/settings/get_rule $uuid=null
+core GET trust/ca/ca_info $caref
+core GET trust/ca/ca_list
+core GET trust/ca/get $uuid=null
+core GET trust/ca/raw_dump $uuid
+core GET trust/cert/ca_info $caref=null
+core GET trust/cert/ca_list
+core GET trust/cert/get $uuid=null
+core GET trust/cert/raw_dump $uuid
+core GET trust/cert/user_list
+core GET trust/crl/get $caref
+core GET trust/crl/get_ocsp_info_data $caref
+core GET trust/crl/raw_dump $caref
+core GET trust/crl/search
+core GET trust/settings/get
+core GET unbound/diagnostics/dumpcache
+core GET unbound/diagnostics/dumpinfra
+core GET unbound/diagnostics/listinsecure
+core GET unbound/diagnostics/listlocaldata
+core GET unbound/diagnostics/listlocalzones
+core GET unbound/diagnostics/stats
+core GET unbound/overview/_rolling $timeperiod,$clients=0
+core GET unbound/overview/get_policies
+core GET unbound/overview/is_block_list_enabled
+core GET unbound/overview/is_enabled
+core GET unbound/overview/search_queries
+core GET unbound/overview/totals $maximum
+core GET unbound/service/status
+core GET unbound/settings/get
+core GET unbound/settings/get_acl $uuid=null
+core GET unbound/settings/get_dnsbl $uuid=null
+core GET unbound/settings/get_forward $uuid=null
+core GET unbound/settings/get_host_alias $uuid=null
+core GET unbound/settings/get_host_override $uuid=null
+core GET unbound/settings/get_nameservers
+core GET wireguard/client/add_client
+core GET wireguard/client/get
+core GET wireguard/client/get_client $uuid=null
+core GET wireguard/client/get_client_builder
+core GET wireguard/client/get_server_info $uuid=null
+core GET wireguard/client/list_servers
+core GET wireguard/client/psk
+core GET wireguard/general/get
+core GET wireguard/server/get
+core GET wireguard/server/get_server $uuid=null
+core GET wireguard/server/key_pair
+core GET wireguard/service/show
+core GET wireguard/service/status
+core GET,POST auth/group/search
+core GET,POST auth/user/search
+core GET,POST captiveportal/access/status $zoneid=0
+core GET,POST captiveportal/settings/search_zones
+core GET,POST captiveportal/template/search_templates
+core GET,POST core/tunables/search_item
+core GET,POST cron/settings/search_jobs
+core GET,POST dhcrelay/settings/search_dest
+core GET,POST dhcrelay/settings/search_relay
+core GET,POST diagnostics/lvtemplate/search_item
+core GET,POST dnsmasq/settings/search_boot
+core GET,POST dnsmasq/settings/search_domain
+core GET,POST dnsmasq/settings/search_host
+core GET,POST dnsmasq/settings/search_option
+core GET,POST dnsmasq/settings/search_range
+core GET,POST dnsmasq/settings/search_tag
+core GET,POST firewall/alias/export
+core GET,POST firewall/alias/search_item
+core GET,POST firewall/category/search_item $add_empty=0
+core GET,POST firewall/group/search_item
+core GET,POST firewall/npt/search_rule
+core GET,POST firewall/one_to_one/search_rule
+core GET,POST ids/settings/search_policy
+core GET,POST ids/settings/search_policy_rule
+core GET,POST ids/settings/search_user_rule
+core GET,POST interfaces/assignment/search_item
+core GET,POST interfaces/bridge_settings/search_item
+core GET,POST interfaces/gif_settings/search_item
+core GET,POST interfaces/gre_settings/search_item
+core GET,POST interfaces/lagg_settings/search_item
+core GET,POST interfaces/loopback_settings/search_item
+core GET,POST interfaces/neighbor_settings/search_item
+core GET,POST interfaces/vip_settings/search_item
+core GET,POST interfaces/vlan_settings/search_item
+core GET,POST interfaces/vxlan_settings/search_item
+core GET,POST interfaces/wireless_settings/search_item
+core GET,POST ipsec/connections/search_child
+core GET,POST ipsec/connections/search_connection
+core GET,POST ipsec/connections/search_local
+core GET,POST ipsec/connections/search_remote
+core GET,POST ipsec/key_pairs/search_item
+core GET,POST ipsec/manual_spd/search
+core GET,POST ipsec/pools/search
+core GET,POST ipsec/pre_shared_keys/search_item
+core GET,POST ipsec/vti/search
+core GET,POST kea/dhcpv4/search_option
+core GET,POST kea/dhcpv4/search_peer
+core GET,POST kea/dhcpv4/search_reservation
+core GET,POST kea/dhcpv4/search_subnet
+core GET,POST kea/dhcpv6/search_option
+core GET,POST kea/dhcpv6/search_pd_pool
+core GET,POST kea/dhcpv6/search_peer
+core GET,POST kea/dhcpv6/search_reservation
+core GET,POST kea/dhcpv6/search_subnet
+core GET,POST monit/settings/search_alert
+core GET,POST monit/settings/search_service
+core GET,POST monit/settings/search_test
+core GET,POST openvpn/client_overwrites/search
+core GET,POST openvpn/instances/search
+core GET,POST openvpn/instances/search_static_key
+core GET,POST radvd/settings/search_entry
+core GET,POST routes/routes/searchroute
+core GET,POST routing/group_settings/search
+core GET,POST syslog/settings/search_destinations
+core GET,POST trafficshaper/settings/search_pipes
+core GET,POST trafficshaper/settings/search_queues
+core GET,POST trafficshaper/settings/search_rules
+core GET,POST trust/ca/search
+core GET,POST trust/cert/search
+core GET,POST unbound/settings/search_acl
+core GET,POST unbound/settings/search_dnsbl
+core GET,POST unbound/settings/search_forward
+core GET,POST unbound/settings/search_host_alias
+core GET,POST unbound/settings/search_host_override
+core GET,POST wireguard/client/search_client
+core GET,POST wireguard/server/search_server
+core POST auth/group/add
+core POST auth/group/del $uuids
+core POST auth/group/set $uuid=null
+core POST auth/priv/set
+core POST auth/priv/set_item $id
+core POST auth/user/add
+core POST auth/user/add_api_key $username
+core POST auth/user/del $uuid
+core POST auth/user/del_api_key $id
+core POST auth/user/set $uuid=null
+core POST auth/user/upload
+core POST captiveportal/access/logoff $zoneid=0
+core POST captiveportal/access/logon $zoneid=0
+core POST captiveportal/service/reconfigure
+core POST captiveportal/service/restart
+core POST captiveportal/service/start
+core POST captiveportal/service/stop
+core POST captiveportal/session/connect $zoneid=0
+core POST captiveportal/session/disconnect $zoneid=''
+core POST captiveportal/settings/add_zone
+core POST captiveportal/settings/del_zone $uuid
+core POST captiveportal/settings/set
+core POST captiveportal/settings/set_zone $uuid
+core POST captiveportal/settings/toggle_zone $uuid,$enabled=null
+core POST captiveportal/template/del_template $uuid
+core POST captiveportal/template/save_template
+core POST captiveportal/template/set
+core POST captiveportal/voucher/drop_expired_vouchers $provider,$group
+core POST captiveportal/voucher/drop_voucher_group $provider,$group
+core POST captiveportal/voucher/expire_voucher $provider
+core POST captiveportal/voucher/generate_vouchers $provider
+core POST core/backup/delete_backup $backup
+core POST core/backup/revert_backup $backup
+core POST core/dashboard/restore_defaults
+core POST core/dashboard/save_widgets
+core POST core/defaults/factory_defaults
+core POST core/defaults/reset
+core POST core/firmware/audit
+core POST core/firmware/changelog $version
+core POST core/firmware/check
+core POST core/firmware/connection
+core POST core/firmware/details $pkg_name
+core POST core/firmware/health
+core POST core/firmware/install $pkg_name
+core POST core/firmware/license $pkg_name
+core POST core/firmware/lock $pkg_name
+core POST core/firmware/log $clear
+core POST core/firmware/poweroff
+core POST core/firmware/reboot
+core POST core/firmware/reinstall $pkg_name
+core POST core/firmware/remove $pkg_name
+core POST core/firmware/resyncPlugins
+core POST core/firmware/set
+core POST core/firmware/status
+core POST core/firmware/syncPlugins
+core POST core/firmware/unlock $pkg_name
+core POST core/firmware/update
+core POST core/firmware/upgrade
+core POST core/hasync/reconfigure
+core POST core/hasync/set
+core POST core/hasync_status/restart $service=null,$service_id=null
+core POST core/hasync_status/restart_all $service=null,$service_id=null
+core POST core/hasync_status/start $service=null,$service_id=null
+core POST core/hasync_status/stop $service=null,$service_id=null
+core POST core/initial_setup/abort
+core POST core/initial_setup/set
+core POST core/menu/set_favorite
+core POST core/service/restart $name,$id=''
+core POST core/service/start $name,$id=''
+core POST core/service/stop $name,$id=''
+core POST core/snapshots/activate $uuid
+core POST core/snapshots/add
+core POST core/snapshots/del $uuid
+core POST core/snapshots/set $uuid
+core POST core/system/dismiss_status
+core POST core/system/halt
+core POST core/system/reboot
+core POST core/tunables/add_item
+core POST core/tunables/del_item $uuid
+core POST core/tunables/reconfigure
+core POST core/tunables/reset
+core POST core/tunables/set
+core POST core/tunables/set_item $uuid
+core POST cron/service/reconfigure
+core POST cron/settings/add_job
+core POST cron/settings/del_job $uuid
+core POST cron/settings/set
+core POST cron/settings/set_job $uuid
+core POST cron/settings/toggle_job $uuid,$enabled=null
+core POST dhcrelay/service/reconfigure
+core POST dhcrelay/settings/add_dest
+core POST dhcrelay/settings/add_relay
+core POST dhcrelay/settings/del_dest $uuid
+core POST dhcrelay/settings/del_relay $uuid
+core POST dhcrelay/settings/set
+core POST dhcrelay/settings/set_dest $uuid
+core POST dhcrelay/settings/set_relay $uuid
+core POST dhcrelay/settings/toggle_relay $uuid,$enabled=null
+core POST diagnostics/dns_diagnostics/set
+core POST diagnostics/firewall/del_state $stateid,$creatorid
+core POST diagnostics/firewall/flush_sources
+core POST diagnostics/firewall/flush_states
+core POST diagnostics/firewall/kill_states
+core POST diagnostics/firewall/query_pf_top
+core POST diagnostics/firewall/query_states
+core POST diagnostics/interface/carp_status $status
+core POST diagnostics/interface/del_route
+core POST diagnostics/interface/flush_arp
+core POST diagnostics/lvtemplate/add_item
+core POST diagnostics/lvtemplate/del_item $uuid
+core POST diagnostics/lvtemplate/set
+core POST diagnostics/lvtemplate/set_item $uuid
+core POST diagnostics/netflow/reconfigure
+core POST diagnostics/netflow/reset
+core POST diagnostics/packet_capture/remove $jobid
+core POST diagnostics/packet_capture/set
+core POST diagnostics/packet_capture/start $jobid
+core POST diagnostics/packet_capture/stop $jobid
+core POST diagnostics/ping/remove $jobid
+core POST diagnostics/ping/set
+core POST diagnostics/ping/start $jobid
+core POST diagnostics/ping/stop $jobid
+core POST diagnostics/portprobe/set
+core POST diagnostics/systemhealth/del_r_r_d $report=null
+core POST diagnostics/systemhealth/reconfigure
+core POST diagnostics/systemhealth/set
+core POST diagnostics/traceroute/set
+core POST dnsmasq/service/reconfigure
+core POST dnsmasq/service/restart
+core POST dnsmasq/service/start
+core POST dnsmasq/service/stop
+core POST dnsmasq/settings/add_boot
+core POST dnsmasq/settings/add_domain
+core POST dnsmasq/settings/add_host
+core POST dnsmasq/settings/add_option
+core POST dnsmasq/settings/add_range
+core POST dnsmasq/settings/add_tag
+core POST dnsmasq/settings/del_boot $uuid
+core POST dnsmasq/settings/del_domain $uuid
+core POST dnsmasq/settings/del_host $uuid
+core POST dnsmasq/settings/del_option $uuid
+core POST dnsmasq/settings/del_range $uuid
+core POST dnsmasq/settings/del_tag $uuid
+core POST dnsmasq/settings/set
+core POST dnsmasq/settings/set_boot $uuid
+core POST dnsmasq/settings/set_domain $uuid
+core POST dnsmasq/settings/set_host $uuid
+core POST dnsmasq/settings/set_option $uuid
+core POST dnsmasq/settings/set_range $uuid
+core POST dnsmasq/settings/set_tag $uuid
+core POST dnsmasq/settings/upload_hosts
+core POST firewall/alias/add_item
+core POST firewall/alias/del_item $uuids
+core POST firewall/alias/import
+core POST firewall/alias/reconfigure
+core POST firewall/alias/set
+core POST firewall/alias/set_item $uuid
+core POST firewall/alias/toggle_item $uuid,$enabled=null
+core POST firewall/alias/update $action=null
+core POST firewall/alias_util/add $alias
+core POST firewall/alias_util/delete $alias
+core POST firewall/alias_util/find_references
+core POST firewall/alias_util/flush $alias
+core POST firewall/category/add_item
+core POST firewall/category/del_item $uuid
+core POST firewall/category/set
+core POST firewall/category/set_item $uuid
+core POST firewall/category/upload
+core POST firewall/d_nat/add_rule
+core POST firewall/d_nat/del_rule $uuid
+core POST firewall/d_nat/set_rule $uuid
+core POST firewall/d_nat/toggle_rule $uuid,$disabled=null
+core POST firewall/filter/add_rule
+core POST firewall/filter/del_rule $uuid
+core POST firewall/filter/flush_inspect_cache
+core POST firewall/filter/move_rule_before $selected_uuid,$target_uuid
+core POST firewall/filter/set_rule $uuid
+core POST firewall/filter/toggle_rule $uuid,$enabled=null
+core POST firewall/filter_base/apply
+core POST firewall/filter_base/set
+core POST firewall/group/add_item
+core POST firewall/group/del_item $uuid
+core POST firewall/group/reconfigure
+core POST firewall/group/set
+core POST firewall/group/set_item $uuid
+core POST firewall/migration/flush
+core POST firewall/migration/flush_outbound
+core POST firewall/npt/add_rule
+core POST firewall/npt/del_rule $uuid
+core POST firewall/npt/set_rule $uuid
+core POST firewall/npt/toggle_rule $uuid,$enabled=null
+core POST firewall/one_to_one/add_rule
+core POST firewall/one_to_one/del_rule $uuid
+core POST firewall/one_to_one/set_rule $uuid
+core POST firewall/one_to_one/toggle_rule $uuid,$enabled=null
+core POST firewall/source_nat/add_rule
+core POST firewall/source_nat/del_rule $uuid
+core POST firewall/source_nat/set
+core POST firewall/source_nat/set_rule $uuid
+core POST firewall/source_nat/toggle_rule $uuid,$enabled=null
+core POST hostdiscovery/service/reconfigure
+core POST hostdiscovery/service/restart
+core POST hostdiscovery/service/start
+core POST hostdiscovery/service/stop
+core POST hostdiscovery/settings/set
+core POST ids/service/drop_alert_log
+core POST ids/service/query_alerts
+core POST ids/service/reconfigure
+core POST ids/service/reload_rules
+core POST ids/service/restart
+core POST ids/service/start
+core POST ids/service/stop
+core POST ids/service/update_rules $wait=null
+core POST ids/settings/add_policy
+core POST ids/settings/add_policy_rule
+core POST ids/settings/add_user_rule
+core POST ids/settings/del_policy $uuid
+core POST ids/settings/del_policy_rule $uuid
+core POST ids/settings/del_user_rule $uuid
+core POST ids/settings/search_installed_rules
+core POST ids/settings/set
+core POST ids/settings/set_policy $uuid
+core POST ids/settings/set_policy_rule $uuid
+core POST ids/settings/set_rule $sid
+core POST ids/settings/set_ruleset $filename
+core POST ids/settings/set_rulesetproperties
+core POST ids/settings/set_user_rule $uuid
+core POST ids/settings/toggle_policy $uuid,$enabled=null
+core POST ids/settings/toggle_policy_rule $uuid,$enabled=null
+core POST ids/settings/toggle_rule $sids,$enabled=null
+core POST ids/settings/toggle_ruleset $filenames,$enabled=null
+core POST ids/settings/toggle_user_rule $uuid,$enabled=null
+core POST interfaces/assignment/add_item
+core POST interfaces/assignment/del_item $ifnames
+core POST interfaces/assignment/reconfigure
+core POST interfaces/assignment/set
+core POST interfaces/assignment/set_item $ifname
+core POST interfaces/bridge_settings/add_item
+core POST interfaces/bridge_settings/del_item $uuid
+core POST interfaces/bridge_settings/reconfigure
+core POST interfaces/bridge_settings/set
+core POST interfaces/bridge_settings/set_item $uuid
+core POST interfaces/gif_settings/add_item
+core POST interfaces/gif_settings/del_item $uuids
+core POST interfaces/gif_settings/reconfigure
+core POST interfaces/gif_settings/set
+core POST interfaces/gif_settings/set_item $uuid
+core POST interfaces/gre_settings/add_item
+core POST interfaces/gre_settings/del_item $uuids
+core POST interfaces/gre_settings/reconfigure
+core POST interfaces/gre_settings/set
+core POST interfaces/gre_settings/set_item $uuid
+core POST interfaces/lagg_settings/add_item
+core POST interfaces/lagg_settings/del_item $uuids
+core POST interfaces/lagg_settings/reconfigure
+core POST interfaces/lagg_settings/set
+core POST interfaces/lagg_settings/set_item $uuid
+core POST interfaces/loopback_settings/add_item
+core POST interfaces/loopback_settings/del_item $uuid
+core POST interfaces/loopback_settings/reconfigure
+core POST interfaces/loopback_settings/set
+core POST interfaces/loopback_settings/set_item $uuid
+core POST interfaces/neighbor_settings/add_item
+core POST interfaces/neighbor_settings/del_item $uuid
+core POST interfaces/neighbor_settings/reconfigure
+core POST interfaces/neighbor_settings/set
+core POST interfaces/neighbor_settings/set_item $uuid
+core POST interfaces/overview/reload_interface $identifier=null
+core POST interfaces/settings/reconfigure
+core POST interfaces/settings/set
+core POST interfaces/vip_settings/add_item
+core POST interfaces/vip_settings/del_item $uuids
+core POST interfaces/vip_settings/reconfigure
+core POST interfaces/vip_settings/set
+core POST interfaces/vip_settings/set_item $uuid
+core POST interfaces/vlan_settings/add_item
+core POST interfaces/vlan_settings/del_item $uuids
+core POST interfaces/vlan_settings/reconfigure
+core POST interfaces/vlan_settings/set
+core POST interfaces/vlan_settings/set_item $uuid
+core POST interfaces/vxlan_settings/add_item
+core POST interfaces/vxlan_settings/del_item $uuid
+core POST interfaces/vxlan_settings/reconfigure
+core POST interfaces/vxlan_settings/set
+core POST interfaces/vxlan_settings/set_item $uuid
+core POST interfaces/wireless_settings/add_item
+core POST interfaces/wireless_settings/del_item $uuids
+core POST interfaces/wireless_settings/reconfigure
+core POST interfaces/wireless_settings/set
+core POST interfaces/wireless_settings/set_item $uuid
+core POST ipsec/connections/add_child
+core POST ipsec/connections/add_connection
+core POST ipsec/connections/add_local
+core POST ipsec/connections/add_remote
+core POST ipsec/connections/del_child $uuid
+core POST ipsec/connections/del_connection $uuid
+core POST ipsec/connections/del_local $uuid
+core POST ipsec/connections/del_remote $uuid
+core POST ipsec/connections/set
+core POST ipsec/connections/set_child $uuid=null
+core POST ipsec/connections/set_connection $uuid=null
+core POST ipsec/connections/set_local $uuid=null
+core POST ipsec/connections/set_remote $uuid=null
+core POST ipsec/connections/toggle $enabled=null
+core POST ipsec/connections/toggle_child $uuid,$enabled=null
+core POST ipsec/connections/toggle_connection $uuid,$enabled=null
+core POST ipsec/connections/toggle_local $uuid,$enabled=null
+core POST ipsec/connections/toggle_remote $uuid,$enabled=null
+core POST ipsec/key_pairs/add_item
+core POST ipsec/key_pairs/del_item $uuid
+core POST ipsec/key_pairs/set
+core POST ipsec/key_pairs/set_item $uuid=null
+core POST ipsec/legacy_subsystem/apply_config
+core POST ipsec/manual_spd/add
+core POST ipsec/manual_spd/del $uuid
+core POST ipsec/manual_spd/set $uuid=null
+core POST ipsec/manual_spd/toggle $uuid,$enabled=null
+core POST ipsec/pools/add
+core POST ipsec/pools/del $uuid
+core POST ipsec/pools/set $uuid=null
+core POST ipsec/pools/toggle $uuid,$enabled=null
+core POST ipsec/pre_shared_keys/add_item
+core POST ipsec/pre_shared_keys/del_item $uuid
+core POST ipsec/pre_shared_keys/set
+core POST ipsec/pre_shared_keys/set_item $uuid=null
+core POST ipsec/sad/delete $id
+core POST ipsec/service/reconfigure
+core POST ipsec/service/restart
+core POST ipsec/service/start
+core POST ipsec/service/stop
+core POST ipsec/sessions/connect $id
+core POST ipsec/sessions/disconnect $id
+core POST ipsec/settings/set
+core POST ipsec/spd/delete $id
+core POST ipsec/tunnel/del_phase1 $ikeid
+core POST ipsec/tunnel/del_phase2 $seqid
+core POST ipsec/tunnel/toggle $enabled=null
+core POST ipsec/tunnel/toggle_phase1 $ikeid,$enabled=null
+core POST ipsec/tunnel/toggle_phase2 $seqid,$enabled=null
+core POST ipsec/vti/add
+core POST ipsec/vti/del $uuid
+core POST ipsec/vti/set $uuid=null
+core POST ipsec/vti/toggle $uuid,$enabled=null
+core POST kea/ctrl_agent/set
+core POST kea/ddns/set
+core POST kea/dhcpv4/add_option
+core POST kea/dhcpv4/add_peer
+core POST kea/dhcpv4/add_reservation
+core POST kea/dhcpv4/add_subnet
+core POST kea/dhcpv4/del_option $uuid
+core POST kea/dhcpv4/del_peer $uuid
+core POST kea/dhcpv4/del_reservation $uuid
+core POST kea/dhcpv4/del_subnet $uuid
+core POST kea/dhcpv4/set
+core POST kea/dhcpv4/set_option $uuid
+core POST kea/dhcpv4/set_peer $uuid
+core POST kea/dhcpv4/set_reservation $uuid
+core POST kea/dhcpv4/set_subnet $uuid
+core POST kea/dhcpv4/upload_reservations
+core POST kea/dhcpv6/add_option
+core POST kea/dhcpv6/add_pd_pool
+core POST kea/dhcpv6/add_peer
+core POST kea/dhcpv6/add_reservation
+core POST kea/dhcpv6/add_subnet
+core POST kea/dhcpv6/del_option $uuid
+core POST kea/dhcpv6/del_pd_pool $uuid
+core POST kea/dhcpv6/del_peer $uuid
+core POST kea/dhcpv6/del_reservation $uuid
+core POST kea/dhcpv6/del_subnet $uuid
+core POST kea/dhcpv6/set
+core POST kea/dhcpv6/set_option $uuid
+core POST kea/dhcpv6/set_pd_pool $uuid
+core POST kea/dhcpv6/set_peer $uuid
+core POST kea/dhcpv6/set_reservation $uuid
+core POST kea/dhcpv6/set_subnet $uuid
+core POST kea/dhcpv6/upload_reservations
+core POST kea/leases/del_lease $ips=null
+core POST kea/service/reconfigure
+core POST kea/service/restart
+core POST kea/service/start
+core POST kea/service/stop
+core POST monit/service/reconfigure
+core POST monit/service/restart
+core POST monit/service/start
+core POST monit/service/stop
+core POST monit/settings/add_alert
+core POST monit/settings/add_service
+core POST monit/settings/add_test
+core POST monit/settings/del_alert $uuid
+core POST monit/settings/del_service $uuid
+core POST monit/settings/del_test $uuid
+core POST monit/settings/set
+core POST monit/settings/set_alert $uuid
+core POST monit/settings/set_service $uuid
+core POST monit/settings/set_test $uuid
+core POST monit/settings/toggle_alert $uuid,$enabled=null
+core POST monit/settings/toggle_service $uuid,$enabled=null
+core POST openvpn/client_overwrites/add
+core POST openvpn/client_overwrites/del $uuid
+core POST openvpn/client_overwrites/set $uuid=null
+core POST openvpn/client_overwrites/toggle $uuid,$enabled=null
+core POST openvpn/export/download $vpnid,$certref=null
+core POST openvpn/export/store_presets $vpnid
+core POST openvpn/export/validate_presets $vpnid
+core POST openvpn/instances/add
+core POST openvpn/instances/add_static_key
+core POST openvpn/instances/del $uuid
+core POST openvpn/instances/del_static_key $uuid
+core POST openvpn/instances/set $uuid=null
+core POST openvpn/instances/set_static_key $uuid=null
+core POST openvpn/instances/toggle $uuid,$enabled=null
+core POST openvpn/service/kill_session
+core POST openvpn/service/reconfigure
+core POST openvpn/service/restart_service $id=null
+core POST openvpn/service/start_service $id=null
+core POST openvpn/service/stop_service $id=null
+core POST radvd/service/reconfigure
+core POST radvd/service/restart
+core POST radvd/service/start
+core POST radvd/service/stop
+core POST radvd/settings/add_entry
+core POST radvd/settings/del_entry $uuid
+core POST radvd/settings/set
+core POST radvd/settings/set_entry $uuid
+core POST radvd/settings/toggle_entry $uuid,$enabled=null
+core POST routes/routes/addroute
+core POST routes/routes/delroute $uuid
+core POST routes/routes/reconfigure
+core POST routes/routes/set
+core POST routes/routes/setroute $uuid
+core POST routes/routes/toggleroute $uuid,$enabled=null
+core POST routing/group_settings/add
+core POST routing/group_settings/del $uuids
+core POST routing/group_settings/reconfigure
+core POST routing/group_settings/set $uuid=null
+core POST routing/settings/add_gateway
+core POST routing/settings/del_gateway $uuid
+core POST routing/settings/reconfigure
+core POST routing/settings/set
+core POST routing/settings/set_gateway $uuid
+core POST routing/settings/toggle_gateway $uuid,$enabled=null
+core POST syslog/service/reconfigure
+core POST syslog/service/reset
+core POST syslog/service/restart
+core POST syslog/service/start
+core POST syslog/service/stop
+core POST syslog/settings/add_destination
+core POST syslog/settings/del_destination $uuid
+core POST syslog/settings/set
+core POST syslog/settings/set_destination $uuid
+core POST syslog/settings/toggle_destination $uuid,$enabled=null
+core POST trafficshaper/service/flushreload
+core POST trafficshaper/service/reconfigure
+core POST trafficshaper/settings/add_pipe
+core POST trafficshaper/settings/add_queue
+core POST trafficshaper/settings/add_rule
+core POST trafficshaper/settings/del_pipe $uuid
+core POST trafficshaper/settings/del_queue $uuid
+core POST trafficshaper/settings/del_rule $uuid
+core POST trafficshaper/settings/set
+core POST trafficshaper/settings/set_pipe $uuid
+core POST trafficshaper/settings/set_queue $uuid
+core POST trafficshaper/settings/set_rule $uuid
+core POST trafficshaper/settings/toggle_pipe $uuid,$enabled=null
+core POST trafficshaper/settings/toggle_queue $uuid,$enabled=null
+core POST trafficshaper/settings/toggle_rule $uuid,$enabled=null
+core POST trafficshaper/settings/upload_pipes
+core POST trafficshaper/settings/upload_queues
+core POST trust/ca/add
+core POST trust/ca/del $uuid
+core POST trust/ca/generate_file $uuid=null,$type=crt
+core POST trust/ca/set $uuid=null
+core POST trust/cert/add
+core POST trust/cert/del $uuid
+core POST trust/cert/generate_file $uuid=null,$type=crt
+core POST trust/cert/set $uuid=null
+core POST trust/crl/del $caref
+core POST trust/crl/set $caref
+core POST trust/settings/reconfigure
+core POST trust/settings/set
+core POST unbound/diagnostics/test_blocklist
+core POST unbound/overview/reset
+core POST unbound/service/dnsbl
+core POST unbound/service/reconfigure
+core POST unbound/service/reconfigure_general
+core POST unbound/service/restart
+core POST unbound/service/start
+core POST unbound/service/stop
+core POST unbound/settings/add_acl
+core POST unbound/settings/add_dnsbl
+core POST unbound/settings/add_forward
+core POST unbound/settings/add_host_alias
+core POST unbound/settings/add_host_override
+core POST unbound/settings/del_acl $uuid
+core POST unbound/settings/del_dnsbl $uuid
+core POST unbound/settings/del_forward $uuid
+core POST unbound/settings/del_host_alias $uuid
+core POST unbound/settings/del_host_override $uuid
+core POST unbound/settings/set
+core POST unbound/settings/set_acl $uuid
+core POST unbound/settings/set_dnsbl $uuid
+core POST unbound/settings/set_forward $uuid
+core POST unbound/settings/set_host_alias $uuid
+core POST unbound/settings/set_host_override $uuid
+core POST unbound/settings/toggle_acl $uuid,$enabled=null
+core POST unbound/settings/toggle_dnsbl $uuid,$enabled=null
+core POST unbound/settings/toggle_forward $uuid,$enabled=null
+core POST unbound/settings/toggle_host_alias $uuid,$enabled=null
+core POST unbound/settings/toggle_host_override $uuid,$enabled=null
+core POST unbound/settings/update_blocklist
+core POST wireguard/client/add_client_builder
+core POST wireguard/client/del_client $uuid
+core POST wireguard/client/set
+core POST wireguard/client/set_client $uuid
+core POST wireguard/client/toggle_client $uuid
+core POST wireguard/general/set
+core POST wireguard/server/add_server $uuid=null
+core POST wireguard/server/del_server $uuid
+core POST wireguard/server/set
+core POST wireguard/server/set_server $uuid=null
+core POST wireguard/server/toggle_server $uuid
+core POST wireguard/service/reconfigure
+core POST wireguard/service/restart
+core POST wireguard/service/start
+core POST wireguard/service/stop
+plugins GET acmeclient/accounts/get $uuid=null
+plugins GET acmeclient/actions/get $uuid=null
+plugins GET acmeclient/actions/sftp_get_identity
+plugins GET acmeclient/actions/sftp_test_connection
+plugins GET acmeclient/actions/ssh_get_identity
+plugins GET acmeclient/actions/ssh_test_connection
+plugins GET acmeclient/certificates/automation $uuid
+plugins GET acmeclient/certificates/get $uuid=null
+plugins GET acmeclient/certificates/import $uuid
+plugins GET acmeclient/certificates/removekey $uuid
+plugins GET acmeclient/service/configtest
+plugins GET acmeclient/service/reset
+plugins GET acmeclient/service/signallcerts
+plugins GET acmeclient/service/status
+plugins GET acmeclient/settings/get
+plugins GET acmeclient/settings/get_bind_plugin_status
+plugins GET acmeclient/settings/get_gcloud_plugin_status
+plugins GET acmeclient/validations/get $uuid=null
+plugins GET apcupsd/service/get_ups_status
+plugins GET apcupsd/service/status
+plugins GET apcupsd/settings/get
+plugins GET beats/service/status
+plugins GET beats/settings/get
+plugins GET bind/acl/get
+plugins GET bind/acl/get_acl $uuid=null
+plugins GET bind/dnsbl/get
+plugins GET bind/domain/get
+plugins GET bind/domain/get_domain $uuid=null
+plugins GET bind/domain/search_master_domain
+plugins GET bind/domain/search_slave_domain
+plugins GET bind/general/get
+plugins GET bind/general/zoneshow $zonename=null
+plugins GET bind/general/zonetest $zonename=null
+plugins GET bind/record/get
+plugins GET bind/record/get_record $uuid=null
+plugins GET bind/service/dnsbl
+plugins GET bind/service/status
+plugins GET caddy/diagnostics/caddyfile
+plugins GET caddy/diagnostics/config
+plugins GET caddy/diagnostics/get
+plugins GET caddy/general/get
+plugins GET caddy/reverse_proxy/get
+plugins GET caddy/reverse_proxy/get_access_list $uuid=null
+plugins GET caddy/reverse_proxy/get_all_reverse_domains
+plugins GET caddy/reverse_proxy/get_basic_auth $uuid=null
+plugins GET caddy/reverse_proxy/get_handle $uuid=null
+plugins GET caddy/reverse_proxy/get_header $uuid=null
+plugins GET caddy/reverse_proxy/get_layer4 $uuid=null
+plugins GET caddy/reverse_proxy/get_layer4_openvpn $uuid=null
+plugins GET caddy/reverse_proxy/get_reverse_proxy $uuid=null
+plugins GET caddy/reverse_proxy/get_subdomain $uuid=null
+plugins GET caddy/service/status
+plugins GET chrony/general/get
+plugins GET chrony/service/chronyauthdata
+plugins GET chrony/service/chronysources
+plugins GET chrony/service/chronysourcestats
+plugins GET chrony/service/chronytracking
+plugins GET chrony/service/status
+plugins GET cicap/antivirus/get
+plugins GET cicap/general/get
+plugins GET cicap/service/checkclamav
+plugins GET cicap/service/status
+plugins GET clamav/general/get
+plugins GET clamav/service/status
+plugins GET clamav/service/version
+plugins GET clamav/url/get
+plugins GET clamav/url/get_url $uuid=null
+plugins GET cloudflared/service/status
+plugins GET cloudflared/settings/get
+plugins GET collectd/general/get
+plugins GET collectd/service/status
+plugins GET crowdsec/alerts/search
+plugins GET crowdsec/appsecconfigs/search
+plugins GET crowdsec/appsecrules/search
+plugins GET crowdsec/bouncers/search
+plugins GET crowdsec/collections/search
+plugins GET crowdsec/decisions/search
+plugins GET crowdsec/general/get
+plugins GET crowdsec/machines/search
+plugins GET crowdsec/parsers/search
+plugins GET crowdsec/postoverflows/search
+plugins GET crowdsec/scenarios/search
+plugins GET crowdsec/service/reconfigure
+plugins GET crowdsec/service/status
+plugins GET crowdsec/version/get
+plugins GET dechw/info/power_status
+plugins GET dhcpv4/leases/search_lease
+plugins GET dhcpv4/service/status
+plugins GET dhcpv6/leases/search_lease
+plugins GET dhcpv6/leases/search_prefix
+plugins GET dhcpv6/service/status
+plugins GET diagnostics/proofpoint_et/status
+plugins GET dmidecode/service/get
+plugins GET dnscryptproxy/cloak/get
+plugins GET dnscryptproxy/cloak/get_cloak $uuid=null
+plugins GET dnscryptproxy/dnsbl/get
+plugins GET dnscryptproxy/forward/get
+plugins GET dnscryptproxy/forward/get_forward $uuid=null
+plugins GET dnscryptproxy/general/get
+plugins GET dnscryptproxy/server/get
+plugins GET dnscryptproxy/server/get_server $uuid=null
+plugins GET dnscryptproxy/service/dnsbl
+plugins GET dnscryptproxy/service/status
+plugins GET dnscryptproxy/whitelist/get
+plugins GET dnscryptproxy/whitelist/get_whitelist $uuid=null
+plugins GET dyndns/accounts/get
+plugins GET dyndns/accounts/get_item $uuid=null
+plugins GET dyndns/service/status
+plugins GET dyndns/settings/get
+plugins GET freeradius/avpair/get
+plugins GET freeradius/avpair/get_avpair $uuid=null
+plugins GET freeradius/client/get
+plugins GET freeradius/client/get_client $uuid=null
+plugins GET freeradius/client/search_client
+plugins GET freeradius/client/toggle_client $uuid
+plugins GET freeradius/dhcp/get
+plugins GET freeradius/dhcp/get_dhcp $uuid=null
+plugins GET freeradius/eap/get
+plugins GET freeradius/general/get
+plugins GET freeradius/ldap/get
+plugins GET freeradius/ldapgroup/get
+plugins GET freeradius/ldapgroup/get_ldapgroup $uuid=null
+plugins GET freeradius/ldapgroup/search_ldapgroup
+plugins GET freeradius/ldapgroup/toggle_ldapgroup $uuid
+plugins GET freeradius/lease/get
+plugins GET freeradius/lease/get_lease $uuid=null
+plugins GET freeradius/proxy/get
+plugins GET freeradius/proxy/get_homeserver $uuid=null
+plugins GET freeradius/proxy/get_homeserverpool $uuid=null
+plugins GET freeradius/proxy/get_realm $uuid=null
+plugins GET freeradius/proxy/search_homeserver
+plugins GET freeradius/proxy/search_homeserverpool
+plugins GET freeradius/proxy/search_realm
+plugins GET freeradius/proxy/toggle_homeserver $uuid
+plugins GET freeradius/proxy/toggle_homeserverpool $uuid
+plugins GET freeradius/proxy/toggle_realm $uuid
+plugins GET freeradius/service/status
+plugins GET freeradius/user/get
+plugins GET freeradius/user/get_user $uuid=null
+plugins GET freeradius/user/search_user
+plugins GET freeradius/user/toggle_user $uuid
+plugins GET ftpproxy/service/config
+plugins GET ftpproxy/service/reload
+plugins GET ftpproxy/service/restart $uuid
+plugins GET ftpproxy/service/start $uuid
+plugins GET ftpproxy/service/status $uuid
+plugins GET ftpproxy/service/stop $uuid
+plugins GET ftpproxy/settings/get_proxy $uuid=null
+plugins GET ftpproxy/settings/search_proxy
+plugins GET gridexample/service/reconfigure
+plugins GET gridexample/settings/get
+plugins GET gridexample/settings/get_item $uuid=null
+plugins GET haproxy/export/config
+plugins GET haproxy/export/diff
+plugins GET haproxy/export/download $type
+plugins GET haproxy/maintenance/cert_actions
+plugins GET haproxy/maintenance/cert_diff
+plugins GET haproxy/maintenance/cert_sync
+plugins GET haproxy/maintenance/cert_sync_bulk
+plugins GET haproxy/maintenance/get
+plugins GET haproxy/maintenance/search_certificate_diff
+plugins GET haproxy/maintenance/search_server
+plugins GET haproxy/maintenance/server_state
+plugins GET haproxy/maintenance/server_state_bulk
+plugins GET haproxy/maintenance/server_weight
+plugins GET haproxy/maintenance/server_weight_bulk
+plugins GET haproxy/service/configtest
+plugins GET haproxy/service/status
+plugins GET haproxy/settings/get
+plugins GET haproxy/settings/get_acl $uuid=null
+plugins GET haproxy/settings/get_action $uuid=null
+plugins GET haproxy/settings/get_backend $uuid=null
+plugins GET haproxy/settings/get_cpu $uuid=null
+plugins GET haproxy/settings/get_errorfile $uuid=null
+plugins GET haproxy/settings/get_fcgi $uuid=null
+plugins GET haproxy/settings/get_frontend $uuid=null
+plugins GET haproxy/settings/get_group $uuid=null
+plugins GET haproxy/settings/get_healthcheck $uuid=null
+plugins GET haproxy/settings/get_lua $uuid=null
+plugins GET haproxy/settings/get_mapfile $uuid=null
+plugins GET haproxy/settings/get_server $uuid=null
+plugins GET haproxy/settings/get_user $uuid=null
+plugins GET haproxy/settings/getmailer $uuid=null
+plugins GET haproxy/settings/getresolver $uuid=null
+plugins GET haproxy/statistics/counters
+plugins GET haproxy/statistics/info
+plugins GET haproxy/statistics/tables
+plugins GET helloworld/settings/get
+plugins GET hwprobe/general/get
+plugins GET hwprobe/service/report
+plugins GET hwprobe/service/status
+plugins GET iperf/client/get
+plugins GET iperf/client/remove $jobid
+plugins GET iperf/client/search_jobs
+plugins GET iperf/client/start $jobid
+plugins GET iperf/client/stop $jobid
+plugins GET iperf/client/view $jobid
+plugins GET iperf/instance/get
+plugins GET iperf/instance/remove $jobId
+plugins GET iperf/instance/search_jobs
+plugins GET iperf/instance/start $jobId
+plugins GET iperf/instance/stop $jobId
+plugins GET iperf/instance/view $jobId
+plugins GET lldpd/general/get
+plugins GET lldpd/service/neighbor
+plugins GET lldpd/service/status
+plugins GET maltrail/general/get
+plugins GET maltrail/sensor/get
+plugins GET maltrail/server/get
+plugins GET maltrail/serverservice/status
+plugins GET maltrail/service/status
+plugins GET mdnsrepeater/service/status
+plugins GET mdnsrepeater/settings/get
+plugins GET muninnode/general/get
+plugins GET muninnode/service/status
+plugins GET ndpproxy/general/get
+plugins GET ndpproxy/general/get_alias $uuid=null
+plugins GET ndpproxy/service/status
+plugins GET ndproxy/general/get
+plugins GET ndproxy/service/status
+plugins GET netbird/authentication/down
+plugins GET netbird/authentication/get
+plugins GET netbird/authentication/up
+plugins GET netbird/service/status
+plugins GET netbird/settings/get
+plugins GET netbird/settings/sync
+plugins GET netbird/status/get
+plugins GET netbird/status/status
+plugins GET netdata/general/get
+plugins GET netdata/service/status
+plugins GET netflector/service/status
+plugins GET netflector/settings/get
+plugins GET netflector/settings/get_reflector $uuid=null
+plugins GET netsnmp/general/get
+plugins GET netsnmp/service/status
+plugins GET netsnmp/user/get
+plugins GET netsnmp/user/get_user $uuid=null
+plugins GET nginx/bans/get
+plugins GET nginx/logs/accesses $uuid=null,$fileno=null,$page=0,$perPage=0,$query=''
+plugins GET nginx/logs/errors $uuid=null,$fileno=null,$page=0,$perPage=0,$query=''
+plugins GET nginx/logs/streamaccesses $uuid=null,$fileno=null,$page=0,$perPage=0,$query=''
+plugins GET nginx/logs/streamerrors $uuid=null,$fileno=null,$page=0,$perPage=0,$query=''
+plugins GET nginx/logs/tls_handshakes
+plugins GET nginx/service/status
+plugins GET nginx/service/stop
+plugins GET nginx/service/vts
+plugins GET nginx/settings/get
+plugins GET nginx/settings/getcache_path $uuid=null
+plugins GET nginx/settings/getcredential $uuid=null
+plugins GET nginx/settings/getcustompolicy $uuid=null
+plugins GET nginx/settings/geterrorpage $uuid=null
+plugins GET nginx/settings/gethttprewrite $uuid=null
+plugins GET nginx/settings/gethttpserver $uuid=null
+plugins GET nginx/settings/getipacl $uuid=null
+plugins GET nginx/settings/getlimit_request_connection $uuid=null
+plugins GET nginx/settings/getlimit_zone $uuid=null
+plugins GET nginx/settings/getlocation $uuid=null
+plugins GET nginx/settings/getnaxsirule $uuid=null
+plugins GET nginx/settings/getproxy_cache_valid $uuid=null
+plugins GET nginx/settings/getresolver $uuid=null
+plugins GET nginx/settings/getsecurity_header $uuid=null
+plugins GET nginx/settings/getsnifwd $uuid=null
+plugins GET nginx/settings/getstreamserver $uuid=null
+plugins GET nginx/settings/getsyslog_target $uuid=null
+plugins GET nginx/settings/gettls_fingerprint $uuid=null
+plugins GET nginx/settings/getupstream $uuid=null
+plugins GET nginx/settings/getupstreamserver $uuid=null
+plugins GET nginx/settings/getuserlist $uuid=null
+plugins GET nginx/settings/showconfig
+plugins GET nginx/settings/testconfig
+plugins GET nodeexporter/general/get
+plugins GET nodeexporter/service/status
+plugins GET nrpe/command/get
+plugins GET nrpe/command/get_command $uuid=null
+plugins GET nrpe/general/get
+plugins GET nrpe/service/status
+plugins GET ntopng/general/get
+plugins GET ntopng/service/checkredis
+plugins GET ntopng/service/status
+plugins GET nut/diagnostics/upsstatus
+plugins GET nut/service/status
+plugins GET nut/settings/get
+plugins GET openconnect/general/get
+plugins GET openconnect/service/status
+plugins GET postfix/address/get
+plugins GET postfix/address/get_address $uuid=null
+plugins GET postfix/antispam/get
+plugins GET postfix/domain/get
+plugins GET postfix/domain/get_domain $uuid=null
+plugins GET postfix/general/get
+plugins GET postfix/headerchecks/get
+plugins GET postfix/headerchecks/get_headercheck $uuid=null
+plugins GET postfix/recipient/get
+plugins GET postfix/recipient/get_recipient $uuid=null
+plugins GET postfix/recipientbcc/get
+plugins GET postfix/recipientbcc/get_recipientbcc $uuid=null
+plugins GET postfix/sender/get
+plugins GET postfix/sender/get_sender $uuid=null
+plugins GET postfix/senderbcc/get
+plugins GET postfix/senderbcc/get_senderbcc $uuid=null
+plugins GET postfix/sendercanonical/get
+plugins GET postfix/sendercanonical/get_sendercanonical $uuid=null
+plugins GET postfix/service/checkrspamd
+plugins GET postfix/service/status
+plugins GET proxy/acl/get
+plugins GET proxy/acl/get_custom_policy $uuid=null
+plugins GET proxy/acl/get_policy $uuid=null
+plugins GET proxy/service/restart
+plugins GET proxy/service/start
+plugins GET proxy/service/status
+plugins GET proxy/settings/get
+plugins GET proxy/settings/get_pac_match $uuid=null
+plugins GET proxy/settings/get_pac_proxy $uuid=null
+plugins GET proxy/settings/get_pac_rule $uuid=null
+plugins GET proxy/settings/get_remote_blacklist $uuid=null
+plugins GET proxy/settings/search_remote_blacklists
+plugins GET proxy/template/get
+plugins GET proxysso/service/deletekeytab
+plugins GET proxysso/service/get_check_list
+plugins GET proxysso/service/showkeytab
+plugins GET proxysso/settings/get
+plugins GET puppetagent/service/status
+plugins GET puppetagent/settings/get
+plugins GET qemuguestagent/service/status
+plugins GET qemuguestagent/settings/get
+plugins GET qfeeds/settings/get
+plugins GET qfeeds/settings/reconfigure
+plugins GET qfeeds/settings/search_events
+plugins GET qfeeds/settings/search_feeds
+plugins GET qfeeds/settings/stats
+plugins GET quagga/bfd/get
+plugins GET quagga/bfd/get_neighbor $uuid=null
+plugins GET quagga/bgp/get_aspath $uuid=null
+plugins GET quagga/bgp/get_communitylist $uuid=null
+plugins GET quagga/bgp/get_neighbor $uuid=null
+plugins GET quagga/bgp/get_peergroup $uuid=null
+plugins GET quagga/bgp/get_prefixlist $uuid=null
+plugins GET quagga/bgp/get_redistribution $uuid=null
+plugins GET quagga/bgp/get_routemap $uuid=null
+plugins GET quagga/diagnostics/bfdcounters
+plugins GET quagga/diagnostics/bfdneighbors
+plugins GET quagga/diagnostics/bfdstaticroute
+plugins GET quagga/diagnostics/bfdsummary
+plugins GET quagga/diagnostics/bgpneighbors
+plugins GET quagga/diagnostics/bgpsummary
+plugins GET quagga/diagnostics/generalrunningconfig
+plugins GET quagga/diagnostics/ospfdatabase
+plugins GET quagga/diagnostics/ospfinterface
+plugins GET quagga/diagnostics/ospfoverview
+plugins GET quagga/diagnostics/ospfv3interface
+plugins GET quagga/diagnostics/ospfv3overview
+plugins GET quagga/diagnostics/search_bgproute4
+plugins GET quagga/diagnostics/search_bgproute6
+plugins GET quagga/diagnostics/search_generalroute4
+plugins GET quagga/diagnostics/search_generalroute6
+plugins GET quagga/diagnostics/search_ospfneighbor
+plugins GET quagga/diagnostics/search_ospfroute
+plugins GET quagga/diagnostics/search_ospfv3database
+plugins GET quagga/diagnostics/search_ospfv3route $format=json
+plugins GET quagga/general/get
+plugins GET quagga/ospf6settings/get_area $uuid=null
+plugins GET quagga/ospf6settings/get_interface $uuid=null
+plugins GET quagga/ospf6settings/get_prefixlist $uuid=null
+plugins GET quagga/ospf6settings/get_redistribution $uuid=null
+plugins GET quagga/ospf6settings/get_routemap $uuid=null
+plugins GET quagga/ospfsettings/get_area $uuid=null
+plugins GET quagga/ospfsettings/get_interface $uuid=null
+plugins GET quagga/ospfsettings/get_neighbor $uuid=null
+plugins GET quagga/ospfsettings/get_network $uuid=null
+plugins GET quagga/ospfsettings/get_prefixlist $uuid=null
+plugins GET quagga/ospfsettings/get_redistribution $uuid=null
+plugins GET quagga/ospfsettings/get_routemap $uuid=null
+plugins GET quagga/rip/get
+plugins GET quagga/service/status
+plugins GET quagga/static/get
+plugins GET quagga/static/get_route $uuid=null
+plugins GET radsecproxy/clients/get
+plugins GET radsecproxy/clients/get_item $uuid=null
+plugins GET radsecproxy/general/get
+plugins GET radsecproxy/realms/get
+plugins GET radsecproxy/realms/get_item $uuid=null
+plugins GET radsecproxy/rewrites/get
+plugins GET radsecproxy/rewrites/get_item $uuid=null
+plugins GET radsecproxy/servers/get
+plugins GET radsecproxy/servers/get_item $uuid=null
+plugins GET radsecproxy/service/status
+plugins GET radsecproxy/tls/get
+plugins GET radsecproxy/tls/get_item $uuid=null
+plugins GET redis/service/resetdb
+plugins GET redis/service/status
+plugins GET redis/settings/get
+plugins GET relayd/service/status
+plugins GET relayd/settings/del $nodeType=null,$uuid=null
+plugins GET relayd/settings/dirty
+plugins GET relayd/settings/get $nodeType=null,$uuid=null
+plugins GET relayd/status/sum $wait=0
+plugins GET rspamd/service/status
+plugins GET rspamd/settings/get
+plugins GET shadowsocks/general/get
+plugins GET shadowsocks/local/get
+plugins GET shadowsocks/localservice/status
+plugins GET shadowsocks/service/status
+plugins GET siproxd/domain/get
+plugins GET siproxd/domain/get_domain $uuid=null
+plugins GET siproxd/domain/search_domain
+plugins GET siproxd/domain/toggle_domain $uuid
+plugins GET siproxd/general/get
+plugins GET siproxd/service/showregistrations
+plugins GET siproxd/service/status
+plugins GET siproxd/user/get
+plugins GET siproxd/user/get_user $uuid=null
+plugins GET siproxd/user/search_user
+plugins GET siproxd/user/toggle_user $uuid
+plugins GET softether/general/get
+plugins GET softether/service/status
+plugins GET sslh/service/status
+plugins GET sslh/settings/get
+plugins GET sslh/settings/index
+plugins GET stunnel/service/status
+plugins GET stunnel/services/get
+plugins GET stunnel/services/get_item $uuid=null
+plugins GET tailscale/authentication/get
+plugins GET tailscale/service/status
+plugins GET tailscale/settings/get
+plugins GET tailscale/settings/get_subnet $uuid=null
+plugins GET tailscale/settings/reload
+plugins GET tailscale/status/get
+plugins GET tailscale/status/ip
+plugins GET tailscale/status/net
+plugins GET tailscale/status/status
+plugins GET tayga/general/get
+plugins GET tayga/mapping/get
+plugins GET tayga/mapping/get_staticmapping $uuid=null
+plugins GET tayga/service/status
+plugins GET telegraf/general/get
+plugins GET telegraf/input/get
+plugins GET telegraf/key/get
+plugins GET telegraf/key/get_key $uuid=null
+plugins GET telegraf/output/get
+plugins GET telegraf/service/status
+plugins GET tftp/general/get
+plugins GET tftp/service/status
+plugins GET tinc/settings/get
+plugins GET tinc/settings/get_host $uuid=null
+plugins GET tinc/settings/get_network $uuid=null
+plugins GET tinc/settings/search_host
+plugins GET tinc/settings/search_network
+plugins GET tor/exitacl/get
+plugins GET tor/exitacl/getacl $uuid=null
+plugins GET tor/general/get
+plugins GET tor/general/gethidservauth $uuid=null
+plugins GET tor/hiddenservice/get
+plugins GET tor/hiddenservice/getservice $uuid=null
+plugins GET tor/hiddenserviceacl/get
+plugins GET tor/hiddenserviceacl/getacl $uuid=null
+plugins GET tor/relay/get
+plugins GET tor/service/circuits
+plugins GET tor/service/get_hidden_services
+plugins GET tor/service/status
+plugins GET tor/service/streams
+plugins GET tor/socksacl/get
+plugins GET tor/socksacl/getacl $uuid=null
+plugins GET turnserver/service/status
+plugins GET turnserver/settings/get
+plugins GET udpbroadcastrelay/service/config
+plugins GET udpbroadcastrelay/service/get
+plugins GET udpbroadcastrelay/service/reload
+plugins GET udpbroadcastrelay/service/restart $uuid
+plugins GET udpbroadcastrelay/service/start $uuid
+plugins GET udpbroadcastrelay/service/status $uuid
+plugins GET udpbroadcastrelay/service/stop $uuid
+plugins GET udpbroadcastrelay/settings/get
+plugins GET udpbroadcastrelay/settings/get_relay $uuid=null
+plugins GET udpbroadcastrelay/settings/search_relay
+plugins GET vnstat/general/get
+plugins GET vnstat/service/daily
+plugins GET vnstat/service/get_json_data
+plugins GET vnstat/service/hourly
+plugins GET vnstat/service/interface_list
+plugins GET vnstat/service/monthly
+plugins GET vnstat/service/resetdb
+plugins GET vnstat/service/status
+plugins GET vnstat/service/yearly
+plugins GET wazuhagent/service/status
+plugins GET wazuhagent/settings/get
+plugins GET wol/wol/get
+plugins GET wol/wol/get_host $uuid=null
+plugins GET wol/wol/getwake
+plugins GET zabbixagent/service/status
+plugins GET zabbixagent/settings/get
+plugins GET zabbixagent/settings/get_alias $uuid=null
+plugins GET zabbixagent/settings/get_userparameter $uuid=null
+plugins GET zabbixproxy/general/get
+plugins GET zabbixproxy/service/status
+plugins GET zerotier/network/get $uuid=null
+plugins GET zerotier/network/info $uuid=null
+plugins GET zerotier/network/search
+plugins GET zerotier/settings/get
+plugins GET zerotier/settings/status
+plugins GET,POST acmeclient/accounts/search
+plugins GET,POST acmeclient/actions/search
+plugins GET,POST acmeclient/certificates/search
+plugins GET,POST acmeclient/validations/search
+plugins GET,POST bind/acl/search_acl
+plugins GET,POST bind/domain/search_forward_domain
+plugins GET,POST bind/domain/search_primary_domain
+plugins GET,POST bind/domain/search_secondary_domain
+plugins GET,POST bind/record/search_record
+plugins GET,POST caddy/reverse_proxy/search_access_list
+plugins GET,POST caddy/reverse_proxy/search_basic_auth
+plugins GET,POST caddy/reverse_proxy/search_handle
+plugins GET,POST caddy/reverse_proxy/search_header
+plugins GET,POST caddy/reverse_proxy/search_layer4
+plugins GET,POST caddy/reverse_proxy/search_layer4_openvpn
+plugins GET,POST caddy/reverse_proxy/search_reverse_proxy
+plugins GET,POST caddy/reverse_proxy/search_subdomain
+plugins GET,POST clamav/url/search_url
+plugins GET,POST dnscryptproxy/cloak/search_cloak
+plugins GET,POST dnscryptproxy/forward/search_forward
+plugins GET,POST dnscryptproxy/server/search_server
+plugins GET,POST dnscryptproxy/whitelist/search_whitelist
+plugins GET,POST dyndns/accounts/search_item
+plugins GET,POST freeradius/avpair/search_avpair
+plugins GET,POST freeradius/dhcp/search_dhcp
+plugins GET,POST freeradius/lease/search_lease
+plugins GET,POST gridexample/settings/search_item
+plugins GET,POST haproxy/settings/search_acls
+plugins GET,POST haproxy/settings/search_actions
+plugins GET,POST haproxy/settings/search_backends
+plugins GET,POST haproxy/settings/search_cpus
+plugins GET,POST haproxy/settings/search_errorfiles
+plugins GET,POST haproxy/settings/search_fcgis
+plugins GET,POST haproxy/settings/search_frontends
+plugins GET,POST haproxy/settings/search_groups
+plugins GET,POST haproxy/settings/search_healthchecks
+plugins GET,POST haproxy/settings/search_luas
+plugins GET,POST haproxy/settings/search_mapfiles
+plugins GET,POST haproxy/settings/search_servers
+plugins GET,POST haproxy/settings/search_users
+plugins GET,POST haproxy/settings/searchmailers
+plugins GET,POST haproxy/settings/searchresolvers
+plugins GET,POST ndpproxy/general/search_alias
+plugins GET,POST netflector/settings/search_reflector
+plugins GET,POST netsnmp/user/search_user
+plugins GET,POST nginx/bans/searchban
+plugins GET,POST nginx/settings/searchcache_path
+plugins GET,POST nginx/settings/searchcredential
+plugins GET,POST nginx/settings/searchcustompolicy
+plugins GET,POST nginx/settings/searcherrorpage
+plugins GET,POST nginx/settings/searchhttprewrite
+plugins GET,POST nginx/settings/searchhttpserver
+plugins GET,POST nginx/settings/searchipacl
+plugins GET,POST nginx/settings/searchlimit_request_connection
+plugins GET,POST nginx/settings/searchlimit_zone
+plugins GET,POST nginx/settings/searchlocation
+plugins GET,POST nginx/settings/searchnaxsirule
+plugins GET,POST nginx/settings/searchproxy_cache_valid
+plugins GET,POST nginx/settings/searchresolver
+plugins GET,POST nginx/settings/searchsecurity_header
+plugins GET,POST nginx/settings/searchsnifwd
+plugins GET,POST nginx/settings/searchstreamserver
+plugins GET,POST nginx/settings/searchsyslog_target
+plugins GET,POST nginx/settings/searchtls_fingerprint
+plugins GET,POST nginx/settings/searchupstream
+plugins GET,POST nginx/settings/searchupstreamserver
+plugins GET,POST nginx/settings/searchuserlist
+plugins GET,POST nrpe/command/search_command
+plugins GET,POST postfix/address/search_address
+plugins GET,POST postfix/domain/search_domain
+plugins GET,POST postfix/headerchecks/search_headerchecks
+plugins GET,POST postfix/recipient/search_recipient
+plugins GET,POST postfix/recipientbcc/search_recipientbcc
+plugins GET,POST postfix/sender/search_sender
+plugins GET,POST postfix/senderbcc/search_senderbcc
+plugins GET,POST postfix/sendercanonical/search_sendercanonical
+plugins GET,POST proxy/acl/search_custom_policy
+plugins GET,POST proxy/acl/search_policy
+plugins GET,POST proxy/settings/search_pac_match
+plugins GET,POST proxy/settings/search_pac_proxy
+plugins GET,POST proxy/settings/search_pac_rule
+plugins GET,POST quagga/bfd/search_neighbor
+plugins GET,POST quagga/bgp/search_aspath
+plugins GET,POST quagga/bgp/search_communitylist
+plugins GET,POST quagga/bgp/search_neighbor
+plugins GET,POST quagga/bgp/search_peergroup
+plugins GET,POST quagga/bgp/search_prefixlist
+plugins GET,POST quagga/bgp/search_redistribution
+plugins GET,POST quagga/bgp/search_routemap
+plugins GET,POST quagga/ospf6settings/search_area
+plugins GET,POST quagga/ospf6settings/search_interface
+plugins GET,POST quagga/ospf6settings/search_prefixlist
+plugins GET,POST quagga/ospf6settings/search_redistribution
+plugins GET,POST quagga/ospf6settings/search_routemap
+plugins GET,POST quagga/ospfsettings/search_area
+plugins GET,POST quagga/ospfsettings/search_interface
+plugins GET,POST quagga/ospfsettings/search_neighbor
+plugins GET,POST quagga/ospfsettings/search_network
+plugins GET,POST quagga/ospfsettings/search_prefixlist
+plugins GET,POST quagga/ospfsettings/search_redistribution
+plugins GET,POST quagga/ospfsettings/search_routemap
+plugins GET,POST quagga/static/search_route
+plugins GET,POST radsecproxy/clients/search_item
+plugins GET,POST radsecproxy/realms/search_item
+plugins GET,POST radsecproxy/rewrites/search_item
+plugins GET,POST radsecproxy/servers/search_item
+plugins GET,POST radsecproxy/tls/search_item
+plugins GET,POST stunnel/services/search_item
+plugins GET,POST tailscale/settings/search_subnet
+plugins GET,POST tayga/mapping/search_staticmapping
+plugins GET,POST telegraf/key/search_key
+plugins GET,POST tor/exitacl/searchacl
+plugins GET,POST tor/general/searchhidservauth
+plugins GET,POST tor/hiddenservice/searchservice
+plugins GET,POST tor/hiddenserviceacl/searchacl
+plugins GET,POST tor/socksacl/searchacl
+plugins GET,POST wol/wol/search_host
+plugins GET,POST zabbixagent/settings/search_aliases
+plugins GET,POST zabbixagent/settings/search_userparameters
+plugins POST acmeclient/accounts/add
+plugins POST acmeclient/accounts/del $uuid
+plugins POST acmeclient/accounts/register $uuid
+plugins POST acmeclient/accounts/set
+plugins POST acmeclient/accounts/toggle $uuid,$enabled=null
+plugins POST acmeclient/accounts/update $uuid
+plugins POST acmeclient/actions/add
+plugins POST acmeclient/actions/del $uuid
+plugins POST acmeclient/actions/set
+plugins POST acmeclient/actions/toggle $uuid,$enabled=null
+plugins POST acmeclient/actions/update $uuid
+plugins POST acmeclient/certificates/add
+plugins POST acmeclient/certificates/del $uuid
+plugins POST acmeclient/certificates/revoke $uuid
+plugins POST acmeclient/certificates/set
+plugins POST acmeclient/certificates/sign $uuid
+plugins POST acmeclient/certificates/toggle $uuid,$enabled=null
+plugins POST acmeclient/certificates/update $uuid
+plugins POST acmeclient/service/reconfigure
+plugins POST acmeclient/service/restart
+plugins POST acmeclient/service/start
+plugins POST acmeclient/service/stop
+plugins POST acmeclient/settings/fetch_cron_integration
+plugins POST acmeclient/settings/fetch_h_a_proxy_integration
+plugins POST acmeclient/settings/set
+plugins POST acmeclient/validations/add
+plugins POST acmeclient/validations/del $uuid
+plugins POST acmeclient/validations/set
+plugins POST acmeclient/validations/toggle $uuid,$enabled=null
+plugins POST acmeclient/validations/update $uuid
+plugins POST apcupsd/service/reconfigure
+plugins POST apcupsd/service/restart
+plugins POST apcupsd/service/start
+plugins POST apcupsd/service/stop
+plugins POST apcupsd/settings/set
+plugins POST beats/service/reconfigure
+plugins POST beats/service/restart
+plugins POST beats/service/start
+plugins POST beats/service/stop
+plugins POST beats/settings/set
+plugins POST bind/acl/add_acl
+plugins POST bind/acl/del_acl $uuid
+plugins POST bind/acl/set
+plugins POST bind/acl/set_acl $uuid
+plugins POST bind/acl/toggle_acl $uuid
+plugins POST bind/dnsbl/set
+plugins POST bind/domain/add_forward_domain $uuid=null
+plugins POST bind/domain/add_primary_domain $uuid=null
+plugins POST bind/domain/add_secondary_domain $uuid=null
+plugins POST bind/domain/del_domain $uuid
+plugins POST bind/domain/set
+plugins POST bind/domain/set_domain $uuid=null
+plugins POST bind/domain/toggle_domain $uuid
+plugins POST bind/general/set
+plugins POST bind/record/add_record
+plugins POST bind/record/del_record $uuid
+plugins POST bind/record/set
+plugins POST bind/record/set_record $uuid=null
+plugins POST bind/record/toggle_record $uuid
+plugins POST bind/service/reconfigure
+plugins POST bind/service/restart
+plugins POST bind/service/start
+plugins POST bind/service/stop
+plugins POST caddy/diagnostics/set
+plugins POST caddy/general/set
+plugins POST caddy/reverse_proxy/add_access_list
+plugins POST caddy/reverse_proxy/add_basic_auth
+plugins POST caddy/reverse_proxy/add_handle
+plugins POST caddy/reverse_proxy/add_header
+plugins POST caddy/reverse_proxy/add_layer4
+plugins POST caddy/reverse_proxy/add_layer4_openvpn
+plugins POST caddy/reverse_proxy/add_reverse_proxy
+plugins POST caddy/reverse_proxy/add_subdomain
+plugins POST caddy/reverse_proxy/del_access_list $uuid
+plugins POST caddy/reverse_proxy/del_basic_auth $uuid
+plugins POST caddy/reverse_proxy/del_handle $uuid
+plugins POST caddy/reverse_proxy/del_header $uuid
+plugins POST caddy/reverse_proxy/del_layer4 $uuid
+plugins POST caddy/reverse_proxy/del_layer4_openvpn $uuid
+plugins POST caddy/reverse_proxy/del_reverse_proxy $uuid
+plugins POST caddy/reverse_proxy/del_subdomain $uuid
+plugins POST caddy/reverse_proxy/set
+plugins POST caddy/reverse_proxy/set_access_list $uuid
+plugins POST caddy/reverse_proxy/set_basic_auth $uuid
+plugins POST caddy/reverse_proxy/set_handle $uuid
+plugins POST caddy/reverse_proxy/set_header $uuid
+plugins POST caddy/reverse_proxy/set_layer4 $uuid
+plugins POST caddy/reverse_proxy/set_layer4_openvpn $uuid
+plugins POST caddy/reverse_proxy/set_reverse_proxy $uuid
+plugins POST caddy/reverse_proxy/set_subdomain $uuid
+plugins POST caddy/reverse_proxy/toggle_handle $uuid,$enabled=null
+plugins POST caddy/reverse_proxy/toggle_layer4 $uuid,$enabled=null
+plugins POST caddy/reverse_proxy/toggle_layer4_openvpn $uuid,$enabled=null
+plugins POST caddy/reverse_proxy/toggle_reverse_proxy $uuid,$enabled=null
+plugins POST caddy/reverse_proxy/toggle_subdomain $uuid,$enabled=null
+plugins POST caddy/service/reconfigure
+plugins POST caddy/service/restart
+plugins POST caddy/service/start
+plugins POST caddy/service/stop
+plugins POST chrony/general/set
+plugins POST chrony/service/reconfigure
+plugins POST chrony/service/restart
+plugins POST chrony/service/start
+plugins POST chrony/service/stop
+plugins POST cicap/antivirus/set
+plugins POST cicap/general/set
+plugins POST cicap/service/reconfigure
+plugins POST cicap/service/restart
+plugins POST cicap/service/start
+plugins POST cicap/service/stop
+plugins POST clamav/general/set
+plugins POST clamav/service/freshclam
+plugins POST clamav/service/reconfigure
+plugins POST clamav/service/restart
+plugins POST clamav/service/start
+plugins POST clamav/service/stop
+plugins POST clamav/url/add_url
+plugins POST clamav/url/del_url $uuid
+plugins POST clamav/url/set
+plugins POST clamav/url/set_url $uuid
+plugins POST clamav/url/toggle_url $uuid
+plugins POST cloudflared/service/reconfigure
+plugins POST cloudflared/service/restart
+plugins POST cloudflared/service/start
+plugins POST cloudflared/service/stop
+plugins POST cloudflared/settings/set
+plugins POST collectd/general/set
+plugins POST collectd/service/reconfigure
+plugins POST collectd/service/restart
+plugins POST collectd/service/start
+plugins POST collectd/service/stop
+plugins POST crowdsec/decisions/del $decision_id
+plugins POST crowdsec/general/set
+plugins POST crowdsec/service/restart
+plugins POST crowdsec/service/start
+plugins POST crowdsec/service/stop
+plugins POST dhcpv4/leases/del_lease $ip
+plugins POST dhcpv4/service/reconfigure
+plugins POST dhcpv4/service/restart
+plugins POST dhcpv4/service/start
+plugins POST dhcpv4/service/stop
+plugins POST dhcpv6/leases/del_lease $ip
+plugins POST dhcpv6/service/reconfigure
+plugins POST dhcpv6/service/restart
+plugins POST dhcpv6/service/start
+plugins POST dhcpv6/service/stop
+plugins POST dnscryptproxy/cloak/add_cloak
+plugins POST dnscryptproxy/cloak/del_cloak $uuid
+plugins POST dnscryptproxy/cloak/set
+plugins POST dnscryptproxy/cloak/set_cloak $uuid
+plugins POST dnscryptproxy/cloak/toggle_cloak $uuid
+plugins POST dnscryptproxy/dnsbl/set
+plugins POST dnscryptproxy/forward/add_forward
+plugins POST dnscryptproxy/forward/del_forward $uuid
+plugins POST dnscryptproxy/forward/set
+plugins POST dnscryptproxy/forward/set_forward $uuid
+plugins POST dnscryptproxy/forward/toggle_forward $uuid
+plugins POST dnscryptproxy/general/set
+plugins POST dnscryptproxy/server/add_server
+plugins POST dnscryptproxy/server/del_server $uuid
+plugins POST dnscryptproxy/server/set
+plugins POST dnscryptproxy/server/set_server $uuid
+plugins POST dnscryptproxy/server/toggle_server $uuid
+plugins POST dnscryptproxy/service/reconfigure
+plugins POST dnscryptproxy/service/restart
+plugins POST dnscryptproxy/service/start
+plugins POST dnscryptproxy/service/stop
+plugins POST dnscryptproxy/whitelist/add_whitelist
+plugins POST dnscryptproxy/whitelist/del_whitelist $uuid
+plugins POST dnscryptproxy/whitelist/set
+plugins POST dnscryptproxy/whitelist/set_whitelist $uuid
+plugins POST dnscryptproxy/whitelist/toggle_whitelist $uuid
+plugins POST dyndns/accounts/add_item
+plugins POST dyndns/accounts/del_item $uuid
+plugins POST dyndns/accounts/force_refresh $uuids=null
+plugins POST dyndns/accounts/set
+plugins POST dyndns/accounts/set_item $uuid
+plugins POST dyndns/accounts/toggle_item $uuid,$enabled=null
+plugins POST dyndns/service/reconfigure
+plugins POST dyndns/service/restart
+plugins POST dyndns/service/start
+plugins POST dyndns/service/stop
+plugins POST dyndns/settings/set
+plugins POST freeradius/avpair/add_avpair
+plugins POST freeradius/avpair/del_avpair $uuid
+plugins POST freeradius/avpair/set
+plugins POST freeradius/avpair/set_avpair $uuid
+plugins POST freeradius/avpair/toggle_avpair $uuid
+plugins POST freeradius/client/add_client
+plugins POST freeradius/client/del_client $uuid
+plugins POST freeradius/client/set
+plugins POST freeradius/client/set_client $uuid
+plugins POST freeradius/dhcp/add_dhcp
+plugins POST freeradius/dhcp/del_dhcp $uuid
+plugins POST freeradius/dhcp/set
+plugins POST freeradius/dhcp/set_dhcp $uuid
+plugins POST freeradius/dhcp/toggle_dhcp $uuid
+plugins POST freeradius/eap/set
+plugins POST freeradius/general/set
+plugins POST freeradius/ldap/set
+plugins POST freeradius/ldapgroup/add_ldapgroup
+plugins POST freeradius/ldapgroup/del_ldapgroup $uuid
+plugins POST freeradius/ldapgroup/set
+plugins POST freeradius/ldapgroup/set_ldapgroup $uuid
+plugins POST freeradius/lease/add_lease
+plugins POST freeradius/lease/del_lease $uuid
+plugins POST freeradius/lease/set
+plugins POST freeradius/lease/set_lease $uuid
+plugins POST freeradius/lease/toggle_lease $uuid
+plugins POST freeradius/proxy/add_homeserver
+plugins POST freeradius/proxy/add_homeserverpool
+plugins POST freeradius/proxy/add_realm
+plugins POST freeradius/proxy/del_homeserver $uuid
+plugins POST freeradius/proxy/del_homeserverpool $uuid
+plugins POST freeradius/proxy/del_realm $uuid
+plugins POST freeradius/proxy/set
+plugins POST freeradius/proxy/set_homeserver $uuid
+plugins POST freeradius/proxy/set_homeserverpool $uuid
+plugins POST freeradius/proxy/set_realm $uuid
+plugins POST freeradius/service/reconfigure
+plugins POST freeradius/service/restart
+plugins POST freeradius/service/start
+plugins POST freeradius/service/stop
+plugins POST freeradius/user/add_user
+plugins POST freeradius/user/del_user $uuid
+plugins POST freeradius/user/set
+plugins POST freeradius/user/set_user $uuid
+plugins POST ftpproxy/settings/add_proxy
+plugins POST ftpproxy/settings/del_proxy $uuid
+plugins POST ftpproxy/settings/set_proxy $uuid
+plugins POST ftpproxy/settings/toggle_proxy $uuid
+plugins POST gridexample/settings/add_item
+plugins POST gridexample/settings/del_item $uuid
+plugins POST gridexample/settings/set
+plugins POST gridexample/settings/set_item $uuid
+plugins POST gridexample/settings/toggle_item $uuid,$enabled=null
+plugins POST haproxy/maintenance/fetch_cron_integration
+plugins POST haproxy/maintenance/set
+plugins POST haproxy/service/reconfigure
+plugins POST haproxy/service/restart
+plugins POST haproxy/service/start
+plugins POST haproxy/service/stop
+plugins POST haproxy/settings/add_acl
+plugins POST haproxy/settings/add_action
+plugins POST haproxy/settings/add_backend
+plugins POST haproxy/settings/add_cpu
+plugins POST haproxy/settings/add_errorfile
+plugins POST haproxy/settings/add_fcgi
+plugins POST haproxy/settings/add_frontend
+plugins POST haproxy/settings/add_group
+plugins POST haproxy/settings/add_healthcheck
+plugins POST haproxy/settings/add_lua
+plugins POST haproxy/settings/add_mapfile
+plugins POST haproxy/settings/add_server
+plugins POST haproxy/settings/add_user
+plugins POST haproxy/settings/addmailer
+plugins POST haproxy/settings/addresolver
+plugins POST haproxy/settings/del_acl $uuid
+plugins POST haproxy/settings/del_action $uuid
+plugins POST haproxy/settings/del_backend $uuid
+plugins POST haproxy/settings/del_cpu $uuid
+plugins POST haproxy/settings/del_errorfile $uuid
+plugins POST haproxy/settings/del_fcgi $uuid
+plugins POST haproxy/settings/del_frontend $uuid
+plugins POST haproxy/settings/del_group $uuid
+plugins POST haproxy/settings/del_healthcheck $uuid
+plugins POST haproxy/settings/del_lua $uuid
+plugins POST haproxy/settings/del_mapfile $uuid
+plugins POST haproxy/settings/del_server $uuid
+plugins POST haproxy/settings/del_user $uuid
+plugins POST haproxy/settings/delmailer $uuid
+plugins POST haproxy/settings/delresolver $uuid
+plugins POST haproxy/settings/set
+plugins POST haproxy/settings/set_acl $uuid
+plugins POST haproxy/settings/set_action $uuid
+plugins POST haproxy/settings/set_backend $uuid
+plugins POST haproxy/settings/set_cpu $uuid
+plugins POST haproxy/settings/set_errorfile $uuid
+plugins POST haproxy/settings/set_fcgi $uuid
+plugins POST haproxy/settings/set_frontend $uuid
+plugins POST haproxy/settings/set_group $uuid
+plugins POST haproxy/settings/set_healthcheck $uuid
+plugins POST haproxy/settings/set_lua $uuid
+plugins POST haproxy/settings/set_mapfile $uuid
+plugins POST haproxy/settings/set_server $uuid
+plugins POST haproxy/settings/set_user $uuid
+plugins POST haproxy/settings/setmailer $uuid
+plugins POST haproxy/settings/setresolver $uuid
+plugins POST haproxy/settings/toggle_action $uuid,$enabled=null
+plugins POST haproxy/settings/toggle_backend $uuid,$enabled=null
+plugins POST haproxy/settings/toggle_cpu $uuid,$enabled=null
+plugins POST haproxy/settings/toggle_frontend $uuid
+plugins POST haproxy/settings/toggle_group $uuid,$enabled=null
+plugins POST haproxy/settings/toggle_lua $uuid,$enabled=null
+plugins POST haproxy/settings/toggle_server $uuid,$enabled=null
+plugins POST haproxy/settings/toggle_user $uuid,$enabled=null
+plugins POST haproxy/settings/togglemailer $uuid,$enabled=null
+plugins POST haproxy/settings/toggleresolver $uuid,$enabled=null
+plugins POST helloworld/service/reload
+plugins POST helloworld/service/test
+plugins POST helloworld/settings/set
+plugins POST hwprobe/general/set
+plugins POST hwprobe/service/reconfigure
+plugins POST hwprobe/service/restart
+plugins POST hwprobe/service/start
+plugins POST hwprobe/service/stop
+plugins POST iperf/client/run_job $jobid,$action
+plugins POST iperf/client/set
+plugins POST iperf/instance/run_job $jobId,$action
+plugins POST iperf/instance/set
+plugins POST lldpd/general/set
+plugins POST lldpd/service/reconfigure
+plugins POST lldpd/service/restart
+plugins POST lldpd/service/start
+plugins POST lldpd/service/stop
+plugins POST maltrail/general/set
+plugins POST maltrail/sensor/set
+plugins POST maltrail/server/set
+plugins POST maltrail/serverservice/reconfigure
+plugins POST maltrail/serverservice/restart
+plugins POST maltrail/serverservice/start
+plugins POST maltrail/serverservice/stop
+plugins POST maltrail/service/reconfigure
+plugins POST maltrail/service/restart
+plugins POST maltrail/service/start
+plugins POST maltrail/service/stop
+plugins POST mdnsrepeater/service/reconfigure
+plugins POST mdnsrepeater/service/restart
+plugins POST mdnsrepeater/service/start
+plugins POST mdnsrepeater/service/stop
+plugins POST mdnsrepeater/settings/set
+plugins POST muninnode/general/set
+plugins POST muninnode/service/reconfigure
+plugins POST muninnode/service/restart
+plugins POST muninnode/service/start
+plugins POST muninnode/service/stop
+plugins POST ndpproxy/general/add_alias
+plugins POST ndpproxy/general/del_alias $uuid
+plugins POST ndpproxy/general/set
+plugins POST ndpproxy/general/set_alias $uuid
+plugins POST ndpproxy/service/reconfigure
+plugins POST ndpproxy/service/restart
+plugins POST ndpproxy/service/start
+plugins POST ndpproxy/service/stop
+plugins POST ndproxy/general/set
+plugins POST ndproxy/service/reconfigure
+plugins POST ndproxy/service/restart
+plugins POST ndproxy/service/start
+plugins POST ndproxy/service/stop
+plugins POST netbird/authentication/set
+plugins POST netbird/service/reconfigure
+plugins POST netbird/service/restart
+plugins POST netbird/service/start
+plugins POST netbird/service/stop
+plugins POST netbird/settings/set
+plugins POST netbird/status/set
+plugins POST netdata/general/set
+plugins POST netdata/service/reconfigure
+plugins POST netdata/service/restart
+plugins POST netdata/service/start
+plugins POST netdata/service/stop
+plugins POST netflector/service/reconfigure
+plugins POST netflector/service/restart
+plugins POST netflector/service/start
+plugins POST netflector/service/stop
+plugins POST netflector/settings/add_reflector
+plugins POST netflector/settings/del_reflector $uuid
+plugins POST netflector/settings/set
+plugins POST netflector/settings/set_reflector $uuid
+plugins POST netflector/settings/toggle_reflector $uuids,$enabled=null
+plugins POST netsnmp/general/set
+plugins POST netsnmp/service/reconfigure
+plugins POST netsnmp/service/restart
+plugins POST netsnmp/service/start
+plugins POST netsnmp/service/stop
+plugins POST netsnmp/user/add_user
+plugins POST netsnmp/user/del_user $uuid
+plugins POST netsnmp/user/set
+plugins POST netsnmp/user/set_user $uuid
+plugins POST netsnmp/user/toggle_user $uuid
+plugins POST nginx/bans/delban $uuid
+plugins POST nginx/bans/set
+plugins POST nginx/service/reconfigure
+plugins POST nginx/service/restart
+plugins POST nginx/service/start
+plugins POST nginx/settings/addcache_path
+plugins POST nginx/settings/addcredential
+plugins POST nginx/settings/addcustompolicy
+plugins POST nginx/settings/adderrorpage
+plugins POST nginx/settings/addhttprewrite
+plugins POST nginx/settings/addhttpserver
+plugins POST nginx/settings/addipacl
+plugins POST nginx/settings/addlimit_request_connection
+plugins POST nginx/settings/addlimit_zone
+plugins POST nginx/settings/addlocation
+plugins POST nginx/settings/addnaxsirule
+plugins POST nginx/settings/addproxy_cache_valid
+plugins POST nginx/settings/addresolver
+plugins POST nginx/settings/addsecurity_header
+plugins POST nginx/settings/addsnifwd
+plugins POST nginx/settings/addstreamserver
+plugins POST nginx/settings/addsyslog_target
+plugins POST nginx/settings/addtls_fingerprint
+plugins POST nginx/settings/addupstream
+plugins POST nginx/settings/addupstreamserver
+plugins POST nginx/settings/adduserlist
+plugins POST nginx/settings/delcache_path $uuid
+plugins POST nginx/settings/delcredential $uuid
+plugins POST nginx/settings/delcustompolicy $uuid
+plugins POST nginx/settings/delerrorpage $uuid
+plugins POST nginx/settings/delhttprewrite $uuid
+plugins POST nginx/settings/delhttpserver $uuid
+plugins POST nginx/settings/delipacl $uuid
+plugins POST nginx/settings/dellimit_request_connection $uuid
+plugins POST nginx/settings/dellimit_zone $uuid
+plugins POST nginx/settings/dellocation $uuid
+plugins POST nginx/settings/delnaxsirule $uuid
+plugins POST nginx/settings/delproxy_cache_valid $uuid
+plugins POST nginx/settings/delresolver $uuid
+plugins POST nginx/settings/delsecurity_header $uuid
+plugins POST nginx/settings/delsnifwd $uuid
+plugins POST nginx/settings/delstreamserver $uuid
+plugins POST nginx/settings/delsyslog_target $uuid
+plugins POST nginx/settings/deltls_fingerprint $uuid
+plugins POST nginx/settings/delupstream $uuid
+plugins POST nginx/settings/delupstreamserver $uuid
+plugins POST nginx/settings/deluserlist $uuid
+plugins POST nginx/settings/downloadrules
+plugins POST nginx/settings/set
+plugins POST nginx/settings/setcache_path $uuid
+plugins POST nginx/settings/setcredential $uuid
+plugins POST nginx/settings/setcustompolicy $uuid
+plugins POST nginx/settings/seterrorpage $uuid
+plugins POST nginx/settings/sethttprewrite $uuid
+plugins POST nginx/settings/sethttpserver $uuid
+plugins POST nginx/settings/setipacl $uuid
+plugins POST nginx/settings/setlimit_request_connection $uuid
+plugins POST nginx/settings/setlimit_zone $uuid
+plugins POST nginx/settings/setlocation $uuid
+plugins POST nginx/settings/setnaxsirule $uuid
+plugins POST nginx/settings/setproxy_cache_valid $uuid
+plugins POST nginx/settings/setresolver $uuid
+plugins POST nginx/settings/setsecurity_header $uuid
+plugins POST nginx/settings/setsnifwd $uuid
+plugins POST nginx/settings/setstreamserver $uuid
+plugins POST nginx/settings/setsyslog_target $uuid
+plugins POST nginx/settings/settls_fingerprint $uuid
+plugins POST nginx/settings/setupstream $uuid
+plugins POST nginx/settings/setupstreamserver $uuid
+plugins POST nginx/settings/setuserlist $uuid
+plugins POST nodeexporter/general/set
+plugins POST nodeexporter/service/reconfigure
+plugins POST nodeexporter/service/restart
+plugins POST nodeexporter/service/start
+plugins POST nodeexporter/service/stop
+plugins POST nrpe/command/add_command
+plugins POST nrpe/command/del_command $uuid
+plugins POST nrpe/command/set
+plugins POST nrpe/command/set_command $uuid
+plugins POST nrpe/command/toggle_command $uuid
+plugins POST nrpe/general/set
+plugins POST nrpe/service/reconfigure
+plugins POST nrpe/service/restart
+plugins POST nrpe/service/start
+plugins POST nrpe/service/stop
+plugins POST ntopng/general/set
+plugins POST ntopng/service/reconfigure
+plugins POST ntopng/service/restart
+plugins POST ntopng/service/start
+plugins POST ntopng/service/stop
+plugins POST nut/service/reconfigure
+plugins POST nut/service/restart
+plugins POST nut/service/start
+plugins POST nut/service/stop
+plugins POST nut/settings/set
+plugins POST openconnect/general/set
+plugins POST openconnect/service/reconfigure
+plugins POST openconnect/service/restart
+plugins POST openconnect/service/start
+plugins POST openconnect/service/stop
+plugins POST postfix/address/add_address
+plugins POST postfix/address/del_address $uuid
+plugins POST postfix/address/set
+plugins POST postfix/address/set_address $uuid
+plugins POST postfix/address/toggle_address $uuid
+plugins POST postfix/antispam/set
+plugins POST postfix/domain/add_domain
+plugins POST postfix/domain/del_domain $uuid
+plugins POST postfix/domain/set
+plugins POST postfix/domain/set_domain $uuid
+plugins POST postfix/domain/toggle_domain $uuid
+plugins POST postfix/general/set
+plugins POST postfix/headerchecks/add_headercheck
+plugins POST postfix/headerchecks/del_headercheck $uuid
+plugins POST postfix/headerchecks/set
+plugins POST postfix/headerchecks/set_headercheck $uuid
+plugins POST postfix/headerchecks/toggle_headercheck $uuid
+plugins POST postfix/recipient/add_recipient
+plugins POST postfix/recipient/del_recipient $uuid
+plugins POST postfix/recipient/set
+plugins POST postfix/recipient/set_recipient $uuid
+plugins POST postfix/recipient/toggle_recipient $uuid
+plugins POST postfix/recipientbcc/add_recipientbcc
+plugins POST postfix/recipientbcc/del_recipientbcc $uuid
+plugins POST postfix/recipientbcc/set
+plugins POST postfix/recipientbcc/set_recipientbcc $uuid
+plugins POST postfix/recipientbcc/toggle_recipientbcc $uuid
+plugins POST postfix/sender/add_sender
+plugins POST postfix/sender/del_sender $uuid
+plugins POST postfix/sender/set
+plugins POST postfix/sender/set_sender $uuid
+plugins POST postfix/sender/toggle_sender $uuid
+plugins POST postfix/senderbcc/add_senderbcc
+plugins POST postfix/senderbcc/del_senderbcc $uuid
+plugins POST postfix/senderbcc/set
+plugins POST postfix/senderbcc/set_senderbcc $uuid
+plugins POST postfix/senderbcc/toggle_senderbcc $uuid
+plugins POST postfix/sendercanonical/add_sendercanonical
+plugins POST postfix/sendercanonical/del_sendercanonical $uuid
+plugins POST postfix/sendercanonical/set
+plugins POST postfix/sendercanonical/set_sendercanonical $uuid
+plugins POST postfix/sendercanonical/toggle_sendercanonical $uuid
+plugins POST postfix/service/reconfigure
+plugins POST postfix/service/restart
+plugins POST postfix/service/start
+plugins POST postfix/service/stop
+plugins POST proxy/acl/add_custom_policy
+plugins POST proxy/acl/add_policy
+plugins POST proxy/acl/apply
+plugins POST proxy/acl/del_custom_policy $uuid
+plugins POST proxy/acl/del_policy $uuid
+plugins POST proxy/acl/set
+plugins POST proxy/acl/set_custom_policy $uuid
+plugins POST proxy/acl/set_policy $uuid
+plugins POST proxy/acl/test
+plugins POST proxy/acl/toggle_custom_policy $uuid,$enabled=null
+plugins POST proxy/acl/toggle_policy $uuid,$enabled=null
+plugins POST proxy/service/downloadacls
+plugins POST proxy/service/fetchacls
+plugins POST proxy/service/reconfigure
+plugins POST proxy/service/refresh_template
+plugins POST proxy/service/reset
+plugins POST proxy/service/stop
+plugins POST proxy/settings/add_p_a_c_rule
+plugins POST proxy/settings/add_pac_match
+plugins POST proxy/settings/add_pac_proxy
+plugins POST proxy/settings/add_remote_blacklist
+plugins POST proxy/settings/del_pac_match $uuid
+plugins POST proxy/settings/del_pac_proxy $uuid
+plugins POST proxy/settings/del_pac_rule $uuid
+plugins POST proxy/settings/del_remote_blacklist $uuid
+plugins POST proxy/settings/fetch_rb_cron
+plugins POST proxy/settings/set
+plugins POST proxy/settings/set_pac_match $uuid
+plugins POST proxy/settings/set_pac_proxy $uuid
+plugins POST proxy/settings/set_pac_rule $uuid
+plugins POST proxy/settings/set_remote_blacklist $uuid
+plugins POST proxy/settings/toggle_pac_rule $uuid
+plugins POST proxy/settings/toggle_remote_blacklist $uuid
+plugins POST proxy/template/reset
+plugins POST proxy/template/set
+plugins POST proxysso/service/createkeytab
+plugins POST proxysso/service/testkerblogin
+plugins POST proxysso/settings/set
+plugins POST puppetagent/service/reconfigure
+plugins POST puppetagent/service/restart
+plugins POST puppetagent/service/start
+plugins POST puppetagent/service/stop
+plugins POST puppetagent/settings/set
+plugins POST qemuguestagent/service/reconfigure
+plugins POST qemuguestagent/service/restart
+plugins POST qemuguestagent/service/start
+plugins POST qemuguestagent/service/stop
+plugins POST qemuguestagent/settings/set
+plugins POST qfeeds/settings/set
+plugins POST quagga/bfd/add_neighbor
+plugins POST quagga/bfd/del_neighbor $uuid
+plugins POST quagga/bfd/set
+plugins POST quagga/bfd/set_neighbor $uuid
+plugins POST quagga/bfd/toggle_neighbor $uuid
+plugins POST quagga/bgp/add_aspath
+plugins POST quagga/bgp/add_communitylist
+plugins POST quagga/bgp/add_neighbor
+plugins POST quagga/bgp/add_peergroup
+plugins POST quagga/bgp/add_prefixlist
+plugins POST quagga/bgp/add_redistribution
+plugins POST quagga/bgp/add_routemap
+plugins POST quagga/bgp/del_aspath $uuid
+plugins POST quagga/bgp/del_communitylist $uuid
+plugins POST quagga/bgp/del_neighbor $uuid
+plugins POST quagga/bgp/del_peergroup $uuid
+plugins POST quagga/bgp/del_prefixlist $uuid
+plugins POST quagga/bgp/del_redistribution $uuid
+plugins POST quagga/bgp/del_routemap $uuid
+plugins POST quagga/bgp/set_aspath $uuid
+plugins POST quagga/bgp/set_communitylist $uuid
+plugins POST quagga/bgp/set_neighbor $uuid
+plugins POST quagga/bgp/set_peergroup $uuid
+plugins POST quagga/bgp/set_prefixlist $uuid
+plugins POST quagga/bgp/set_redistribution $uuid
+plugins POST quagga/bgp/set_routemap $uuid
+plugins POST quagga/bgp/toggle_aspath $uuid
+plugins POST quagga/bgp/toggle_communitylist $uuid
+plugins POST quagga/bgp/toggle_neighbor $uuid
+plugins POST quagga/bgp/toggle_peergroup $uuid
+plugins POST quagga/bgp/toggle_prefixlist $uuid
+plugins POST quagga/bgp/toggle_redistribution $uuid
+plugins POST quagga/bgp/toggle_routemap $uuid
+plugins POST quagga/general/set
+plugins POST quagga/ospf6settings/add_area
+plugins POST quagga/ospf6settings/add_interface
+plugins POST quagga/ospf6settings/add_prefixlist
+plugins POST quagga/ospf6settings/add_redistribution
+plugins POST quagga/ospf6settings/add_routemap
+plugins POST quagga/ospf6settings/del_area $uuid
+plugins POST quagga/ospf6settings/del_interface $uuid
+plugins POST quagga/ospf6settings/del_prefixlist $uuid
+plugins POST quagga/ospf6settings/del_redistribution $uuid
+plugins POST quagga/ospf6settings/del_routemap $uuid
+plugins POST quagga/ospf6settings/set_area $uuid
+plugins POST quagga/ospf6settings/set_interface $uuid
+plugins POST quagga/ospf6settings/set_prefixlist $uuid
+plugins POST quagga/ospf6settings/set_redistribution $uuid
+plugins POST quagga/ospf6settings/set_routemap $uuid
+plugins POST quagga/ospf6settings/toggle_area $uuid
+plugins POST quagga/ospf6settings/toggle_interface $uuid
+plugins POST quagga/ospf6settings/toggle_prefixlist $uuid
+plugins POST quagga/ospf6settings/toggle_redistribution $uuid
+plugins POST quagga/ospf6settings/toggle_routemap $uuid
+plugins POST quagga/ospfsettings/add_area
+plugins POST quagga/ospfsettings/add_interface
+plugins POST quagga/ospfsettings/add_neighbor
+plugins POST quagga/ospfsettings/add_network
+plugins POST quagga/ospfsettings/add_prefixlist
+plugins POST quagga/ospfsettings/add_redistribution
+plugins POST quagga/ospfsettings/add_routemap
+plugins POST quagga/ospfsettings/del_area $uuid
+plugins POST quagga/ospfsettings/del_interface $uuid
+plugins POST quagga/ospfsettings/del_neighbor $uuid
+plugins POST quagga/ospfsettings/del_network $uuid
+plugins POST quagga/ospfsettings/del_prefixlist $uuid
+plugins POST quagga/ospfsettings/del_redistribution $uuid
+plugins POST quagga/ospfsettings/del_routemap $uuid
+plugins POST quagga/ospfsettings/set_area $uuid
+plugins POST quagga/ospfsettings/set_interface $uuid
+plugins POST quagga/ospfsettings/set_neighbor $uuid
+plugins POST quagga/ospfsettings/set_network $uuid
+plugins POST quagga/ospfsettings/set_prefixlist $uuid
+plugins POST quagga/ospfsettings/set_redistribution $uuid
+plugins POST quagga/ospfsettings/set_routemap $uuid
+plugins POST quagga/ospfsettings/toggle_area $uuid
+plugins POST quagga/ospfsettings/toggle_interface $uuid
+plugins POST quagga/ospfsettings/toggle_neighbor $uuid
+plugins POST quagga/ospfsettings/toggle_network $uuid
+plugins POST quagga/ospfsettings/toggle_prefixlist $uuid
+plugins POST quagga/ospfsettings/toggle_redistribution $uuid
+plugins POST quagga/ospfsettings/toggle_routemap $uuid
+plugins POST quagga/rip/set
+plugins POST quagga/service/reconfigure
+plugins POST quagga/service/restart
+plugins POST quagga/service/start
+plugins POST quagga/service/stop
+plugins POST quagga/static/add_route
+plugins POST quagga/static/del_route $uuid
+plugins POST quagga/static/set
+plugins POST quagga/static/set_route $uuid
+plugins POST quagga/static/toggle_route $uuid
+plugins POST radsecproxy/clients/add_item
+plugins POST radsecproxy/clients/del_item $uuid
+plugins POST radsecproxy/clients/set
+plugins POST radsecproxy/clients/set_item $uuid
+plugins POST radsecproxy/clients/toggle_item $uuid,$enabled=null
+plugins POST radsecproxy/general/set
+plugins POST radsecproxy/realms/add_item
+plugins POST radsecproxy/realms/del_item $uuid
+plugins POST radsecproxy/realms/set
+plugins POST radsecproxy/realms/set_item $uuid
+plugins POST radsecproxy/realms/toggle_item $uuid,$enabled=null
+plugins POST radsecproxy/rewrites/add_item
+plugins POST radsecproxy/rewrites/del_item $uuid
+plugins POST radsecproxy/rewrites/set
+plugins POST radsecproxy/rewrites/set_item $uuid
+plugins POST radsecproxy/rewrites/toggle_item $uuid,$enabled=null
+plugins POST radsecproxy/servers/add_item
+plugins POST radsecproxy/servers/del_item $uuid
+plugins POST radsecproxy/servers/set
+plugins POST radsecproxy/servers/set_item $uuid
+plugins POST radsecproxy/servers/toggle_item $uuid,$enabled=null
+plugins POST radsecproxy/service/reconfigure
+plugins POST radsecproxy/service/restart
+plugins POST radsecproxy/service/start
+plugins POST radsecproxy/service/stop
+plugins POST radsecproxy/tls/add_item
+plugins POST radsecproxy/tls/del_item $uuid
+plugins POST radsecproxy/tls/set
+plugins POST radsecproxy/tls/set_item $uuid
+plugins POST radsecproxy/tls/toggle_item $uuid,$enabled=null
+plugins POST redis/service/reconfigure
+plugins POST redis/service/restart
+plugins POST redis/service/start
+plugins POST redis/service/stop
+plugins POST redis/settings/set
+plugins POST relayd/service/configtest
+plugins POST relayd/service/reconfigure
+plugins POST relayd/service/restart
+plugins POST relayd/service/start
+plugins POST relayd/service/stop
+plugins POST relayd/settings/search $nodeType=null
+plugins POST relayd/settings/set $nodeType=null,$uuid=null
+plugins POST relayd/settings/toggle $nodeType,$uuid,$enabled=null
+plugins POST relayd/status/toggle $nodeType=null,$id=null,$action=null
+plugins POST rspamd/service/reconfigure
+plugins POST rspamd/service/restart
+plugins POST rspamd/service/start
+plugins POST rspamd/service/stop
+plugins POST rspamd/settings/set
+plugins POST shadowsocks/general/set
+plugins POST shadowsocks/local/set
+plugins POST shadowsocks/localservice/reconfigure
+plugins POST shadowsocks/localservice/restart
+plugins POST shadowsocks/localservice/start
+plugins POST shadowsocks/localservice/stop
+plugins POST shadowsocks/service/reconfigure
+plugins POST shadowsocks/service/restart
+plugins POST shadowsocks/service/start
+plugins POST shadowsocks/service/stop
+plugins POST siproxd/domain/add_domain
+plugins POST siproxd/domain/del_domain $uuid
+plugins POST siproxd/domain/set
+plugins POST siproxd/domain/set_domain $uuid
+plugins POST siproxd/general/set
+plugins POST siproxd/service/reconfigure
+plugins POST siproxd/service/restart
+plugins POST siproxd/service/start
+plugins POST siproxd/service/stop
+plugins POST siproxd/user/add_user
+plugins POST siproxd/user/del_user $uuid
+plugins POST siproxd/user/set
+plugins POST siproxd/user/set_user $uuid
+plugins POST smart/service/abort
+plugins POST smart/service/info
+plugins POST smart/service/list $details=null
+plugins POST smart/service/logs
+plugins POST smart/service/test
+plugins POST softether/general/set
+plugins POST softether/service/reconfigure
+plugins POST softether/service/restart
+plugins POST softether/service/start
+plugins POST softether/service/stop
+plugins POST sslh/service/reconfigure
+plugins POST sslh/service/restart
+plugins POST sslh/service/start
+plugins POST sslh/service/stop
+plugins POST sslh/settings/set
+plugins POST stunnel/service/reconfigure
+plugins POST stunnel/service/restart
+plugins POST stunnel/service/start
+plugins POST stunnel/service/stop
+plugins POST stunnel/services/add_item
+plugins POST stunnel/services/del_item $uuid
+plugins POST stunnel/services/set
+plugins POST stunnel/services/set_item $uuid
+plugins POST stunnel/services/toggle_item $uuid,$enabled=null
+plugins POST tailscale/authentication/set
+plugins POST tailscale/service/reconfigure
+plugins POST tailscale/service/restart
+plugins POST tailscale/service/start
+plugins POST tailscale/service/stop
+plugins POST tailscale/settings/add_subnet
+plugins POST tailscale/settings/del_subnet $uuid
+plugins POST tailscale/settings/set
+plugins POST tailscale/settings/set_subnet $uuid
+plugins POST tailscale/status/set
+plugins POST tayga/general/set
+plugins POST tayga/mapping/add_staticmapping
+plugins POST tayga/mapping/del_staticmapping $uuid
+plugins POST tayga/mapping/set
+plugins POST tayga/mapping/set_staticmapping $uuid
+plugins POST tayga/mapping/toggle_staticmapping $uuid
+plugins POST tayga/service/reconfigure
+plugins POST tayga/service/restart
+plugins POST tayga/service/start
+plugins POST tayga/service/stop
+plugins POST telegraf/general/set
+plugins POST telegraf/input/set
+plugins POST telegraf/key/add_key
+plugins POST telegraf/key/del_key $uuid
+plugins POST telegraf/key/set
+plugins POST telegraf/key/set_key $uuid
+plugins POST telegraf/key/toggle_key $uuid
+plugins POST telegraf/output/set
+plugins POST telegraf/service/reconfigure
+plugins POST telegraf/service/restart
+plugins POST telegraf/service/start
+plugins POST telegraf/service/stop
+plugins POST tftp/general/set
+plugins POST tftp/service/reconfigure
+plugins POST tftp/service/restart
+plugins POST tftp/service/start
+plugins POST tftp/service/stop
+plugins POST tinc/service/reconfigure
+plugins POST tinc/service/restart
+plugins POST tinc/service/start
+plugins POST tinc/service/stop
+plugins POST tinc/settings/del_host $uuid
+plugins POST tinc/settings/del_network $uuid
+plugins POST tinc/settings/set
+plugins POST tinc/settings/set_host $uuid=null
+plugins POST tinc/settings/set_network $uuid=null
+plugins POST tinc/settings/toggle_host $uuid,$enabled=null
+plugins POST tinc/settings/toggle_network $uuid,$enabled=null
+plugins POST tor/exitacl/addacl
+plugins POST tor/exitacl/delacl $uuid
+plugins POST tor/exitacl/set
+plugins POST tor/exitacl/setacl $uuid
+plugins POST tor/exitacl/toggleacl $uuid
+plugins POST tor/general/addhidservauth
+plugins POST tor/general/delhidservauth $uuid
+plugins POST tor/general/set
+plugins POST tor/general/sethidservauth $uuid
+plugins POST tor/general/togglehidservauth $uuid
+plugins POST tor/hiddenservice/addservice
+plugins POST tor/hiddenservice/delservice $uuid
+plugins POST tor/hiddenservice/set
+plugins POST tor/hiddenservice/setservice $uuid
+plugins POST tor/hiddenservice/toggleservice $uuid
+plugins POST tor/hiddenserviceacl/addacl
+plugins POST tor/hiddenserviceacl/delacl $uuid
+plugins POST tor/hiddenserviceacl/set
+plugins POST tor/hiddenserviceacl/setacl $uuid
+plugins POST tor/hiddenserviceacl/toggleacl $uuid
+plugins POST tor/relay/set
+plugins POST tor/service/reconfigure
+plugins POST tor/service/restart
+plugins POST tor/service/start
+plugins POST tor/service/stop
+plugins POST tor/socksacl/addacl
+plugins POST tor/socksacl/delacl $uuid
+plugins POST tor/socksacl/set
+plugins POST tor/socksacl/setacl $uuid
+plugins POST tor/socksacl/toggleacl $uuid
+plugins POST turnserver/service/reconfigure
+plugins POST turnserver/service/restart
+plugins POST turnserver/service/start
+plugins POST turnserver/service/stop
+plugins POST turnserver/settings/set
+plugins POST udpbroadcastrelay/service/set
+plugins POST udpbroadcastrelay/settings/add_relay
+plugins POST udpbroadcastrelay/settings/del_relay $uuid
+plugins POST udpbroadcastrelay/settings/set
+plugins POST udpbroadcastrelay/settings/set_relay $uuid
+plugins POST udpbroadcastrelay/settings/toggle_relay $uuid
+plugins POST vnstat/general/set
+plugins POST vnstat/service/reconfigure
+plugins POST vnstat/service/restart
+plugins POST vnstat/service/start
+plugins POST vnstat/service/stop
+plugins POST wazuhagent/service/reconfigure
+plugins POST wazuhagent/service/restart
+plugins POST wazuhagent/service/start
+plugins POST wazuhagent/service/stop
+plugins POST wazuhagent/settings/set
+plugins POST wol/wol/add_host
+plugins POST wol/wol/del_host $uuid
+plugins POST wol/wol/set
+plugins POST wol/wol/set_host $uuid
+plugins POST wol/wol/wakeall
+plugins POST zabbixagent/service/reconfigure
+plugins POST zabbixagent/service/restart
+plugins POST zabbixagent/service/start
+plugins POST zabbixagent/service/stop
+plugins POST zabbixagent/settings/add_alias
+plugins POST zabbixagent/settings/add_userparameter
+plugins POST zabbixagent/settings/del_alias $uuid
+plugins POST zabbixagent/settings/del_userparameter $uuid
+plugins POST zabbixagent/settings/set
+plugins POST zabbixagent/settings/set_alias $uuid
+plugins POST zabbixagent/settings/set_userparameter $uuid
+plugins POST zabbixagent/settings/toggle_alias $uuid
+plugins POST zabbixagent/settings/toggle_userparameter $uuid
+plugins POST zabbixproxy/general/set
+plugins POST zabbixproxy/service/reconfigure
+plugins POST zabbixproxy/service/restart
+plugins POST zabbixproxy/service/start
+plugins POST zabbixproxy/service/stop
+plugins POST zerotier/network/add
+plugins POST zerotier/network/del $uuid=null
+plugins POST zerotier/network/set $uuid=null
+plugins POST zerotier/network/toggle $uuid=null
+plugins POST zerotier/settings/set

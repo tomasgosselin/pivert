@@ -144,6 +144,7 @@ function ApiSteps({ items }: { items: NonNullable<Plan['api']> }) {
     absent = l('Absent', 'Absent')
   return (
     <div className="pili-api">
+      {items[0]?.router && <b>OPNsense · {items[0].router}</b>}
       {items.map((s, i) => {
         const v = s.verify
         const after =
@@ -164,6 +165,7 @@ function ApiSteps({ items }: { items: NonNullable<Plan['api']> }) {
               {s.method} {s.path}
             </code>
             {s.parameters.length > 0 && <code>{pairs(s.parameters)}</code>}
+            {s.body && Object.keys(s.body).length > 0 && <code>{JSON.stringify(s.body)}</code>}
             {v ? (
               <>
                 <p>
@@ -512,6 +514,7 @@ function errorMessage(code: string) {
     return l('Appel refusé, à corriger par Pili', 'Call refused, Pili must correct it')
   if (code === 'ssh_output_unavailable') return l('Extrait indisponible', 'Excerpt unavailable')
   if (code === 'ssh_output_offset') return l('Position hors de la sortie', 'Position outside output')
+  if (code === 'result_offset') return l('Position hors du résultat', 'Position outside result')
   if (code.startsWith('router_') || code.startsWith('pve_') || code === 'tls' || code === 'remote')
     return sshMessage(code)
   if (code.startsWith('move_')) return moveLabel(code) ?? code
@@ -700,10 +703,20 @@ export function LocalInspection({
 }
 
 function networkTitle(name: string, id?: number) {
+  if (name === 'read_tool_result')
+    return l('Relecture d’un résultat résumé', 'Reviewing a summarized result')
   if (name === 'read_conversation') return l('Échanges précédents', 'Previous messages')
   if (name === 'list_ssh_outputs') return l('Résultats SSH précédents', 'Previous SSH results')
   if (name === 'read_ssh_output') return l('Relecture de la sortie SSH', 'Reviewing SSH output')
   if (name === 'discover_proxmox_api') return l('Méthodes de l’API Proxmox', 'Proxmox API methods')
+  if (name === 'discover_opnsense_api') return l('Catalogue de l’API OPNsense', 'OPNsense API catalog')
+  if (name === 'read_opnsense_api') return l('Lecture de l’API OPNsense', 'OPNsense API read')
+  if (name === 'inspect_opnsense_interfaces')
+    return l('Ports et affectations OPNsense', 'OPNsense ports and assignments')
+  if (name === 'prepare_opnsense_interface')
+    return l('Affectation d’une interface OPNsense', 'OPNsense interface assignment')
+  if (name === 'prepare_opnsense_api')
+    return l('Préparation des appels OPNsense', 'Preparing OPNsense requests')
   if (name === 'read_proxmox_api') return l('Lecture de l’API Proxmox', 'Proxmox API read')
   if (name === 'prepare_proxmox_api')
     return l('Préparation des appels Proxmox', 'Preparing Proxmox requests')
@@ -749,14 +762,19 @@ export function Trace({
   if (!events.length) return null
   const first = events.find((e) => e.type === 'input')
   const results = events.filter((e) => e.type === 'result')
-  const outcomes = events.filter((e) => e.type === 'outcome')
-  const outcome = outcomes.at(-1)
+  const outcome = events.some((e) => e.type === 'outcome')
   const guests = results.find((e) => e.value.guests)?.value.guests
   const covered = new Set(results.filter((e) => e.name === 'inspect_ct').map((e) => e.id))
   const remaining = guests?.filter((g) => g.kind === 'CT' && g.state === 'running' && !covered.has(g.id))
   return (
     <div className="pili-trace">
-      {results.map(({ value: v, name, id }, i) => {
+      {events.map((item, i) => {
+        if (item.type === 'outcome')
+          return (
+            <OperationResult key={i} result={item.value} view={item.view} transcript={item.transcript} />
+          )
+        if (item.type !== 'result') return null
+        const { value: v, name, id } = item
         const network = networkTitle(name, id)
         const router = name === 'inspect_router' ? (v as RouterReport) : undefined
         const denied = Object.values(v.errors ?? {}).includes('denied')
@@ -769,10 +787,13 @@ export function Trace({
                 page: number
               })
             : undefined
-        const api = name.endsWith('_proxmox_api')
+        const api =
+          name.endsWith('_proxmox_api') ||
+          name.endsWith('_opnsense_api') ||
+          name === 'inspect_opnsense_interfaces'
         const config = name === 'inspect_proxmox' || api
         const page =
-          name === 'read_ssh_output' || name === 'read_conversation'
+          name === 'read_ssh_output' || name === 'read_conversation' || name === 'read_tool_result'
             ? (v as Reading & SshPage)
             : undefined
         const past =
@@ -896,10 +917,7 @@ export function Trace({
           </details>
         )
       })}
-      {outcomes.map((item, index) => (
-        <OperationResult key={index} result={item.value} view={item.view} transcript={item.transcript} />
-      ))}
-      {busy && !pending && (!outcome || (outcome.view?.ssh?.shareOutput && outcome.transcript)) && (
+      {busy && !pending && (
         <div className="pili-stage" role="status">
           <LoaderCircle size={14} className="spin" />
           {stage(events.at(-1))}
@@ -924,8 +942,8 @@ export function Trace({
           </summary>
           <small>
             {l(
-              'Les appels suivants reprennent ce contexte et les résultats filtrés ci-dessus.',
-              'Subsequent requests include this context and the filtered results above.',
+              'Les appels suivants reprennent ce contexte et les résultats filtrés. Si nécessaire, PiVErt résume les résultats et raccourcit l’historique.',
+              'Later requests include this context and filtered results. PiVErt summarizes results and shortens the history when needed.',
             )}
           </small>
           <pre>{JSON.stringify(first.input, null, 2)}</pre>

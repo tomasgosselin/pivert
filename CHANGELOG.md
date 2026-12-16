@@ -1,5 +1,19 @@
 # Journal des versions de PiVErt
 
+## 2.5.27
+
+- **Affectation des interfaces OPNsense.** Pili lit les ports libres et les affectations existantes. Elle peut proposer l’ajout d’un port et retrouver son identifiant après confirmation. Sur les modèles qui exposent les réglages, elle peut aussi activer l’interface et configurer son IPv4 dans le même plan.
+- **API OPNsense.** Pili consulte un catalogue embarqué de 2 477 routes du cœur et des extensions. Les lectures filtrées et les écritures vérifiables utilisent le profil sélectionné. Les commandes non prises en charge restent identifiables dans le catalogue. Chaque plan indique la cible, les paramètres et les contrôles.
+- **API Proxmox.** La découverte affiche les méthodes des sous-ressources annoncées par le serveur. Pili peut parcourir les pages suivantes d’une longue liste.
+
+## 2.5.26
+
+- **Créer puis configurer.** Dans un plan API, PiVErt peut attendre la création vérifiée d’un objet pour lire sa configuration. Il la contrôle de nouveau avant de la modifier.
+- **Plusieurs plans dans une demande.** Après un résultat vérifié, Pili peut relire l’état et proposer la suite dans la discussion. Chaque plan demande son propre clic. Annuler la suite conserve les résultats précédents.
+- **Délai de confirmation.** Un clic reçu dans les deux minutes reste valable pendant les vérifications. Un changement de cible ou de configuration interrompt toujours l’opération.
+- **Lectures volumineuses.** PiVErt résume les résultats les plus anciens et permet à Pili d’en relire des extraits filtrés pendant la demande.
+- **Sorties SSH.** Les identifiants de disque, les chemins longs et certains diagnostics mentionnant un jeton restent lisibles. Les valeurs d’authentification reconnues restent masquées.
+
 ## 2.5.25
 
 - **Tâches longues de Proxmox.** PiVErt attend la fin d’une sauvegarde, d’un clone ou d’une migration lancés par Pili, jusqu’à quatre heures. Le bilan signale les avertissements de la tâche.

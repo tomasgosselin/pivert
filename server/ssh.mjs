@@ -35,6 +35,7 @@ import { topologyPlan, inspectRouter } from './topology.mjs'
 import { inspectRouting } from './router-api.mjs'
 import { inspectProxmox, proxmoxPlan, resolveResource } from './proxmox-config.mjs'
 import { apiReads, inspectApi, nativePlan } from './proxmox-api.mjs'
+import { routerReads, inspectOpnsense, opnsensePlan } from './opnsense-api.mjs'
 import { sshPlan } from './ssh-steps.mjs'
 
 const validFingerprint = (value) => typeof value === 'string' && /^SHA256:[A-Za-z0-9+/]{43}$/.test(value)
@@ -159,7 +160,19 @@ export function sshConnector({
   function reader(
     tab,
     access,
-    { names, only, previous, previousRef, plans, addresses, router, local, sshOutput, sshPages },
+    {
+      names,
+      only,
+      previous,
+      previousRef,
+      plans,
+      addresses,
+      router,
+      local,
+      sshOutput,
+      sshPages,
+      followUp,
+    },
     selected,
   ) {
     const policy = { names, only, addresses, router, local, bridges: new Map(), sshOutput }
@@ -179,7 +192,8 @@ export function sshConnector({
     requireValue(validRouter(router))
     // Retained only for this investigation, never in the binding or a plan.
     let snapshot, verifyNetwork, verifyFilters, routerReading
-    const reading = binding(tab, { access })
+    if (followUp?.access) access = followUp.access
+    let reading = binding(tab, { access })
     const { profile } = reading
     const target = reading.guests.get(selected)
     requireValue(selected === undefined || target, 'changed')
@@ -197,6 +211,24 @@ export function sshConnector({
       verifyFilters?.()
     }
     check()
+    // A verified plan can create guests. Only a fresh inventory on the same
+    // node can add them to this investigation. Keep all existing VMID pins
+    // and leave the browser's inventory and other requests untouched.
+    function includeNewGuests(current) {
+      if (!followUp || only !== undefined) return
+      const added = current.guests.filter((g) => !reading.guests.has(g.id))
+      if (!added.length) return
+      if (!followUp.access) {
+        access = followUp.access = randomUUID()
+        reading = { ...reading, guests: new Map(reading.guests), cts: new Map(reading.cts) }
+        readings.set(access, reading)
+        followUp.close = () => readings.delete(access)
+      }
+      for (const { id, kind, name } of added) {
+        reading.guests.set(id, { id, kind, name })
+        if (kind === 'CT') reading.cts.set(id, name)
+      }
+    }
     // Persist an opaque identity check, never the private name or an SSH
     // capability. A reused VMID with a different name loses its reference.
     function ctReference(id) {
@@ -211,6 +243,27 @@ export function sshConnector({
     async function propose(tool, args, signal, present, localOutput) {
       requireValue(plans && validProposal(tool, args))
       check()
+      if (tool === 'prepare_opnsense_api' || tool === 'prepare_opnsense_interface') {
+        requireValue(only === undefined && names && addresses && router !== 'off', 'changed')
+        const body = {
+          action: 'opnsense_api',
+          access,
+          router,
+          ...(tool === 'prepare_opnsense_interface' ? { assignment: args } : { steps: args.steps }),
+        }
+        return awaitDecision({
+          body,
+          names,
+          addresses,
+          checkAccess: check,
+          signal,
+          present,
+          localOutput,
+          review: (monitor) =>
+            planned(tab, 'opnsense_api', body, undefined, { ...monitor, evidence: { policy } }),
+          discard: (token) => actions.discard(tab, token),
+        })
+      }
       if (tool === 'prepare_proxmox' || tool === 'prepare_proxmox_api' || tool === 'prepare_ssh') {
         const shell = tool === 'prepare_ssh'
         const native = tool === 'prepare_proxmox_api'
@@ -352,6 +405,11 @@ export function sshConnector({
           check()
         }
         guard()
+        if (Object.hasOwn(routerReads, name)) {
+          requireValue(only === undefined && names && addresses && router !== 'off', 'changed')
+          const api = firewall.topologyApi(tab, store, router, guard)
+          return inspectOpnsense(api, name, id)
+        }
         if (name === 'inspect_router') {
           routerReading = undefined
           requireValue(
@@ -466,8 +524,12 @@ export function sshConnector({
             value = networkResult(networkGraph(snapshot, policy), name, id)
             if (local && name === 'network_view') for (const z of value.zones) z.selector = zoneKey(z)
             if (local) value.declaredBridges = snapshot.bridges?.map((b) => b.bridge) ?? null
-          } else if (name === 'list_guests') value = await listGuests(client, reading, policy)
-          else {
+          } else if (name === 'list_guests') {
+            const current = await collect(client, profile)
+            guard()
+            value = listGuests(current, reading, policy)
+            includeNewGuests(current)
+          } else {
             // The service inspector also reads current NIC configuration.
             // Reuse that check without passing its raw config to the model.
             value = await inspectCt(client, reading, policy, id, guard, progress, (cfg, state) => {
@@ -613,6 +675,9 @@ export function sshConnector({
     const filtering = family === 'firewall'
     const topology = family === 'topology'
     const native = family === 'pve_api'
+    const opn = family === 'opnsense_api'
+    if (opn)
+      requireValue(monitor?.evidence && input.action === 'opnsense_api' && validRouter(input.router))
     const shell = family === 'ssh_commands'
     const configuring = family === 'proxmox' || native || shell
     if (configuring)
@@ -646,10 +711,11 @@ export function sshConnector({
     }
     const body = moving
       ? moveInput(input, reading)
-      : filtering || topology || configuring
+      : filtering || topology || configuring || opn
         ? input
         : validateInput(family, input, reading)
     const keys = resources(reading, body)
+    if (opn) keys.push('opnsense')
     if (native || shell) {
       keys.push(profile.hostKey + '/*')
     } else if (configuring) {
@@ -676,12 +742,10 @@ export function sshConnector({
       if (body.steps.some((s) => ['opnsense', 'alias'].includes(s.layer))) keys.push('opnsense')
     }
     if (!plan) actions.checkFree(keys)
-    const client = await connect(profile, await select(tab, profile))
+    const client = opn ? undefined : await connect(profile, await select(tab, profile))
     function authorize() {
-      if (filtering || moving || topology || configuring)
+      if (filtering || moving || topology || configuring || opn)
         requireValue(live(tab, body.access) === reading, 'changed')
-      if (monitor && plan && !moving && !topology && !configuring)
-        requireValue(plan.expires > Date.now(), 'plan')
       monitor?.check()
       requireValue(store.matches(profile), 'changed')
       if (profile.method === 'vault') store.check(tab)
@@ -690,11 +754,11 @@ export function sshConnector({
       authorize()
       // A prepared SSH command may be needed precisely because pvesh is
       // unavailable. Verify this host through SSH independently of the API.
-      const current = shell ? undefined : await collect(client, profile)
+      const current = shell || opn ? undefined : await collect(client, profile)
       monitor?.verifyTarget?.(current)
-      if (topology || configuring) {
+      if (topology || configuring || opn) {
         const api =
-          body.action === 'router_migration'
+          body.action === 'router_migration' || opn
             ? firewall.topologyApi(tab, store, body.router, authorize)
             : undefined
         const reconnect = async () => {
@@ -706,7 +770,15 @@ export function sshConnector({
             fresh.destroy()
           }
         }
-        const prepare = shell ? sshPlan : native ? nativePlan : configuring ? proxmoxPlan : topologyPlan
+        const prepare = opn
+          ? opnsensePlan
+          : shell
+            ? sshPlan
+            : native
+              ? nativePlan
+              : configuring
+                ? proxmoxPlan
+                : topologyPlan
         const prepared = await prepare({
           client,
           reading,
@@ -728,7 +800,6 @@ export function sshConnector({
           if (changed) cause(changed)
         }
         requireValue(sameGuard && isDeepStrictEqual(plan.view, prepared.view), 'stale')
-        requireValue(plan.expires > Date.now(), 'plan')
         return await prepared.run()
       }
       if (moving) {
@@ -745,7 +816,6 @@ export function sshConnector({
         if (monitor) requireValue(monitor.version === move.guard, 'stale')
         if (!plan) return actions.review(tab, { family, body, monitor }, move.view, keys, move.guard)
         requireValue(plan.guard === move.guard && isDeepStrictEqual(move.view, plan.view), 'stale')
-        requireValue(plan.expires > Date.now(), 'plan')
         return await move.run()
       }
       if (filtering) {
@@ -761,7 +831,6 @@ export function sshConnector({
         state.api?.verify()
         if (!plan) return actions.review(tab, { family, body, monitor }, view, keys, guard)
         requireValue(guard === plan.guard && isDeepStrictEqual(view, plan.view), 'stale')
-        requireValue(plan.expires > Date.now(), 'plan')
         return await executeFirewall(client, state, program, authorize)
       }
       const { view, guard } = await inspect(client, reading, current, family, body)
@@ -773,7 +842,6 @@ export function sshConnector({
       view.scope = reading.scope
       if (!plan) return actions.review(tab, { family, body, monitor }, view, keys, guard)
       requireValue(isDeepStrictEqual(guard, plan.guard) && isDeepStrictEqual(view, plan.view), 'stale')
-      requireValue(plan.expires > Date.now(), 'plan')
       if (family === 'provision') return await provision(client, reading, body, authorize)
       if (body.action === 'update') return await updateCt(client, body.id, guard.update, authorize)
       step('execute')
@@ -796,7 +864,7 @@ export function sshConnector({
       if (reply.qga) reply.vault = await firewall.handle('profiles', tab, {}, store)
       return reply
     } finally {
-      client.destroy()
+      client?.destroy()
     }
   }
 

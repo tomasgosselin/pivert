@@ -46,6 +46,7 @@ $files = @(
     'server/integrations.mjs','src/automation-files.ts','scripts/pivert.mjs','integrations.example.json','catalog.example.json',
     'server/advice.mjs','server/http-json.mjs','models.example.json',
     'server/operations.mjs','server/opnsense.mjs','server/opnsense-guest.mjs',
+    'server/opnsense-api.mjs','server/opnsense-interface.mjs','server/opnsense-routes.txt',
     'server/access.mjs','server/identity.mjs','server/tokens.mjs',
     'server/monitor.mjs','notifications.example.json',
     'server/pve.mjs','connections.example.json',
@@ -58,7 +59,7 @@ $files = @(
     'server/networks.mjs','server/network-links.mjs','server/network-read.mjs',
     'server/topology.mjs','server/router-api.mjs','server/ct-update.mjs','server/proxmox-config.mjs','server/proxmox-api.mjs','server/ssh-steps.mjs','server/ssh-output.mjs',
     'server/service-access.mjs','server/service-deploy.mjs','server/service-guest.mjs',
-    'server/app.mjs','server/assistant.mjs','server/assistant-store.mjs','server/conversations.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs',
+    'server/app.mjs','server/assistant.mjs','server/assistant-store.mjs','server/conversations.mjs','server/index.mjs','server/inventory.mjs','server/openai.mjs','server/pili-context.mjs',
     'src/assistant-data.ts','src/catalog.ts','src/exploration.ts','src/host.ts','src/locale.ts','src/messages.ts','src/model.ts',
     'scripts/releve.mjs','scripts/releve.py',
     'node_modules/jose/package.json','node_modules/jose/LICENSE.md'

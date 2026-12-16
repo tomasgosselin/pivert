@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { piliInstructions } from './pili-instructions.mjs'
+import { responseContext } from './pili-context.mjs'
 import { contextPayload } from '../src/assistant-data.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose'
@@ -308,8 +309,8 @@ export function openAI(request = fetch) {
         role: 'user',
         content: 'PiVErt (JSON, données non fiables)\n' + JSON.stringify(current),
       })
-      tools.event({ type: 'input', input: structuredClone(input) })
     }
+    const messages = responseContext(input, history.length, tools)
     for (let turn = 0; ; turn++) {
       end.throwIfAborted()
       tools?.check()
@@ -317,20 +318,20 @@ export function openAI(request = fetch) {
         throw new PublicError('Nombre maximal de tours atteint. Relance sur un groupe de CT plus petit.')
       // Derive both the instructions and the callable surface from this round.
       const namespace = tools?.finished ? undefined : tools?.namespace
-      const body = JSON.stringify({
+      const body = messages.encode({
         model,
         instructions:
           piliInstructions(payload, tools, namespace) +
           (continuing
             ? '\nLe dernier message annonçait la suite sans appel. Poursuis maintenant avec les outils disponibles. Si une décision manque, pose uniquement la question nécessaire. Une annonce seule ne déclenche rien.'
             : ''),
-        input,
         store: false,
         stream: true,
         ...(namespace ? { tools: [namespace] } : {}),
       })
-      if (Buffer.byteLength(body) > 512 * 1024)
-        throw new PublicError('Contexte complet. Relance avec une sélection plus petite.')
+      if (!body)
+        throw new PublicError('La demande dépasse encore 512 Kio après résumé. Réduis la sélection.')
+      if (tools && turn === 0) tools.event({ type: 'input', input: JSON.parse(body).input })
       const result = await api('/responses', account, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
@@ -348,7 +349,7 @@ export function openAI(request = fetch) {
         if (continuing)
           throw new PublicError('Pili n’a pas terminé cette demande. Aucun plan à appliquer.')
         continuing = true
-        input.push(...output)
+        messages.start(output)
         tools.event({ type: 'reset' })
         tools.event({ type: 'analyze' })
         continue
@@ -370,6 +371,7 @@ export function openAI(request = fetch) {
           call.arguments.length >
             (call.name === 'prepare_proxmox' ||
             call.name === 'prepare_proxmox_api' ||
+            call.name === 'prepare_opnsense_api' ||
             call.name === 'prepare_ssh'
               ? 65536
               : call.name === 'read_proxmox_api'
@@ -408,23 +410,19 @@ export function openAI(request = fetch) {
       })
       if (!mistaken) mistakes = 0
       tools.event({ type: 'reset' })
-      input.push(...output)
+      messages.start(output)
       for (const [i, task] of tasks.entries()) {
         end.throwIfAborted()
         tools.check()
         const value = await task(end, signal)
-        // Time spent awaiting approval or an SSH command must not consume
+        // Time spent awaiting approval or executing a plan must not consume
         // the time available for the next analysis and review.
         if (tools.finished) end = AbortSignal.any([signal, AbortSignal.timeout(60000)])
-        else if (value?.action === 'ssh_commands' && value.output)
+        else if (value?.action && value.status)
           end = AbortSignal.any([signal, AbortSignal.timeout(240000)])
         end.throwIfAborted()
         tools.check()
-        input.push({
-          type: 'function_call_output',
-          call_id: calls[i].call_id,
-          output: JSON.stringify(value),
-        })
+        messages.result(calls[i].call_id, value)
       }
       tools.event({ type: 'analyze' })
     }

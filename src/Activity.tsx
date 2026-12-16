@@ -45,6 +45,7 @@ function label(key: string) {
     settings: l('Modifier les ressources', 'Change resources'),
     proxmox_config: l('Modifier la configuration Proxmox', 'Change Proxmox configuration'),
     proxmox_api: l('Opérations de l’API Proxmox', 'Proxmox API operations'),
+    opnsense_api: l('Opérations de l’API OPNsense', 'OPNsense API operations'),
     ssh_commands: l('Commandes SSH sur le nœud', 'SSH commands on the node'),
     host_bridge: l('Préparer un bridge privé sur l’hôte', 'Stage a private host bridge'),
     router_migration: l('Migrer OPNsense et ses CT', 'Migrate OPNsense and its CTs'),
@@ -207,6 +208,11 @@ function warning(action: string, changes: Field[] = []) {
     return l(
       '« Appliquer » exécute les commandes et les contrôles ci-dessus avec les droits de ce compte. Au premier échec, PiVErt s’arrête. Les changements effectués restent en place.',
       'Apply runs the commands and checks above with this account’s privileges. PiVErt stops at the first failure. Changes already made remain in place.',
+    )
+  if (action === 'opnsense_api')
+    return l(
+      'Ces appels modifient le routeur OPNsense sélectionné. Une application peut interrompre le réseau. PiVErt vérifie chaque étape et s’arrête au premier échec. Les changements effectués restent en place.',
+      'These requests change the selected OPNsense router. Applying changes may interrupt connectivity. PiVErt checks each step and stops at the first failure. Changes already made remain in place.',
     )
   if (action === 'proxmox_api')
     return l(

@@ -279,6 +279,9 @@ export function opnsense(send = request) {
       return {
         profile: stamp([profile, sessionId]),
         hostname: new URL(profile.origin).hostname,
+        sensitive(value) {
+          return value.includes(profile.key) || value.includes(profile.secret)
+        },
         async overview() {
           verify()
           const interfaces = await overview(profile, verify)

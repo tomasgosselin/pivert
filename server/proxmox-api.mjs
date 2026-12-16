@@ -237,6 +237,20 @@ function bind(methods, method, parameters) {
   check(!needed.size, 'pve_api_required')
   return schema
 }
+// The pvesh CLI waits for a task to end, so the write and its task share one
+// deadline. Closing the channel earlier would make Proxmox stop the task.
+const taskTime = 4 * 60 * 60 * 1000
+// pvesh prints the whole task log to stdout before the JSON result, which can
+// follow an unfinished line. Only a UPID closing the output names that task.
+// Anything else stays unknown here and is left to the approved check.
+function writeResult(output) {
+  try {
+    return JSON.parse(output)
+  } catch {
+    const upid = /"UPID:(?:[^"\\]|\\.)+"$/.exec(output.slice(-2048))
+    return upid ? JSON.parse(upid[0]) : null
+  }
+}
 async function invoke(client, method, path, parameters = [], digest) {
   const write = method !== 'GET' && method !== 'ls'
   const verb = method === 'ls' ? 'ls' : verbs[method]
@@ -247,14 +261,16 @@ async function invoke(client, method, path, parameters = [], digest) {
     client,
     '/usr/bin/pvesh ' + argv.join(' '),
     write ? 'pve_api_write' : 'pve_api_read',
-    { timeout: write ? 120000 : 30000, limit: 2 * 1024 * 1024 },
+    write
+      ? { timeout: taskTime, limit: 64 * 1024, tail: true }
+      : { timeout: 30000, limit: 2 * 1024 * 1024 },
   )
   const s = raw.toString().trim()
-  if (write && !s) return null
+  if (write) return writeResult(s)
   try {
     return JSON.parse(s)
   } catch {
-    throw new SshError(write ? 'unverified' : 'pve_api_read')
+    throw new SshError('pve_api_read')
   }
 }
 
@@ -393,7 +409,7 @@ const snapshot = (s) => stamp([s.exists, s.value, s.digest])
 const observe = (client, v) => invoke(client, 'GET', v.path, v.parameters)
 async function task(client, result, authorize) {
   const id = typeof result === 'string' ? result : result?.upid
-  if (typeof id !== 'string' || !id.startsWith('UPID:')) return false
+  if (typeof id !== 'string' || !id.startsWith('UPID:')) return
   const node = id.split(':')[1]
   check(
     segment(node) &&
@@ -401,15 +417,17 @@ async function task(client, result, authorize) {
       /^UPID:(?:[A-Za-z0-9_.:@!+~-]|\\x[a-f0-9]{2}){8,512}$/i.test(id),
     'unverified',
   )
-  const deadline = Date.now() + 30 * 60 * 1000
+  const deadline = Date.now() + taskTime
   let pause = 250
   while (Date.now() < deadline) {
     authorize()
     const status = await invoke(client, 'GET', '/nodes/' + node + '/tasks/' + id + '/status')
     check(status && (!status.upid || status.upid === id), 'unverified')
     if (status.status === 'stopped') {
-      check(status.exitstatus === 'OK', 'pve_api_task')
-      return true
+      // Proxmox itself counts a task that ends with warnings as completed.
+      const warnings = /^WARNINGS: (\d{1,9})$/.exec(status.exitstatus)
+      check(status.exitstatus === 'OK' || warnings, 'pve_api_task')
+      return { warnings: warnings ? Number(warnings[1]) : undefined }
     }
     check(status.status === 'running', 'unverified')
     await delay(pause)
@@ -526,6 +544,7 @@ export async function nativePlan({ client, reading, current, body, authorize, ev
         wrote = true
         const completed = await task(client, result, authorize)
         check(completed || v, 'pve_api_no_task')
+        if (completed?.warnings) record.warnings = completed.warnings
         if (i === jobs.length - 1) step('verify')
         if (v) {
           let satisfied = false

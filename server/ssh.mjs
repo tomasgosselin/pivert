@@ -140,6 +140,21 @@ export function sshConnector({
     requireValue(reading && reading.tab === tab && store.matches(reading.profile), 'changed')
     return reading
   }
+  // Refreshing the inventory issues a new access for the host already chosen.
+  // It must not interrupt a reading or an approved plan halfway through. Another
+  // host, account, key or node, a disconnection and a removed profile still do.
+  function live(tab, access) {
+    const reading = binding(tab, { access })
+    const current = active.get(tab)
+    requireValue(
+      current?.node === reading.node &&
+        ['host', 'port', 'user', 'hostKey', 'method', 'identity', 'opnsenseVmid'].every(
+          (key) => current.profile[key] === reading.profile[key],
+        ),
+      'changed',
+    )
+    return reading
+  }
   // A chat session, a VMID or a saved map alone can never authorize a read.
   function reader(
     tab,
@@ -173,7 +188,7 @@ export function sshConnector({
       'changed',
     )
     function checkBinding() {
-      requireValue(active.get(tab)?.access === access && binding(tab, { access }) === reading, 'changed')
+      requireValue(live(tab, access) === reading, 'changed')
       if (profile.method === 'vault') store.check(tab)
     }
     function check() {
@@ -664,10 +679,7 @@ export function sshConnector({
     const client = await connect(profile, await select(tab, profile))
     function authorize() {
       if (filtering || moving || topology || configuring)
-        requireValue(
-          active.get(tab)?.access === body.access && binding(tab, body) === reading,
-          'changed',
-        )
+        requireValue(live(tab, body.access) === reading, 'changed')
       if (monitor && plan && !moving && !topology && !configuring)
         requireValue(plan.expires > Date.now(), 'plan')
       monitor?.check()
@@ -822,6 +834,7 @@ export function sshConnector({
       case 'apply': {
         const plan = actions.consume(tab, body.token)
         const { family, body: request, monitor } = plan.request
+        const release = store.hold()
         let entry
         try {
           monitor?.begin()
@@ -838,6 +851,8 @@ export function sshConnector({
         } catch (error) {
           monitor?.failure(error, entry)
           throw error
+        } finally {
+          release()
         }
       }
       case 'cancel':

@@ -118,6 +118,7 @@ export type Field = {
 export type FirewallReport = {
   exit?: number
   checkExit?: number
+  warnings?: number
   reason?: string
   index: number
   layer: string

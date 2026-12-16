@@ -46,6 +46,10 @@ export function connect(target, signer, observeGuestKey) {
         agent: signer,
         agentForward: false,
         readyTimeout: 12000,
+        // A silent Proxmox task can run for hours. Detect a dead link instead
+        // of holding the operation lock until the command deadline.
+        keepaliveInterval: 30000,
+        keepaliveCountMax: 4,
       })
     } catch {
       fail()
@@ -59,7 +63,15 @@ export function execute(
   client,
   command,
   failure,
-  { input, timeout = 15000, limit = 2 * 1024 * 1024, codes = {}, stderr = false, capture } = {},
+  {
+    input,
+    timeout = 15000,
+    limit = 2 * 1024 * 1024,
+    codes = {},
+    stderr = false,
+    capture,
+    tail = false,
+  } = {},
 ) {
   return new Promise((resolve, reject) => {
     let finished = false,
@@ -112,6 +124,15 @@ export function execute(
       accepted = true
       function count(chunk, save, errorStream = false) {
         if (finished) return
+        // A task log has no useful size limit. Keep the end, where pvesh
+        // prints its result, instead of interrupting the running task.
+        if (tail) {
+          if (!save) return
+          chunks.push(chunk)
+          size += chunk.length
+          while (size - chunks[0].length >= limit) size -= chunks.shift().length
+          return
+        }
         const part = size + chunk.length <= limit ? chunk : chunk.subarray(0, limit - size)
         if (save) chunks.push(part)
         if (errorStream && capture) diagnostics.push(part)

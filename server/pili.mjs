@@ -401,6 +401,11 @@ export function pili(reader, live, event, history, previousTurns = []) {
             return value
           }
         }
+        // Report an executed plan before checking the conversation again. A
+        // closed window or a changed access cannot erase what was done.
+        const report = () => event({ type: 'outcome', value, ...(transcript && { transcript }) })
+        const decided = presented && !['cancelled', 'expired'].includes(value.status)
+        if (decided) report()
         signal.throwIfAborted()
         source.check()
         // Only a completed, authorised SSH run can open another review.
@@ -418,7 +423,7 @@ export function pili(reader, live, event, history, previousTurns = []) {
           offeredShell = false
         }
         // Keep the full local preview separate from the filtered tool result.
-        event({ type: 'outcome', value, ...(transcript && { transcript }) })
+        if (!decided) report()
         return value
       }
     }

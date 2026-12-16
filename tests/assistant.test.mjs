@@ -608,7 +608,7 @@ test('Pili · migration et isolation des sorties de deux discussions sur le mêm
   const b = output(second).save('diagnostic B', {})
   for (let i = 0; i < 20; i++) {
     chat.switchChat()
-    chat.append({ ...prior, at: 300 + i, question: String(i) })
+    chat.save({ ...prior, at: 300 + i, question: String(i) })
   }
   const reopened = conversations(store, key, scope)
   assert.equal(reopened.view().archived.length, 21)

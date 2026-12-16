@@ -242,6 +242,22 @@ test('SSH · coffre persistant, clé générée, portée par onglet et intégrit
     assert.equal(reopened.status('test').keys[0].name, name)
     await delay(65)
     assert.deepEqual(reopened.status('test').keys, [])
+    // An approved operation keeps the vault open past the idle limit. The
+    // countdown restarts at its end, and an explicit lock applies at once.
+    await reopened.open('test', password, false)
+    const release = reopened.hold()
+    await delay(130)
+    reopened.check('test')
+    release()
+    reopened.check('test')
+    await delay(65)
+    assert.throws(() => reopened.check('test'), /locked/)
+    await reopened.open('test', password, false)
+    const interrupted = reopened.hold()
+    reopened.lock()
+    assert.throws(() => reopened.check('test'), /locked/)
+    interrupted()
+    assert.throws(() => reopened.check('test'), /locked/)
   } finally {
     reopened.close()
   }

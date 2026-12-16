@@ -43,7 +43,11 @@ export function apiFixture() {
             JSON.stringify(
               lab.taskReads === 1
                 ? { status: 'running', upid }
-                : { status: 'stopped', upid, exitstatus: lab.failTask ? 'ERROR' : 'OK' },
+                : {
+                    status: 'stopped',
+                    upid,
+                    exitstatus: lab.failTask ? 'ERROR' : (lab.exitStatus ?? 'OK'),
+                  },
             ),
           ]
         }
@@ -83,7 +87,14 @@ export function apiFixture() {
         const args = Object.fromEntries(
           [...flags.matchAll(/'--([\w-]+)=([^']*)'/g)].map((m) => [m[1], m[2]]),
         )
-        if (verb === 'create' && key === 'commit') return [JSON.stringify(lab.noTask ? null : upid)]
+        // The real CLI runs a worker in the foreground. Its whole log reaches
+        // stdout before the result, and its last line can lack a newline. A
+        // failed worker still exits with code zero.
+        if (verb === 'create' && key === 'commit')
+          return [
+            (lab.log ?? 'activating policies\nprogress 50%\nprogress 100%\n') +
+              (lab.noTask ? '' : JSON.stringify(upid) + '\n'),
+          ]
         if (verb === 'create' && path === collection && args.name)
           records.set(args.name, Number(args[weight]))
         else if (verb === 'set' && args.digest === digest && !lab.ignore)

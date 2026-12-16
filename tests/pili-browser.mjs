@@ -262,6 +262,16 @@ try {
   assert.ok(!f.events.commands.some((cmd) => cmd.includes('pct shutdown')))
   assert.match(await page.locator('.pili-outcome').last().innerText(), /Résultat vérifié/)
   assert.equal(operations.length, 4)
+  // The operation was already saved. The same exchange continues without a
+  // duplicate, a reload or a conflict with the stored chat.
+  const onboot = page.locator('.ai-question').filter({ hasText: 'Active son démarrage automatique.' })
+  assert.equal(await onboot.count(), 1)
+  const exchanges = await page.locator('.ai-turn .ai-text').count()
+  f.mock.config.respond = () => finalText('Le démarrage automatique est déjà actif.')
+  await ask('Où en est-on ?')
+  await done(exchanges + 1)
+  assert.match(await page.locator('.ai-text').last().innerText(), /déjà actif/)
+  assert.equal(await onboot.count(), 1)
   // A failure before an outcome keeps the original untrimmed draft editable.
   await page.route(
     '**/api/assistant/investigate',

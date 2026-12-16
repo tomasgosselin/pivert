@@ -18,7 +18,11 @@ function reconcile(prev: LocalThread, next: Thread): LocalThread {
   const byTime = new Map(prev.turns.map((t) => [t.at, t]))
   const turns = next.turns.map((t) => {
     const saved = byTime.get(t.at)
-    return saved && saved.question === t.question && saved.sharing === t.sharing ? saved : t
+    // Only this window's own exchanges carry those details. Elsewhere, the final
+    // reply must replace the one saved with the operation outcome.
+    return saved?.observations && saved.question === t.question && saved.sharing === t.sharing
+      ? saved
+      : t
   })
   return { ...next, turns }
 }
@@ -140,8 +144,9 @@ export function useMemory(label: string, version?: string, searchArchives = fals
   function append(turn: DisplayTurn, revision?: string) {
     serial.current++
     set((prev) => {
-      const turns = [...prev.turns, turn]
-      if (turn.at === prev.turns.at(-1)?.at && revision && prev.revision === revision) return prev
+      // A reload may already have read the exchange saved with its outcome.
+      // Keep one copy, with the details only this window has.
+      const turns = [...prev.turns.filter((t) => t.at !== turn.at), turn]
       return { ...prev, outputOnly: false, revision: revision ?? prev.revision, turns }
     })
     if (revision) {

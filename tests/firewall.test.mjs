@@ -116,8 +116,9 @@ test('Pare-feu · annulation, changement de session OPNsense et transport sans v
   await c.f.request('cancel', { token: p.token })
   assert.equal((await c.apply(p)).error, 'plan')
   const other = await c.review([edit('opnsense', 'create', '', opn)])
+  // Same node, but the filters were read through another OPNsense session.
   await connectFilters(c.f)
-  assert.equal((await c.apply(other)).error, 'changed')
+  assert.equal((await c.apply(other)).error, 'stale')
   assert.deepEqual(c.writes, [])
 })
 test('Pare-feu · champs sélectionnés, alias cycliques, défauts et adresses retirées', () => {

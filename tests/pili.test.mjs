@@ -585,7 +585,7 @@ async function batch(t, { decision = 'apply', init, before, changes = configEdit
         plan = event.plan
         assert.equal(plan.action, 'proxmox_config')
         assert.deepEqual(lab.writes, [])
-        before?.(lab)
+        await before?.(lab, f)
         await f.request(decision, { token: plan.token })
         assert.equal((await f.request('apply', { token: plan.token })).json.error, 'plan')
       }
@@ -840,6 +840,179 @@ test('API native · arrêt au premier échec et résultat partiel sans seconde t
     assert.equal(task.lab.writes.length, 1)
     assert.equal(task.result.error, key === 'failTask' ? 'pve_api_task' : 'pve_api_no_task')
   }
+})
+test('API native · journal de tâche mêlé au résultat, ligne inachevée, volume et avertissements', async (t) => {
+  const noise = 'transferred 1.0 GiB of 32.0 GiB\n'
+  for (const log of [
+    'create full clone\nprogress 100%',
+    noise.repeat(Math.ceil((3 * 1024 * 1024) / noise.length)),
+    // A UPID quoted by the log is not the result of this call.
+    'waiting for "UPID:pve-lab:00000001:00000002:677230A1:other:1:root@pam:"\ndone\n',
+  ]) {
+    const { result, lab } = await nativeRequests(t, { init: (lab) => (lab.log = log) })
+    assert.equal(result.status, 'verified', JSON.stringify(result))
+    assert.equal(lab.writes.length, 4)
+    assert.equal(lab.taskReads, 2)
+    assert.equal(result.reports[3].state, 'task_ok')
+    assert.ok(!JSON.stringify(result).includes('transferred'))
+  }
+  const warned = await nativeRequests(t, { init: (lab) => (lab.exitStatus = 'WARNINGS: 2') })
+  assert.equal(warned.result.status, 'verified')
+  assert.equal(warned.result.reports[3].warnings, 2)
+  const quoted = await nativeRequests(t, {
+    init: (lab) => {
+      lab.noTask = true
+      lab.log = 'see "UPID:pve-lab:00000001:00000002:677230A1:other:1:root@pam:"\ndone\n'
+    },
+    customize: (steps) => steps.slice(-1),
+  })
+  assert.equal(quoted.result.error, 'pve_api_no_task')
+  assert.equal(quoted.lab.taskReads, 0)
+})
+// Run an action once, when the first matching command reaches the node.
+function once(f, match, action) {
+  let done = false
+  f.state.beforeCommand = async (cmd) => {
+    if (done || !match(cmd)) return
+    done = true
+    await action()
+  }
+}
+const firstWrite = (cmd) => /pvesh (?:set|create|delete) /.test(cmd)
+async function refresh(f) {
+  const access = (await f.request('inventory', f.profile)).json.access
+  assert.ok(access)
+  assert.equal((await f.request('activate', { access })).status, 200)
+}
+test('Accès · un inventaire actualisé avant le clic ou pendant l’exécution laisse le plan aller au bout', async (t) => {
+  const waiting = await nativeRequests(t, { before: (_lab, f) => refresh(f) })
+  assert.equal(waiting.result.status, 'verified')
+  const running = await nativeRequests(t, {
+    before: (_lab, f) => once(f, firstWrite, () => refresh(f)),
+  })
+  assert.equal(running.result.status, 'verified', JSON.stringify(running.result))
+  assert.equal(running.lab.writes.length, 4)
+  let restored
+  const failed = await batch(t, {
+    init: (lab) => (lab.fail = 'qemu/150/config'),
+    before: (_lab, f) =>
+      once(f, firstWrite, async () => {
+        await refresh(f)
+        restored = true
+      }),
+  })
+  assert.ok(restored)
+  assert.deepEqual(
+    failed.result.reports.map((r) => r.state),
+    ['restored', 'restored', 'failed', 'skipped'],
+  )
+  assert.deepEqual(failed.lab.data, configFixture().data)
+})
+test('Accès · une déconnexion pendant l’exécution arrête le plan et garde son bilan en mémoire', async (t) => {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  f.mock.config.respond = (body) => lab.respond(body)
+  once(f, firstWrite, () => f.request('activate', {}))
+  const { last, outcomes } = await applied(f)
+  assert.match(last.error, /accès au nœud/)
+  assert.equal(lab.writes.length, 1)
+  assert.equal(outcomes.length, 1)
+  assert.equal(outcomes[0].value.status, 'partial')
+  const { turns } = await savedChat(f)
+  assert.deepEqual(
+    turns.map((turn) => turn.operations.map((op) => op.status)),
+    [['partial']],
+  )
+})
+// Approve each plan as soon as it is shown and keep the streamed outcomes.
+async function applied(f, { signal = AbortSignal.timeout(20000), onOutcome } = {}) {
+  const response = await f.send('assistant/investigate', f.body, {}, signal)
+  let buffer = '',
+    last
+  const outcomes = []
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (buffer + chunk).split('\n')
+    buffer = lines.pop()
+    for (const line of lines) {
+      last = JSON.parse(line)
+      const event = last.observation
+      if (event?.type === 'plan') void f.request('apply', { token: event.plan.token })
+      if (event?.type === 'outcome') {
+        outcomes.push({ ...last.turn, value: event.value })
+        onOutcome?.()
+      }
+    }
+  }
+  return { last, outcomes }
+}
+const savedChat = async (f) =>
+  (
+    await f.send('assistant/memory', {
+      version: f.body.version,
+      scope: f.body.scope,
+      action: 'read',
+    })
+  ).json()
+test('Mémoire · le bilan survit à une panne du fournisseur, puis l’échange suivant le retrouve', async (t) => {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  f.mock.config.respond = (body) =>
+    body.tools ? lab.respond(body) : new Response('{}', { status: 500 })
+  const { last, outcomes } = await applied(f)
+  assert.ok(last.error)
+  assert.equal(outcomes[0].value.status, 'verified')
+  const chat = await savedChat(f)
+  assert.equal(chat.turns.length, 1)
+  assert.equal(chat.turns[0].operations[0].status, 'verified')
+  assert.match(chat.turns[0].answer, /interrompue/)
+  // The window received this revision with the outcome. It can continue.
+  assert.equal(outcomes[0].revision, chat.revision)
+  assert.equal(outcomes[0].at, chat.turns[0].at)
+  f.mock.config.respond = (body) => {
+    const output = body.input.findLast((i) => i.type === 'function_call_output')
+    return output
+      ? finalText(JSON.parse(output.output).text)
+      : sse([completed([call('read_conversation', { offset: 0, search: null })])])
+  }
+  f.body.revision = chat.revision
+  const next = await f.ask()
+  assert.ok(next.messages.at(-1).done, JSON.stringify(next.messages.at(-1)))
+  assert.match(next.text, /proxmox_api/)
+  assert.match(next.text, /verified/)
+  assert.equal((await savedChat(f)).turns.length, 2)
+})
+test('Mémoire · une réponse complète remplace le bilan provisoire, sans échange en double', async (t) => {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  f.mock.config.respond = (body) => lab.respond(body)
+  const { last, outcomes } = await applied(f)
+  assert.ok(last.done && last.saved)
+  const chat = await savedChat(f)
+  assert.equal(chat.turns.length, 1)
+  assert.equal(chat.turns[0].answer, 'Plan natif vérifié.')
+  assert.equal(chat.turns[0].operations.length, 1)
+  assert.equal(chat.revision, last.revision)
+  assert.equal(outcomes[0].at, last.at)
+})
+test('Mémoire · fenêtre fermée pendant l’exécution, le plan approuvé se termine et son bilan reste', async (t) => {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  f.mock.config.respond = (body) => lab.respond(body)
+  const controller = new AbortController()
+  once(f, firstWrite, () => controller.abort())
+  await assert.rejects(applied(f, { signal: controller.signal }))
+  let chat
+  for (let i = 0; i < 300; i++) {
+    chat = await savedChat(f)
+    if (chat.turns.length) break
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  assert.equal(chat.turns[0]?.operations[0].status, 'verified')
+  assert.equal(lab.writes.length, 4)
 })
 test('API native · retirer le partage invalide aussi un plan encore à approuver', async (t) => {
   const lab = apiFixture()

@@ -107,6 +107,7 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
   }
   const current = () => db.prepare('SELECT * FROM vault WHERE id=1').get()
   let key, owner, timer, expires, protectionFailed
+  let holds = 0
   function lock() {
     clearTimeout(timer)
     key?.fill(0)
@@ -117,11 +118,11 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
     if (expires === 'session') return
     clearTimeout(timer)
     expires = Date.now() + idleMs
-    timer = setTimeout(lock, idleMs)
+    timer = setTimeout(() => (holds ? touch() : lock()), idleMs)
     timer.unref()
   }
   function active(tab) {
-    if (typeof expires === 'number' && Date.now() >= expires) lock()
+    if (typeof expires === 'number' && Date.now() >= expires && !holds) lock()
     return !!key && owner === tab
   }
   function read(tab) {
@@ -293,6 +294,18 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
     },
     check(tab) {
       requireValue(active(tab), 'locked')
+    },
+    // Waiting for an approved operation is not idling. An explicit lock still
+    // closes the vault at once.
+    hold() {
+      let held = true
+      holds++
+      return () => {
+        if (!held) return
+        held = false
+        holds--
+        if (key) touch()
+      }
     },
     terminalActivity(tab) {
       requireValue(active(tab), 'locked')

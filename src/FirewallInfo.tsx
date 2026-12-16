@@ -184,6 +184,11 @@ export function FirewallReports({ items }: { items?: FirewallReport[] }) {
             ? l('· écart détecté, contrôle manuel requis', '· changed, manual check required')
             : r.reason}{' '}
           {r.result && r.result !== r.ref ? r.result : ''}
+          {!!r.warnings &&
+            l(
+              ' · Avertissements dans le journal de la tâche Proxmox',
+              ' · Warnings in the Proxmox task log',
+            )}
         </div>
       ))}
       {!items.some((r) => r.layer === 'network' || r.layer === 'proxmox') && (

@@ -16,6 +16,7 @@ export function conversations(store, key, root) {
     if (!saved) throw new PublicError('Cette discussion n’est plus disponible.', 409)
     return saved
   }
+  let current
   let thread = store.read(key, active()) ?? blank()
   thread.revision ??= thread.turns.length ? 'legacy-' + thread.turns.at(-1).at : ''
   function summary(id, { turns, legacy }) {
@@ -86,8 +87,11 @@ export function conversations(store, key, root) {
     archivedTurns() {
       return index.archived.toReversed().flatMap(({ id }) => read(id).turns)
     },
-    append(turn) {
-      thread.turns.push(turn)
+    // One exchange per request. An operation is saved with its outcome, then
+    // the final reply completes the same turn.
+    save(turn) {
+      thread.turns = [...thread.turns.filter((t) => t !== current), turn]
+      current = turn
       write()
       return thread.revision
     },

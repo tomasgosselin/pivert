@@ -504,6 +504,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
       let tools
       try {
         let text = ''
+        let savedAt, saved, revision
         const operations = []
         const sharing = sharingMode(input.context, input.activity, live)
         const recall = body.includeHistory !== false && body.fresh !== true
@@ -520,6 +521,24 @@ export function makeAssistant({ provider = openAI(), registration = registration
                 controller.signal,
               )
             : undefined
+        function save(answer) {
+          if (!chat || sessions.get(key) !== s) return
+          savedAt ??= Date.now()
+          try {
+            revision = chat.save({
+              question: input.question,
+              answer,
+              at: savedAt,
+              sharing,
+              activity: input.activity,
+              ...(operations.length && { operations }),
+              ct: tools?.reference(),
+            })
+            saved = true
+          } catch {
+            saved = false
+          }
+        }
         tools =
           live &&
           pili(
@@ -530,6 +549,17 @@ export function makeAssistant({ provider = openAI(), registration = registration
               if (observation.type === 'outcome') {
                 const { at, action, status, id, error, reason } = observation.value
                 operations.push({ at, action, status, id, error, reason })
+                // The reply can still fail or be interrupted. The next message
+                // must find what was done, even if this process stops here.
+                save(
+                  input.language === 'en'
+                    ? 'Explanation interrupted. The PiVErt result was kept.'
+                    : 'Explication interrompue. Le résultat de PiVErt a été conservé.',
+                )
+                return stream({
+                  observation,
+                  ...(saved && { turn: { at: savedAt, revision, ct: tools.reference() } }),
+                })
               }
               stream({ observation })
             },
@@ -547,31 +577,13 @@ export function makeAssistant({ provider = openAI(), registration = registration
           tools,
         )
         if (controller.signal.aborted || sessions.get(key) !== s) return res.end()
-        let saved, revision
-        const ct = tools?.reference()
-        const at = Date.now()
-        if (chat) {
-          try {
-            revision = chat.append({
-              question: input.question,
-              answer: rememberedAnswer(text),
-              at,
-              sharing,
-              activity: input.activity,
-              ...(operations.length && { operations }),
-              ct,
-            })
-            saved = true
-          } catch {
-            saved = false
-          }
-        }
+        save(rememberedAnswer(text))
         stream({
           done: true,
           saved,
           revision,
-          at,
-          ct,
+          at: savedAt ?? Date.now(),
+          ct: tools?.reference(),
           ...(tools?.outputSaveFailed && { outputSaveFailed: true }),
         })
         res.end()

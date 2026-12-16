@@ -71,11 +71,18 @@ export function memory(
   return request<Thread>('memory', { version, scope, action, id, revision })
 }
 
+export type SavedTurn = {
+  saved?: boolean
+  outputSaveFailed?: boolean
+  revision?: string
+  at: number
+  ct?: import('./assistant-data.ts').MemoryTurn['ct']
+}
 export async function ask(
   data: Record<string, unknown>,
   signal: AbortSignal,
   onText: (chunk: string) => void,
-  observe?: (o: import('./Pili.tsx').Observation) => void,
+  observe?: (o: import('./Pili.tsx').Observation, turn?: SavedTurn) => void,
 ) {
   const response = await call(data.live ? 'investigate' : 'ask', data, signal)
   if (!response.body) throw Error(tr('Réponse vide.'))
@@ -88,16 +95,9 @@ export async function ask(
     buffer = lines.pop()!
     for (const line of lines) {
       const event = JSON.parse(line)
-      if (event.observation) observe?.(event.observation)
+      if (event.observation) observe?.(event.observation, event.turn)
       if (event.error) throw Error(tr(event.error))
-      if (event.done)
-        return event as {
-          saved?: boolean
-          outputSaveFailed?: boolean
-          revision?: string
-          at: number
-          ct?: import('./assistant-data.ts').MemoryTurn['ct']
-        }
+      if (event.done) return event as SavedTurn
       if (typeof event.delta === 'string') onText(event.delta)
     }
   }

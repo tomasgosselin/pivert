@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { Notice, Shell, useUI, Wordmark } from './ui.tsx'
-import { ask, failure, useChatGPT, type MemoryChange } from './chatgpt.ts'
+import { ask, failure, useChatGPT, type MemoryChange, type SavedTurn } from './chatgpt.ts'
 import { Trace, CtReview, SavedOperations, type Observation } from './Pili.tsx'
 import { launched, moved, type Plan } from './ssh-client.ts'
 import { AccessChecklist, accessTitle, useReadiness, useSharing } from './PiliAccess.tsx'
@@ -284,6 +284,7 @@ export default function Assistant({
   const [beforeConnection, offerQuestion] = useState('')
   const [submitted, setSubmitted] = useState('')
   const working = !!submitted
+  const [recorded, hold] = useState<number>()
   const [partial, stream] = useState('')
   const [error, warn] = useState('')
   const [welcome, greet] = useState(false)
@@ -510,14 +511,14 @@ export default function Assistant({
     showPreview(false)
     return () => request.current?.abort()
   }, [scope])
-  useEffect(
-    () => () => {
-      // A verified operation refreshes the inventory and rotates access
-      // while the final explanation is still streaming on this same host.
-      if (!settled.current) request.current?.abort()
-    },
-    [access],
-  )
+  const lastAccess = useRef(access)
+  useEffect(() => {
+    // Refreshing the inventory rotates access on this same host, even while a
+    // plan is running. The scope above already covers a change of host.
+    const refreshed = lastAccess.current && access
+    lastAccess.current = access
+    if (!refreshed && !settled.current) request.current?.abort()
+  }, [access])
   useEffect(() => {
     if (restricted) {
       if (!settled.current) request.current?.abort()
@@ -697,7 +698,7 @@ export default function Assistant({
     const trace: Observation[] = []
     let resumeRefresh: (() => void) | undefined
     let tokenSeen: string | undefined
-    let saved: Awaited<ReturnType<typeof ask>> | undefined
+    let saved: SavedTurn | undefined
     let view: Omit<Plan, 'token'> | undefined
     function append(answer: string, plan?: Proposal | null, legend?: string[]) {
       thread.append(
@@ -750,7 +751,7 @@ export default function Assistant({
           text += chunk
           if (!controller.signal.aborted) stream(text)
         },
-        (item) => {
+        (item, turn) => {
           if (controller.signal.aborted) return
           if (item.type === 'reset') {
             text = ''
@@ -772,8 +773,12 @@ export default function Assistant({
               item.value.status === 'cancelled'
             )
               revision.current.ready = true
-            if (view?.move && access && item.value.reports) moved(access, view.guest, router)
+            if (view?.move && lastAccess.current && item.value.reports)
+              moved(lastAccess.current, view.guest, router)
             settled.current = true
+            // Already in memory. Keep the same exchange if the reply fails.
+            saved = turn
+            hold(turn?.at)
             review(undefined)
             item.view = view
             view = undefined
@@ -1026,7 +1031,7 @@ export default function Assistant({
               )}
             </>
           )}
-          {turns.map((t, i) => (
+          {(working ? turns.filter((t) => t.at !== recorded) : turns).map((t, i) => (
             <div className="ai-turn" key={i}>
               <div className="ai-question">{t.question}</div>
               <div className="ai-reply">

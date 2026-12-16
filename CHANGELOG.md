@@ -1,6 +1,6 @@
 # Journal des versions de PiVErt
 
-## Non publié
+## 2.5.25
 
 - **Tâches longues de Proxmox.** PiVErt attend la fin d’une sauvegarde, d’un clone ou d’une migration lancés par Pili, jusqu’à quatre heures. Le bilan signale les avertissements de la tâche.
 - **Inventaire actualisé pendant un plan.** Le plan approuvé continue sur le même nœud, y compris sa restauration en cas d’échec. Se déconnecter, verrouiller le coffre ou changer de nœud arrête toujours la suite.

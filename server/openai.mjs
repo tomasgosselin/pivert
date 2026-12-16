@@ -300,6 +300,7 @@ export function openAI(request = fetch) {
     let end = AbortSignal.any([signal, AbortSignal.timeout(tools ? 240000 : 180000)])
     const seen = new Set()
     let continuing = false
+    let mistakes = 0
     if (tools) {
       tools.check()
       const current = await tools.start(end)
@@ -355,11 +356,14 @@ export function openAI(request = fetch) {
       continuing = false
       if (seen.size + calls.length > (tools.limit ?? 64))
         throw new PublicError('Limite d’appels atteinte. La lecture est partielle.')
-      const tasks = calls.map((call) => {
+      for (const { call_id: id } of calls) {
+        // Without its own identifier, a call cannot receive any answer.
+        if (typeof id !== 'string' || !id || seen.has(id))
+          throw new PublicError('Appel d’outil invalide ou dupliqué.')
+        seen.add(id)
+      }
+      function prepare(call) {
         if (
-          typeof call.call_id !== 'string' ||
-          !call.call_id ||
-          seen.has(call.call_id) ||
           (call.namespace != null && call.namespace !== namespace.name) ||
           !namespace.tools.some((t) => t.name === call.name) ||
           typeof call.arguments !== 'string' ||
@@ -376,8 +380,7 @@ export function openAI(request = fetch) {
                     ? 24576
                     : 1024)
         )
-          throw new PublicError('Appel d’outil inconnu, invalide ou dupliqué.')
-        seen.add(call.call_id)
+          throw new PublicError('Appel d’outil inconnu ou invalide.')
         let args
         try {
           args = JSON.parse(call.arguments)
@@ -385,7 +388,25 @@ export function openAI(request = fetch) {
           throw new PublicError('Arguments de l’outil illisibles.')
         }
         return tools.prepare(call.name, args, calls.length)
+      }
+      let mistaken = false
+      const tasks = calls.map((call) => {
+        try {
+          return prepare(call)
+        } catch (error) {
+          if (!(error instanceof PublicError)) throw error
+          // Nothing has run for this call. Return the reason so the model can
+          // correct it, but stop if it keeps failing turn after turn.
+          if (!mistaken && ++mistakes > 2) throw error
+          mistaken = true
+          return () => {
+            const value = { at: Date.now(), error: 'call_invalid', message: error.message }
+            tools.event({ type: 'result', name: 'rejected_call', value })
+            return value
+          }
+        }
       })
+      if (!mistaken) mistakes = 0
       tools.event({ type: 'reset' })
       input.push(...output)
       for (const [i, task] of tasks.entries()) {

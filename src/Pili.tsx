@@ -508,6 +508,8 @@ export type Observation =
   | { type: 'result'; id?: number; name: string; value: Reading }
 
 function errorMessage(code: string) {
+  if (code === 'call_invalid')
+    return l('Appel refusé, à corriger par Pili', 'Call refused, Pili must correct it')
   if (code === 'ssh_output_unavailable') return l('Extrait indisponible', 'Excerpt unavailable')
   if (code === 'ssh_output_offset') return l('Position hors de la sortie', 'Position outside output')
   if (code.startsWith('router_') || code.startsWith('pve_') || code === 'tls' || code === 'remote')

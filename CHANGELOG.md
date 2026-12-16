@@ -5,6 +5,7 @@
 - **Tâches longues de Proxmox.** PiVErt attend la fin d’une sauvegarde, d’un clone ou d’une migration lancés par Pili, jusqu’à quatre heures. Le bilan signale les avertissements de la tâche.
 - **Inventaire actualisé pendant un plan.** Le plan approuvé continue sur le même nœud, y compris sa restauration en cas d’échec. Se déconnecter, verrouiller le coffre ou changer de nœud arrête toujours la suite.
 - **Bilan conservé.** Si l’explication de Pili échoue ou si tu fermes la fenêtre pendant l’exécution, le résultat reste dans la discussion. Pili le retrouve à la question suivante.
+- **Pili corrige ses appels.** Si PiVErt refuse une demande mal formée de Pili, elle reçoit le motif et la corrige sans interrompre la discussion. L’appel refusé n’est jamais exécuté et reste visible dans l’échange.
 
 ## 2.5.24
 

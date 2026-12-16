@@ -272,6 +272,19 @@ try {
   await done(exchanges + 1)
   assert.match(await page.locator('.ai-text').last().innerText(), /déjà actif/)
   assert.equal(await onboot.count(), 1)
+  // A refused call is shown as such, then the corrected one answers.
+  let attempts = 0
+  f.mock.config.respond = () =>
+    attempts++ > 1
+      ? finalText('CT 121 relu après correction.')
+      : sse([completed([call('inspect_ct', { id: attempts > 1 ? 121 : '121' })])])
+  await ask('Relis le CT.')
+  await done(exchanges + 2)
+  assert.match(await page.locator('.ai-text').last().innerText(), /relu après correction/)
+  const refusal = page.getByText('Appel refusé, à corriger par Pili', { exact: true })
+  await refusal.first().waitFor()
+  await refusal.first().click()
+  await page.screenshot({ path: '.reports/pili-refused-call.png' })
   // A failure before an outcome keeps the original untrimmed draft editable.
   await page.route(
     '**/api/assistant/investigate',

@@ -388,7 +388,6 @@ test('Pili · ne jamais exécuter un appel tronqué, inconnu, invalide ou dupliq
     [one, one],
     [{ ...one, namespace: 'other' }],
     [{ ...one, arguments: '{' }],
-    [one, call('inspect_ct', { id: 121, path: '/tmp' })],
     Array.from({ length: 65 }, () => call('list_guests', {})),
   ]) {
     f.mock.config.respond = () => sse([completed(calls)])
@@ -397,6 +396,87 @@ test('Pili · ne jamais exécuter un appel tronqué, inconnu, invalide ou dupliq
   f.mock.config.respond = () => sse([{ type: 'response.output_item.done', output_index: 0, item: one }])
   assert.match((await f.ask()).text, /interrompue/)
   assert.equal(f.events.commands.length, original)
+})
+test('Pili · un appel refusé revient au modèle, qui le corrige dans la même demande', async (t) => {
+  const f = await setup(t)
+  const results = (body) =>
+    body.input.filter((i) => i.type === 'function_call_output').map((i) => JSON.parse(i.output))
+  for (const wrong of [
+    call('inspect_ct', { id: '121' }),
+    call('inspect_guest', { id: 121 }),
+    { ...call('inspect_ct', { id: 121 }), arguments: '{"id":' },
+  ]) {
+    const before = f.events.commands.length
+    f.mock.config.respond = (body) => {
+      const outputs = results(body)
+      if (!outputs.length) return sse([completed([wrong])])
+      if (outputs.length === 1) {
+        assert.equal(outputs[0].error, 'call_invalid')
+        assert.ok(outputs[0].message)
+        assert.match(body.instructions, /call_invalid signifie/)
+        assert.equal(f.events.commands.length, before)
+        return sse([completed([call('inspect_ct', { id: 121 })])])
+      }
+      assert.ok(!outputs[1].error)
+      return finalText('CT 121 relu.')
+    }
+    const reply = await f.ask()
+    assert.ok(reply.messages.at(-1).done, reply.text)
+    assert.deepEqual(
+      reply.events.filter((e) => e.type === 'result').map((e) => e.name),
+      ['rejected_call', 'inspect_ct'],
+    )
+  }
+  // Valid calls from the same turn still run. Each one gets its own answer.
+  f.mock.config.respond = (body) => {
+    const outputs = results(body)
+    if (!outputs.length)
+      return sse([completed([call('inspect_ct', { id: 121, path: '/tmp' }), call('list_guests', {})])])
+    assert.equal(outputs[0].error, 'call_invalid')
+    assert.ok(outputs[1].guests)
+    return finalText('Inventaire relu.')
+  }
+  assert.ok((await f.ask()).messages.at(-1).done)
+})
+test('Pili · les erreurs répétées s’arrêtent, une lecture réussie redonne deux essais', async (t) => {
+  const f = await setup(t)
+  let before = f.mock.requests.length
+  f.mock.config.respond = () => sse([completed([call('inspect_ct', { id: '121' })])])
+  assert.match((await f.ask()).messages.at(-1).error, /Paramètres de lecture refusés/)
+  assert.equal(f.mock.requests.length - before, 3)
+  before = f.mock.requests.length
+  const sequence = ['121', '121', 121, '121', '121', 121]
+  f.mock.config.respond = () => {
+    const id = sequence[f.mock.requests.length - before - 1]
+    return id === undefined ? finalText('Terminé.') : sse([completed([call('inspect_ct', { id })])])
+  }
+  const reply = await f.ask()
+  assert.ok(reply.messages.at(-1).done, reply.text)
+  assert.equal(f.mock.requests.length - before, sequence.length + 1)
+})
+test('Pili · un plan mal formé est corrigé, puis attend toujours l’accord', async (t) => {
+  const lab = apiFixture()
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { names: true, addresses: true, plans: true })
+  let mistaken = false
+  f.mock.config.respond = (body) => {
+    if (!mistaken && body.tools) {
+      mistaken = true
+      return sse([completed([call('prepare_proxmox_api', { steps: 'tout' })])])
+    }
+    const { input, ...rest } = body
+    const refused = new Set(
+      input
+        .filter((i) => i.type === 'function_call_output' && i.output.includes('call_invalid'))
+        .map((i) => i.call_id),
+    )
+    return lab.respond({ ...rest, input: input.filter((i) => !refused.has(i.call_id)) })
+  }
+  const { last, outcomes } = await applied(f)
+  assert.ok(last.done, JSON.stringify(last))
+  assert.equal(outcomes.length, 1)
+  assert.equal(outcomes[0].value.status, 'verified')
+  assert.equal(lab.writes.length, 4)
 })
 test('Pili · changement de nœud pendant une lecture et aucun résultat envoyé après révocation', async (t) => {
   const f = await setup(t)
@@ -673,6 +753,12 @@ test('Plan Proxmox · échec intermédiaire, restauration inverse et résultat i
   assert.equal(pending.result.reports[0].state, 'restored')
   assert.deepEqual(pending.lab.data, original)
 })
+// The call was refused before execution. No tool result, no plan.
+function refused({ events }) {
+  const results = events.filter((e) => ['result', 'plan', 'outcome'].includes(e.type))
+  assert.ok(results.length)
+  for (const item of results) assert.equal(item.name, 'rejected_call')
+}
 test('Outil général · cloisonnement du CT, champs confidentiels, profil en lecture seule', async (t) => {
   const lab = configFixture()
   const f = await setup(t, lab)
@@ -694,15 +780,11 @@ test('Outil général · cloisonnement du CT, champs confidentiels, profil en le
     read.text,
     /services-web|vmbr5|172\.31|private-setting|cipassword|SHA256|digest|AA:BB/,
   )
-  assert.ok((await ask('prepare_proxmox', { changes: [configEdits[2]] })).messages.at(-1).error)
+  refused(await ask('prepare_proxmox', { changes: [configEdits[2]] }))
   f.body.live.plans = true
   for (const path of ['config', 'lxc/122/config', 'qemu/150/config', 'lxc/121/../config']) {
-    assert.ok((await ask('inspect_proxmox', { resources: [path] })).messages.at(-1).error)
-    assert.ok(
-      (await ask('prepare_proxmox', { changes: [{ ...configEdits[2], resource: path }] })).messages.at(
-        -1,
-      ).error,
-    )
+    refused(await ask('inspect_proxmox', { resources: [path] }))
+    refused(await ask('prepare_proxmox', { changes: [{ ...configEdits[2], resource: path }] }))
   }
   for (const field of [
     'args',
@@ -1065,7 +1147,7 @@ test('API native · méthodes non publiées, portée et paramètres confidentiel
   assert.ok(!read.text.includes(lab.extension))
   f.body.live.only = 121
   f.body.live.plans = true
-  assert.ok((await f.ask()).messages.at(-1).error)
+  refused(await f.ask())
   for (const change of [
     { method: 'DELETE', parameters: [], path: '@node' },
     { path: '/nodes/other/collection' },

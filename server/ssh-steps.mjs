@@ -8,7 +8,7 @@ import { localPreview, sshOutput } from './ssh-output.mjs'
 // Those are resolved by the local node binding, including on the second connection.
 const script = (description) => ({ type: 'string', description })
 export const sshProposal = [
-  'Soumettre des commandes SSH au clic humain sur le nœud Proxmox actif',
+  'Soumettre un plan de commandes SSH sur le nœud Proxmox actif',
   {
     steps: {
       type: 'array',
@@ -29,7 +29,7 @@ export const sshProposal = [
       },
     },
   },
-  'Pour une opération hors API ou une demande SSH explicite. Une à 64 étapes dans un plan. Chaque commande et chaque contrôle utilisent un Bash distinct avec -e et pipefail. Aucun texte exécuté avant approbation. Tu reçois les codes de retour, les contrôles et, si le partage est activé, des extraits filtrés de stdout et stderr.',
+  'Accès direct au nœud, indépendant du catalogue API. Une à 64 étapes dans un plan. Chaque commande et chaque contrôle utilisent un Bash distinct avec -e et pipefail. Aucun texte exécuté avant approbation. Tu reçois les codes de retour, les contrôles et, si le partage est activé, des extraits filtrés de stdout et stderr.',
 ]
 
 const exact = (obj, keys) =>

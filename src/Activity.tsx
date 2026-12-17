@@ -18,6 +18,7 @@ import { Shell, Notice } from './ui.tsx'
 import './activity.css'
 
 export type Entry = Partial<Plan> & {
+  automatic?: boolean
   live?: string
   connectivity?: string
   scope?: string
@@ -474,6 +475,7 @@ function RecordView({ entry: e }: { entry: Entry }) {
         </span>
         <ChevronDown size={16} />
       </summary>
+      {e.automatic && <small>{l('Approbation automatique', 'Automatic approval')}</small>}
       {e.ruleId && <small>UUID · {e.ruleId}</small>}
       <FirewallReports items={e.reports} />
       <MoveResult result={e} />

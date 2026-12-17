@@ -43,7 +43,7 @@ const network = {
 }
 // Build the actual schemas and their guidance together. No second list of
 // enabled functions is sent to the model. The reader still enforces the scope.
-function toolset({ only, plans, allowed, names, addresses }) {
+function toolset({ only, plans, allowed, names, addresses, sshOnly }) {
   const full = only === undefined
   const routerAvailable = allowed.includes('opnsense')
   const topology = full && names && addresses && routerAvailable
@@ -152,15 +152,44 @@ function toolset({ only, plans, allowed, names, addresses }) {
       full
         ? 'Un seul nœud Proxmox actif.'
         : 'Seulement le CT sélectionné, sans autre invité ni couche partagée.',
-      plans
-        ? 'Lectures et préparation de plans soumis au clic humain.'
-        : 'Lectures et analyses sans préparation de plan.',
+      sshOnly
+        ? 'Commandes SSH sur le nœud uniquement, avec accord dans PiVErt.'
+        : plans
+          ? 'Lectures et préparation de plans à approuver dans PiVErt.'
+          : 'Lectures et analyses sans préparation de plan.',
     ].join(' '),
-    tools,
+    tools: sshOnly ? tools.filter((t) => t.name === 'prepare_ssh') : tools,
   }
 }
 
-export function pili(reader, live, event, history, previousTurns = []) {
+// The server's own verdicts survive short or interrupted replies. Older chats
+// recorded the action only. Keep the latest verdict per available method,
+// never a command, argument, target, transcript, token or text from the chat.
+const legacyTools = {
+  ssh_commands: 'prepare_ssh',
+  proxmox_api: 'prepare_proxmox_api',
+  proxmox_config: 'prepare_proxmox',
+  host_bridge: 'prepare_host_bridge',
+  opnsense_api: 'prepare_opnsense_api',
+}
+const hostMethods = ['prepare_ssh', 'prepare_proxmox', 'prepare_proxmox_api', 'prepare_host_bridge']
+function recentMethods(turns, profile, namespace) {
+  const methods = new Map()
+  for (const turn of turns) {
+    if (turn.planProfile && turn.planProfile !== profile) continue
+    for (const op of turn.operations ?? []) {
+      const tool = op.tool ?? legacyTools[op.action]
+      if (!namespace.tools.some((t) => t.name === tool)) continue
+      const { at, status, error, phase } = op
+      if (status === 'cancelled' || status === 'expired') continue
+      methods.delete(tool)
+      methods.set(tool, { tool, at, status, error, phase })
+    }
+  }
+  return [...methods.values()]
+}
+
+export function pili(reader, live, event, history, previousTurns = [], profile) {
   if (
     !reader ||
     !closed(live, [
@@ -171,6 +200,7 @@ export function pili(reader, live, event, history, previousTurns = []) {
       'access',
       'inspect',
       'plans',
+      'sshOnly',
       'sshOutput',
       'previous',
       'previousRef',
@@ -183,8 +213,11 @@ export function pili(reader, live, event, history, previousTurns = []) {
     !validRouter(live.router) ||
     (live.only !== undefined && live.router !== undefined) ||
     (live.plans !== undefined && typeof live.plans !== 'boolean') ||
-    (live.sshOutput !== undefined &&
-      (live.sshOutput !== true || !live.plans || live.inspect || live.only !== undefined)) ||
+    [live.sshOutput, live.sshOnly].some(
+      (option) =>
+        option !== undefined &&
+        (option !== true || !live.plans || live.inspect || live.only !== undefined),
+    ) ||
     (live.previous !== undefined && (!live.plans || !vmid(live.previous))) ||
     (live.previousRef !== undefined &&
       (!live.previous ||
@@ -201,7 +234,11 @@ export function pili(reader, live, event, history, previousTurns = []) {
   const sshOutput = live.sshOutput === true
   const pages = sshOutput ? sshPages(undefined, history) : undefined
   const followUp = {}
+  // Shared only by the readers for this single request. A fresh request,
+  // even in the same chat and tab, always starts with manual approval.
+  const approvals = { delegated: false }
   let afterPlan = false
+  let verifiedPlans = 0
   const freshReader = () =>
     reader(
       live.access,
@@ -211,6 +248,7 @@ export function pili(reader, live, event, history, previousTurns = []) {
         previous,
         previousRef: live.previousRef,
         plans,
+        approvals,
         addresses,
         router,
         sshOutput,
@@ -227,7 +265,12 @@ export function pili(reader, live, event, history, previousTurns = []) {
     only,
     ['session', 'single_profile', 'selected_profile'].includes(opnsense),
   )
-  const namespace = toolset({ only, plans, allowed, names, addresses })
+  const sshOnly = live.sshOnly === true
+  const namespace = toolset({ only, plans, allowed, names, addresses, sshOnly })
+  const shellAvailable = namespace.tools.some((t) => t.name === 'prepare_ssh')
+  const methods = plans ? recentMethods(previousTurns, profile, namespace) : []
+  const lastHost = methods.findLast(({ tool }) => hostMethods.includes(tool))
+  let preferSsh = shellAvailable && lastHost?.tool === 'prepare_ssh' && lastHost.status === 'verified'
   const results = []
   let remaining = 16 * 1024 * 1024
   function rememberResult(text) {
@@ -257,6 +300,13 @@ export function pili(reader, live, event, history, previousTurns = []) {
   let finished = false
   let corrected = false
   let offeredShell = false
+  function unavailableApi(error) {
+    return (
+      error instanceof SshError &&
+      !error.detail &&
+      ['inventory', 'config', 'pve_schema', 'pve_api_method', 'pve_api_read'].includes(error.message)
+    )
+  }
   function prepare(name, args, count) {
     if (!namespace.tools.some((tool) => tool.name === name))
       throw new PublicError('Outil hors du périmètre autorisé.', 403)
@@ -338,6 +388,7 @@ export function pili(reader, live, event, history, previousTurns = []) {
         } catch (e) {
           if (!(e instanceof SshError)) throw e
           value = { at: Date.now(), error: planError(e) }
+          if (!opn && shellAvailable && unavailableApi(e)) preferSsh = true
         }
         signal.throwIfAborted()
         source.check()
@@ -360,6 +411,7 @@ export function pili(reader, live, event, history, previousTurns = []) {
           } catch (e) {
             if (!(e instanceof SshError)) throw e
             value = { error: planError(e), at: Date.now() }
+            if (shellAvailable && unavailableApi(e)) preferSsh = true
           }
           signal.throwIfAborted()
           source.check()
@@ -428,46 +480,63 @@ export function pili(reader, live, event, history, previousTurns = []) {
                   router_already: 'read_opnsense_api',
                   router_check: 'read_opnsense_api',
                 }[value.error]
+          const canSwitch =
+            !presented &&
+            !offeredShell &&
+            count === 1 &&
+            shellAvailable &&
+            hostMethods.includes(name) &&
+            name !== 'prepare_ssh'
+          if (
+            canSwitch &&
+            (unavailableApi(error) ||
+              ((preferSsh || corrected) &&
+                ['pve_option', 'pve_api_required', 'pve_reset'].includes(value.error)))
+          ) {
+            offeredShell = true
+            preferSsh = true
+            value.retry = 'prepare_ssh'
+            event({ type: 'result', name, value })
+            return value
+          }
           if (!presented && !corrected && retry && count === 1) {
             corrected = true
             value.retry = retry
             event({ type: 'result', name, value })
             return value
           }
-          // Only an unsent API proposal may fall back to a new SSH review.
-          // Never switch execution paths after a review, decision or write.
-          if (
-            !presented &&
-            !offeredShell &&
-            count === 1 &&
-            only === undefined &&
-            (name === 'prepare_proxmox_api' || name === 'prepare_proxmox') &&
-            [
-              'pve_schema',
-              'pve_option',
-              'pve_api_method',
-              'pve_api_required',
-              'pve_api_read',
-              'pve_reset',
-            ].includes(value.error)
-          ) {
-            offeredShell = true
-            value.retry = 'prepare_ssh'
-            event({ type: 'result', name, value })
-            return value
-          }
         }
         // Report an executed plan before checking the conversation again. A
         // closed window or a changed access cannot erase what was done.
-        const report = () => event({ type: 'outcome', value, ...(transcript && { transcript }) })
+        const report = () => event({ type: 'outcome', name, value, ...(transcript && { transcript }) })
         const decided = presented && !['cancelled', 'expired'].includes(value.status)
+        // A failed write is never a preparation error. An alternative is
+        // possible only after a positive check that nothing changed.
+        const alternative =
+          decided &&
+          shellAvailable &&
+          name === 'prepare_host_bridge' &&
+          value.status === 'failed' &&
+          value.phase === 'execute' &&
+          value.error === 'edit' &&
+          !value.reason &&
+          value.observed?.networkUnchanged === true
+        if (alternative) {
+          value.alternative = 'prepare_ssh'
+          namespace.tools = namespace.tools.filter((t) => t.name !== name)
+        }
+        if (value.status === 'verified') {
+          verifiedPlans++
+          if (hostMethods.includes(name)) preferSsh = name === 'prepare_ssh'
+        } else if (alternative) preferSsh = true
+        else if (name === 'prepare_ssh') preferSsh = false
         if (decided) report()
         signal.throwIfAborted()
         source.check()
         // Continue from verified results. A shared SSH diagnostic can also
-        // explain a failed command. No decision ever authorizes a later plan.
+        // explain a failed command. A failed plan ends automatic approvals.
         const diagnostic = name === 'prepare_ssh' && sshOutput && value.output?.length
-        finished = !decided || (value.status !== 'verified' && !diagnostic)
+        finished = !decided || (value.status !== 'verified' && !diagnostic && !alternative)
         if (!finished) {
           if (pages?.available && !namespace.tools.some((t) => t.name === sshPageTool[0]))
             namespace.tools.push(tool(...sshPageTool))
@@ -549,8 +618,23 @@ export function pili(reader, live, event, history, previousTurns = []) {
   return {
     namespace,
     sshOutput,
+    sshOnly,
+    get preferSsh() {
+      return preferSsh
+    },
     get afterPlan() {
       return afterPlan
+    },
+    get delegated() {
+      return approvals.delegated
+    },
+    // Leave room for fresh reads after progress, with a bound on the whole
+    // request. Repeated reads and unsuccessful attempts earn no extra calls.
+    get rounds() {
+      return 32 + 8 * Math.min(verifiedPlans, 8)
+    },
+    get limit() {
+      return 2 * this.rounds
     },
     opnsense,
     reference() {
@@ -583,6 +667,7 @@ export function pili(reader, live, event, history, previousTurns = []) {
         selected: source.selected,
         previous: plans && source.previous ? { kind: 'CT', id: source.previous } : undefined,
         scope: only === undefined ? 'node' : { ct: only },
+        ...(methods.length && { recentPlans: methods }),
       }
       if (live.inspect) current.inspection = await prepare('inspect_ct', { id: selected })(signal)
       return current

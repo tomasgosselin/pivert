@@ -259,6 +259,19 @@ export default function Assistant({
   const request = useRef<AbortController | null>(null)
   const [observations, observe] = useState<Observation[]>([])
   const [pending, review] = useState<Plan>()
+  const [sshOnly, setSshOnly] = useState(false)
+  const [delegation, setDelegation] = useState<AbortController>()
+  function delegate() {
+    const current = request.current
+    if (!current || current.signal.aborted) return
+    const control = new AbortController()
+    current.signal.addEventListener('abort', () => control.abort(), { once: true })
+    setDelegation(control)
+  }
+  function takeBackControl() {
+    delegation?.abort()
+    setDelegation(undefined)
+  }
   const revision = useRef<{
     prompt: string
     access?: string
@@ -340,6 +353,7 @@ export default function Assistant({
           router: only === undefined ? router || undefined : undefined,
           only,
           plans,
+          sshOnly: plans && only === undefined && sshOnly ? true : undefined,
           sshOutput: plans && only === undefined && shareOutput ? true : undefined,
         }
       : undefined
@@ -448,6 +462,8 @@ export default function Assistant({
         ]
 
   function reset() {
+    setSshOnly(false)
+    takeBackControl()
     revision.current = undefined
     askChoice(false)
     permissions.clear()
@@ -733,6 +749,7 @@ export default function Assistant({
           sharingRevision: live ? sharingRevision : undefined,
           live: live && {
             ...live,
+            sshOnly: inspect ? undefined : live.sshOnly,
             sshOutput: inspect ? undefined : live.sshOutput,
             previous: inspect ? undefined : previous,
             previousRef: inspect || !previous ? undefined : lastCt?.ref,
@@ -759,6 +776,7 @@ export default function Assistant({
             return
           }
           if (item.type === 'plan') {
+            if (item.plan.action === 'router_migration') setDelegation(undefined)
             if (item.plan.ssh?.shareOutput) resumeRefresh ??= host?.deferRefresh()
             const { token: _token, ...description } = item.plan
             view = description
@@ -767,6 +785,7 @@ export default function Assistant({
             return
           }
           if (item.type === 'outcome') {
+            if (item.value.status !== 'verified') setDelegation(undefined)
             if (
               revision.current &&
               revision.current.token === tokenSeen &&
@@ -844,6 +863,7 @@ export default function Assistant({
       resumeRefresh?.()
       if (request.current === controller) {
         request.current = null
+        setDelegation(undefined)
         review(undefined)
         setSubmitted('')
         stream('')
@@ -947,6 +967,17 @@ export default function Assistant({
             </small>
             <ChevronRight size={14} />
           </button>
+        )}
+        {delegation && (
+          <div className="pili-automatic">
+            <span role="status">
+              <ShieldCheck size={16} />
+              {l('Approbation automatique', 'Automatic approval')}
+            </span>
+            <button type="button" className="secondary" onClick={takeBackControl}>
+              {l('Reprendre la main', 'Take back control')}
+            </button>
+          </div>
         )}
         <div className="ai-thread" ref={scroll}>
           {!turns.length && !working && !firstChoice && (
@@ -1061,7 +1092,9 @@ export default function Assistant({
                 {pending ? (
                   <>
                     <ShieldCheck size={15} />
-                    {l('Plan à vérifier', 'Review plan')}
+                    {delegation
+                      ? l('Plan en cours', 'Current plan')
+                      : l('Plan à vérifier', 'Review plan')}
                   </>
                 ) : (
                   <>
@@ -1074,6 +1107,9 @@ export default function Assistant({
                 <CtReview
                   key={pending.token}
                   plan={pending}
+                  delegate={delegate}
+                  delegation={delegation?.signal}
+                  nodeWide={only === undefined}
                   revise={(value) => {
                     revision.current = {
                       prompt: submitted + '\n' + value,
@@ -1111,8 +1147,8 @@ export default function Assistant({
                 </strong>
                 <small>
                   {l(
-                    'PiVErt retiendra ton choix pour ce profil. Tu peux le changer dans Accès et analyse. Seul ton clic sur « Appliquer » autorise une modification.',
-                    'PiVErt will remember this choice for this profile. Change it in Access and analysis. Only Apply authorizes changes.',
+                    'PiVErt retiendra ces accès pour ce profil. Tu peux les modifier dans Accès et analyse. Chaque demande de modification attend ton premier clic sur « Appliquer ».',
+                    'PiVErt remembers these permissions for this profile. Change them in Access and analysis. Each request for changes waits for your first click on Apply.',
                   )}
                 </small>
                 {!enabled && (
@@ -1417,12 +1453,29 @@ export default function Assistant({
                   </small>
                 ) : active ? (
                   <small>
-                    <ShieldCheck size={14} />
-                    {live?.plans && inspection === undefined
-                      ? l('Plans à approuver', 'Plans require approval')
-                      : live
-                        ? l('Lecture seule', 'Read only')
-                        : l('Sans lecture SSH', 'No SSH reads')}
+                    {live?.plans && inspection === undefined && only === undefined ? (
+                      <label
+                        className="ai-check pili-ssh-only"
+                        title={l(
+                          'Pour ce fil ouvert, proposer uniquement des commandes SSH sur le nœud. Les outils API seront retirés.',
+                          'Only propose node SSH commands in this open chat. API tools will be unavailable.',
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={sshOnly}
+                          disabled={working}
+                          onChange={(e) => setSshOnly(e.target.checked)}
+                        />
+                        {l('SSH uniquement', 'SSH only')}
+                      </label>
+                    ) : live?.plans && inspection === undefined ? (
+                      l('Plans à approuver', 'Plans require approval')
+                    ) : live ? (
+                      l('Lecture seule', 'Read only')
+                    ) : (
+                      l('Sans lecture SSH', 'No SSH reads')
+                    )}
                     {' · '}
                     {history.length / 2} {l('en contexte', 'in context')}
                   </small>
@@ -1710,8 +1763,8 @@ export default function Assistant({
                   {plans && (
                     <p>
                       {l(
-                        'Pili peut proposer des appels Proxmox et des commandes SSH sur le nœud. Tu vérifies chaque plan avant de cliquer sur Appliquer. Le mode CT seul exclut les commandes SSH sur le nœud.',
-                        'Pili can propose Proxmox requests and SSH commands on the node. Review each plan before clicking Apply. CT-only mode excludes node SSH commands.',
+                        'Tu approuves chaque plan ou tu délègues la suite de la demande au moment d’appliquer un plan. Le mode CT seul exclut les commandes SSH sur le nœud.',
+                        'Approve each plan or delegate the rest of the request when applying a plan. CT-only mode excludes node SSH commands.',
                       )}
                     </p>
                   )}
@@ -1889,8 +1942,8 @@ export default function Assistant({
               {live && follow && compatible.length > 0 && (
                 <small>
                   {l(
-                    'Pili peut aussi rechercher des passages dans les échanges compatibles de cette discussion. OpenAI reçoit les passages consultés.',
-                    'Pili can also search compatible messages in this chat. OpenAI receives the passages it reads.',
+                    'Pili peut retrouver les derniers résultats par outil et rechercher des passages dans les échanges compatibles de cette discussion. OpenAI reçoit les bilans et les passages consultés.',
+                    'Pili can recall recent plan results by tool and search compatible messages in this chat. OpenAI receives the summaries and passages it reads.',
                   )}
                 </small>
               )}

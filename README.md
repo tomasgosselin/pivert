@@ -17,7 +17,7 @@ Un modèle d’IA seul peut expliquer une commande. Il ne voit pas ton serveur e
 1. **Demander.** Tu décris le résultat voulu avec tes mots.
 2. **Lire.** Pili consulte les machines, le réseau et les réglages utiles, dans les limites que tu as autorisées.
 3. **Proposer.** Elle affiche un plan avec la cible, les changements et leurs effets.
-4. **Approuver.** Rien n’est modifié avant ton clic sur **Appliquer**. L’accord vaut une fois, pour ce plan.
+4. **Approuver.** Clique sur **Appliquer** pour ce plan. Pour déléguer aussi les suivants, coche [**Approuver à ma place**](docs/pili.md#approuver-la-suite-dune-demande) avant le clic. La délégation s’arrête à la fin de la demande.
 5. **Vérifier.** PiVErt exécute les étapes, relit l’état du serveur et s’arrête au premier échec ou au premier doute.
 6. **Garder une trace.** Le bilan reste dans la discussion et dans **Activité**.
 
@@ -28,7 +28,7 @@ Un modèle d’IA seul peut expliquer une commande. Il ne voit pas ton serveur e
 | « Qu’est-ce qui tourne dans mes conteneurs ? » | Relever les services, les conteneurs Docker et les ports publiés |
 | « Qui se trouve dans cette zone réseau ? » | Rapprocher les bridges, les VLAN, les adresses et OPNsense |
 | « Passe Paperless à 4 Go de RAM » | Préparer le changement, l’appliquer après accord et relire la valeur |
-| « Clone ce CT puis démarre la copie » | Enchaîner deux plans, chacun avec son accord |
+| « Clone ce CT puis démarre la copie » | Enchaîner deux plans avec accord manuel ou délégué |
 | « Affecte ce port de mon routeur à Atelier » | Configurer l’interface par l’API OPNsense |
 | « Trouve pourquoi ce service ne répond pas » | Proposer des commandes SSH, lire leur résultat et adapter la suite |
 
@@ -60,7 +60,7 @@ Télécharge le [ZIP Windows](https://github.com/tomasgosselin/pivert/releases/l
 ## À savoir avant de l’utiliser
 
 - **Tes droits sont ceux de PiVErt.** Les opérations s’exécutent avec le compte que tu connectes. Avec un compte root, une commande approuvée peut modifier tout le serveur.
-- **Relis chaque plan.** Pili peut se tromper. Une étape déjà réalisée reste en place si la suivante échoue, et le retour en arrière n’est pas toujours possible. Garde une sauvegarde et un accès de secours.
+- **Vérifie la portée de ton accord.** Pili peut se tromper. La délégation peut inclure des commandes SSH sur le nœud. **Reprendre la main** arrête les accords suivants. Les changements effectués restent en place. Garde une sauvegarde et un accès de secours.
 - **Tes données.** Les clés SSH, les mots de passe enregistrés et le coffre restent sur ton poste. Les questions et les lectures que tu autorises sont envoyées à OpenAI. Le filtre masque les secrets qu’il reconnaît, sans garantie sur du texte libre.
 - **Les tests automatiques utilisent des serveurs simulés.** Commence par une machine sans enjeu.
 

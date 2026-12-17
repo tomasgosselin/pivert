@@ -4,6 +4,12 @@
 
 **Manage a Proxmox VE node from your desktop.** Install the [latest Windows MSI](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.msi), open PiVErt and select **EN**. Connect over SSH with a saved admin profile. In **Catalog → Deploy an app**, choose the Docker image, CT name, network zone and allowed clients. Connect OPNsense for routed access. **Review deployment → Apply** creates a CT, installs Docker, configures Proxmox and OPNsense rules and checks the TCP port from the CT. Open **Instances → Manage** to edit resources and network settings, authorize a public key, control power, take a snapshot or clone a guest.
 
+## Working with Pili
+
+When chat history is included, Pili receives a short summary of the last result for each available planning tool in the current chat. A verified SSH result helps Pili choose direct commands again for similar work. Select **SSH only** below the message to restrict Pili to SSH plans on the node and local history. This requires node-wide plan access. Clear it to restore the usual tools.
+
+By default, each plan waits for **Apply**. To approve the rest of the same request, check **Approve on my behalf** before selecting **Apply**. This can include new SSH commands with the connected account’s permissions. Each follow-up plan appears for three seconds before submission. Select **Take back control** to return to manual review. Work already started can finish. Delegation ends when the request ends, when a plan fails verification or when you close Pili. The WAN/LAN migration checklist still requires a manual confirmation.
+
 ## Try it offline
 
 1. Download the [Windows ZIP](https://github.com/tomasgosselin/pivert/releases/latest/download/PiVErt-Windows-x64.zip) and find `PiVErt/dist/PiVErt.html` inside it. You can also [build from source](../CONTRIBUTING.md#compiler-et-lancer-les-sources) with Node.js 24 and pnpm 11.

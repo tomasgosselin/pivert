@@ -204,7 +204,7 @@ try {
   const before = f.mock.requests.length
   await send('Recharge le service de traitement et adapte-toi à son nom actuel.')
   await sshPlan.waitFor()
-  assert.match(await sshPlan.innerText(), /Pili reçoit via OpenAI/)
+  assert.match(await sshPlan.innerText(), /Pili reçoit les sorties et erreurs filtrées via OpenAI/)
   assert.equal(adaptive.executed.length, 0)
   await click('Appliquer')
   await sshPlan.getByText('systemctl reload ' + adaptive.replacement, { exact: true }).waitFor()

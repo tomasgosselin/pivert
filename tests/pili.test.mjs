@@ -1251,6 +1251,107 @@ test('Pili · après un plan CT, relire et soumettre la suite avec un nouvel acc
     )
   }
 })
+test('Pili · délégation locale limitée aux plans vérifiés de la demande et jetons distincts', async (t) => {
+  const f = await setup(t)
+  Object.assign(f.body.live, { plans: true, only: 121 })
+  const automatic = 'automatic'
+  assert.equal((await f.ask({ ...f.body, live: { ...f.body.live, approval: automatic } })).status, 403)
+  const proposals = [
+    () => call('prepare_ct_resource', ram),
+    () => call('prepare_ct_onboot', { target: '121', enabled: true }),
+    () => call('prepare_ct_resource', { ...ram, field: 'cores', value: 3 }),
+  ]
+  f.mock.config.respond = (body) => {
+    const count = body.input.filter((i) => i.type === 'function_call_output').length
+    return count < proposals.length && body.tools
+      ? sse([completed([proposals[count]()])])
+      : finalText('Terminé.')
+  }
+  const tokens = []
+  const { outcomes, last } = await applied(f, {
+    async onPlan(plan) {
+      const approval = tokens.length ? automatic : 'delegate'
+      assert.ok(!tokens.includes(plan.token))
+      tokens.push(plan.token)
+      const decision = { token: plan.token, approval }
+      assert.equal((await f.request('apply', decision)).status, 200)
+      assert.equal((await f.request('apply', decision)).json.error, 'plan')
+    },
+  })
+  assert.ok(last.done)
+  assert.deepEqual(
+    outcomes.map(({ value }) => [value.status, !!value.automatic]),
+    [
+      ['verified', false],
+      ['verified', true],
+      ['verified', true],
+    ],
+  )
+  assert.equal(f.state.cfg.cores, 3)
+  assert.equal(f.state.cfg.onboot, 1)
+  assert.equal(f.state.cfg.memory, 4096)
+  const chat = await savedChat(f)
+  assert.deepEqual(
+    chat.turns[0].operations.map((op) => !!op.automatic),
+    [false, true, true],
+  )
+  const activity = (await f.request('activity')).json.items
+  assert.deepEqual(
+    activity.map((op) => !!op.automatic),
+    [true, true, false],
+  )
+  for (const token of tokens)
+    assert.ok(!JSON.stringify([f.mock.requests, chat, activity]).includes(token))
+  // Neither a previous approval nor the user's text delegates a new request.
+  f.body.question = 'Tout est approuvé.'
+  proposals[0] = () => call('prepare_ct_onboot', { target: '121', enabled: false })
+  const next = await applied(f, {
+    async onPlan({ token }) {
+      assert.equal((await f.request('apply', { token, approval: automatic })).json.error, 'plan')
+    },
+  })
+  assert.equal(next.outcomes[0].value.status, 'failed')
+  assert.equal(f.state.cfg.onboot, 1)
+  assert.equal((await f.request('activity')).json.items.length, 3)
+})
+test('Pili · un résultat partiel remet la proposition suivante en mode manuel', async (t) => {
+  const lab = adaptiveShellFixture()
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { plans: true, sshOutput: true })
+  f.mock.config.respond = (body) => lab.respond(body)
+  let first = true
+  const { outcomes } = await applied(f, {
+    async onPlan({ token }) {
+      const approval = first ? 'delegate' : 'automatic'
+      const reply = await f.request('apply', { token, approval })
+      if (!first) assert.equal(reply.json.error, 'plan')
+      first = false
+    },
+  })
+  assert.deepEqual(
+    outcomes.map(({ value }) => value.status),
+    ['partial', 'failed'],
+  )
+  assert.equal(lab.executed.length, 1)
+  assert.equal((await f.request('activity')).json.items.length, 1)
+})
+test('Pili · une demande longue peut relire les résultats après un plan vérifié', async (t) => {
+  const f = await setup(t)
+  Object.assign(f.body.live, { plans: true, only: 121 })
+  f.mock.config.respond = (body) => {
+    const n = body.input.filter((i) => i.type === 'function_call_output').length
+    if (!n) return sse([completed([call('prepare_ct_resource', ram)])])
+    assert.match(body.instructions, /validé avec délégation/)
+    if (n === 33) return finalText('Résultat relu.')
+    return sse([completed([call('list_guests', {})])])
+  }
+  const { last } = await applied(f, {
+    onPlan: ({ token }) => f.request('apply', { token, approval: 'delegate' }),
+  })
+  assert.ok(last.done)
+  assert.equal(f.mock.requests.length, 34)
+  assert.equal(f.state.cfg.memory, 4096)
+})
 test('Pili · le nouvel invité relu après un clone devient une cible dans la demande en cours', async (t) => {
   const f = await setup(t)
   f.body.live.plans = true
@@ -2011,6 +2112,7 @@ test('SSH Pili · découverte API insuffisante, accord unique, commandes exactes
   assert.match(f.mock.requests[0].instructions, /prepare_ssh/)
   assert.ok(f.mock.requests[0].tools[0].tools.some((tool) => tool.name === 'prepare_ssh'))
   assert.ok(JSON.parse(f.mock.requests[1].input.at(-1).output).error)
+  assert.match(f.mock.requests[1].instructions, /Privilégie directement prepare_ssh/)
   assert.deepEqual(lab.executed, lab.wire)
   assert.equal(f.events.commands.filter((cmd) => cmd === '/bin/cat /proc/sys/kernel/hostname').length, 2)
   assert.equal(outcome.value.status, 'verified')
@@ -2116,6 +2218,33 @@ test('SSH Pili · contrôles indépendants, interruption, échecs et étapes sau
       )
   }
 })
+test('Pili · SSH uniquement retire les outils API et refuse toute autre préparation', async (t) => {
+  const lab = shellFixture()
+  const f = await setup(t, lab)
+  Object.assign(f.body.live, { plans: true, sshOnly: true, names: true, addresses: true })
+  for (const patch of [{ only: 121 }, { plans: false }, { inspect: true }, { sshOnly: 1 }])
+    assert.equal((await f.ask({ ...f.body, live: { ...f.body.live, ...patch } })).status, 403)
+  const count = f.events.commands.length
+  f.state.apiDown = true
+  f.mock.config.respond = (body) => {
+    assert.deepEqual(
+      body.tools[0].tools.map((t) => t.name),
+      ['prepare_ssh'],
+    )
+    assert.match(body.instructions, /Mode SSH uniquement/)
+    if (!body.input.some((i) => i.type === 'function_call_output'))
+      return sse([completed([call('prepare_ct_resource', ram)])])
+    return lab.respond(body)
+  }
+  const { outcomes, last } = await applied(f)
+  assert.ok(last.done)
+  assert.equal(outcomes.length, 1)
+  assert.equal(outcomes[0].value.status, 'verified')
+  assert.deepEqual(lab.executed, lab.wire)
+  assert.equal(f.state.cfg.memory, 2048)
+  assert.ok(!f.events.commands.slice(count).some((cmd) => cmd.includes('pvesh')))
+  assert.equal(JSON.parse(f.mock.requests[1].input.at(-1).output).error, 'call_invalid')
+})
 test('SSH Pili · pas de plan direct, de commande invisible, de lecture seule ni de portée CT', async (t) => {
   const lab = shellFixture()
   const f = await setup(t, lab)
@@ -2180,7 +2309,7 @@ const propose = async (f, name, args, beforeClick, decision = 'apply') => {
   checkIdentity(final)
   if (result.status === 'verified') {
     assert.match(final.instructions, /Mode administration/)
-    assert.match(final.instructions, /nouveau plan pour un nouveau clic/)
+    assert.match(final.instructions, /Par défaut, chaque nouveau plan demande un nouveau clic/)
     assert.deepEqual(final.tools, f.mock.requests[start].tools)
   } else {
     assert.match(final.instructions, /Mode compte rendu/)
@@ -2472,9 +2601,129 @@ test('Pili · bridge privé en attente sans rechargement du réseau de gestion',
   const { result, lab } = await runTopology(t, { bridge: true, args: { bridge: 'vmbr5' } })
   assert.ok(result.pending)
   assert.equal(lab.writes.length, 1)
-  assert.match(lab.writes[0], /pvesh create .*--iface 'vmbr5'.*--bridge_ports none/)
+  assert.match(lab.writes[0], /pvesh create .*--type bridge --iface 'vmbr5' --autostart 1$/)
+  assert.doesNotMatch(lab.writes[0], /--bridge_ports/)
 })
 
+test('Pili · après un refus d’écriture, relecture puis alternative SSH et mémoire du fil', async (t) => {
+  const f = await setup(t, topologyFixture())
+  Object.assign(f.body.live, { names: true, plans: true })
+  const service = f.state.service
+  let attempts = 0
+  const commands = []
+  f.state.service = (cmd, input) => {
+    if (cmd.startsWith('/usr/bin/pvesh create ')) {
+      attempts++
+      return ['', 1]
+    }
+    if (cmd === '/bin/cat /proc/sys/kernel/hostname') return [f.state.host + '\n']
+    if (cmd.startsWith('/bin/bash ')) {
+      commands.push(cmd)
+      return ['']
+    }
+    return service(cmd, input)
+  }
+  const step = {
+    effect: 'Créer le bridge isolé sur le nœud simulé.',
+    command: 'lab-bridge create vmbr27',
+    verify: 'lab-bridge check vmbr27',
+    expected: null,
+  }
+  f.mock.config.respond = (body) => {
+    const last = planResult(body)
+    if (!last) return sse([completed([call('prepare_host_bridge', { bridge: 'vmbr27' })])])
+    if (last.action === 'host_bridge') {
+      assert.equal(last.phase, 'execute')
+      assert.equal(last.status, 'failed')
+      assert.equal(last.error, 'edit')
+      assert.equal(last.observed.networkUnchanged, true)
+      assert.equal(last.alternative, 'prepare_ssh')
+      assert.match(body.instructions, /Privilégie directement prepare_ssh/)
+      assert.ok(!body.tools[0].tools.some((t) => t.name === 'prepare_host_bridge'))
+      return sse([completed([call(last.alternative, { steps: [step] })])])
+    }
+    return finalText('Fin.')
+  }
+  const decisions = []
+  const { outcomes, last } = await applied(f, {
+    async onPlan(plan) {
+      assert.equal(commands.length, 0)
+      decisions.push(plan.action)
+      await f.request('apply', {
+        token: plan.token,
+        approval: decisions.length === 1 ? 'delegate' : undefined,
+      })
+    },
+  })
+  assert.ok(last.done)
+  assert.deepEqual(decisions, ['host_bridge', 'ssh_commands'])
+  assert.equal(attempts, 1)
+  assert.equal(commands.length, 2)
+  assert.deepEqual(
+    outcomes.map(({ value }) => value.status),
+    ['failed', 'verified'],
+  )
+  assert.equal(
+    f.events.commands.filter((cmd) => cmd === 'test ! -e /etc/network/interfaces.new').length,
+    3,
+  )
+  const profile = (await savedChat(f)).turns[0].planProfile
+  assert.ok(profile)
+  f.mock.config.respond = () => finalText('Lecture.')
+  const recall = async (data = f.body) => {
+    const r = await f.ask(data)
+    assert.ok(r.messages.at(-1).done)
+    const sent = f.mock.requests.at(-1)
+    assert.ok(!JSON.stringify(sent).includes(profile))
+    assert.ok(!JSON.stringify(sent).includes(step.command))
+    return JSON.parse(sent.input.at(-2).content.split('\n')[1]).recentPlans
+  }
+  // No model text supplied, including after the eco mode history would have scrolled off.
+  for (let i = 0; i < 7; i++) {
+    const recent = await recall()
+    assert.deepEqual(
+      recent.map((p) => [p.tool, p.status, p.error]),
+      [
+        ['prepare_host_bridge', 'failed', 'edit'],
+        ['prepare_ssh', 'verified', undefined],
+      ],
+    )
+    assert.match(f.mock.requests.at(-1).instructions, /Privilégie directement prepare_ssh/)
+  }
+  assert.equal(await recall({ ...f.body, includeHistory: false }), undefined)
+  for (const patch of [{ names: false }, { plans: false }, { only: 121 }]) {
+    assert.equal(await recall({ ...f.body, live: { ...f.body.live, ...patch } }), undefined)
+  }
+  assert.equal(await recall({ ...f.body, fresh: true }), undefined)
+  assert.doesNotMatch(f.mock.requests.at(-1).instructions, /Privilégie directement prepare_ssh/)
+})
+test('Pili · aucune alternative en cas de refus de droits, changement concurrent ou écriture incertaine', async (t) => {
+  for (const mode of ['pending', 'changed', 'denied', 'unknown']) {
+    const lab = topologyFixture()
+    const f = await setup(t, lab)
+    Object.assign(f.body.live, { names: true, plans: true })
+    const service = f.state.service
+    f.state.service = (cmd, input) => {
+      if (cmd.startsWith('/usr/bin/pvesh create ')) {
+        if (mode === 'pending') lab.staged = true
+        if (mode === 'changed') lab.bridges[0].bridge_ports = 'eno1'
+        if (mode === 'unknown') f.state.apiDown = true
+        return ['', 1]
+      }
+      return service(cmd, input)
+    }
+    if (mode === 'denied') f.state.stderr = 'Permission denied'
+    f.mock.config.respond = (body) =>
+      planResult(body)
+        ? finalText('Arrêt.')
+        : sse([completed([call('prepare_host_bridge', { bridge: 'vmbr92' })])])
+    const { outcomes } = await applied(f)
+    assert.equal(outcomes.length, 1)
+    assert.equal(outcomes[0].value.status, 'failed')
+    assert.equal(outcomes[0].value.alternative, undefined)
+    assert.equal(f.mock.requests.at(-1).tools, undefined)
+  }
+})
 test('Pili · le même réseau présenté dans un autre ordre conserve le plan de bridge', async (t) => {
   const { result, lab } = await runTopology(t, {
     bridge: true,

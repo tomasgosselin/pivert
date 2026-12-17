@@ -163,15 +163,29 @@ async function bridgePlan(client, reading, body, authorize) {
     async run() {
       authorize()
       step('execute')
-      await execute(
-        client,
-        '/usr/bin/pvesh create ' +
-          quote(node + '/network') +
-          ' --type bridge --iface ' +
-          quote(body.bridge) +
-          ' --autostart 1 --bridge_ports none',
-        'edit',
-      )
+      try {
+        // An empty bridge has no API ports. "none" is written by Proxmox
+        // in the interfaces file, but as an API argument it names a device.
+        await execute(
+          client,
+          '/usr/bin/pvesh create ' +
+            quote(node + '/network') +
+            ' --type bridge --iface ' +
+            quote(body.bridge) +
+            ' --autostart 1',
+          'edit',
+        )
+      } catch (error) {
+        // A nonzero exit alone doesn't tell us whether the write took effect.
+        // Only offer another method if there is still no pending file and
+        // the host network, including the absence of the target, is unchanged.
+        if (error instanceof SshError && error.message === 'edit' && !error.detail) {
+          authorize()
+          const current = await hostBridges(client, node).catch(() => undefined)
+          if (current && stamp(current) === stamp(rows)) error.networkUnchanged = true
+        }
+        throw error
+      }
       step('verify')
       const after = await getPve(client, node + '/network')
       check(

@@ -1,7 +1,7 @@
 {
   "name": "pivert",
   "description": "Ask for a change on your Proxmox VE server. Pili, the built-in AI assistant, prepares a plan, you approve it, and PiVErt runs it and checks the result.",
-  "version": "2.5.27",
+  "version": "2.5.28",
   "contributors": [
     { "name": "tomasgosselin", "url": "https://github.com/tomasgosselin" },
     { "name": "Codex (assistant IA d’OpenAI)" }

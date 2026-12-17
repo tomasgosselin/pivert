@@ -192,7 +192,7 @@ export function operations(directory) {
               : entry.state
         if (entry.error && ctx.detail) entry.detail = ctx.detail
         save()
-        settled?.({ state: entry.state, detail: entry.detail })
+        settled?.({ state: entry.state, detail: entry.detail, phase: last?.name })
       }
     },
     history(before = Number.MAX_SAFE_INTEGER) {

@@ -135,6 +135,8 @@ export function validActivity(value: Activity) {
 }
 
 export type MemoryOperation = {
+  automatic?: boolean
+  phase?: string
   status: 'partial' | 'verified' | 'failed' | 'unverified' | 'cancelled' | 'expired' | 'refused'
   at: number
   id?: number
@@ -169,6 +171,7 @@ export type LiveRequest = {
   only?: number
   inspect?: true
   plans?: boolean
+  sshOnly?: true
   sshOutput?: true
   previous?: number
 }

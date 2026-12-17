@@ -101,8 +101,8 @@ function SshSteps({ plan, transcript }: { plan: NonNullable<Plan['ssh']>; transc
       <small>
         {plan.shareOutput
           ? l(
-              'Après ton accord, Pili reçoit via OpenAI les sorties et erreurs filtrées. PiVErt les garde pour cette discussion. Chaque nouvelle commande attendra ton accord.',
-              'After approval, Pili receives filtered output and errors through OpenAI. PiVErt keeps them for this chat. Each new command requires approval.',
+              'Pili reçoit les sorties et erreurs filtrées via OpenAI. PiVErt les garde pour cette discussion.',
+              'Pili receives filtered output and errors through OpenAI. PiVErt keeps them for this chat.',
             )
           : l(
               'Sorties locales. Pili reçoit uniquement les codes et le résultat des contrôles.',
@@ -199,8 +199,21 @@ function ApiSteps({ items }: { items: NonNullable<Plan['api']> }) {
   )
 }
 
-export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string) => void }) {
+export function CtReview({
+  plan,
+  revise,
+  delegate,
+  delegation,
+  nodeWide,
+}: {
+  plan: Plan
+  revise?: (value: string) => void
+  delegate: () => void
+  delegation?: AbortSignal
+  nodeWide: boolean
+}) {
   const [revision, edit] = useState('')
+  const [continueAutomatically, select] = useState(false)
   const [expired, expire] = useState(false)
   const [backup, confirmBackup] = useState(false)
   const migration = plan.action === 'router_migration'
@@ -212,14 +225,23 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
     const timer = setTimeout(() => expire(true), Math.max(0, plan.expires - Date.now()))
     return () => clearTimeout(timer)
   }, [plan])
-  async function submit(action: 'apply' | 'cancel') {
+  // Only this window can approve a displayed plan. Revoking the delegation
+  // cancels the next decision, never the checks on an operation already sent.
+  useEffect(() => {
+    if (!delegation || delegation.aborted || migration || sent.current) return
+    const timer = setTimeout(() => {
+      if (!delegation.aborted) void submit('apply', 'automatic')
+    }, 3000)
+    return () => clearTimeout(timer)
+  }, [plan, delegation])
+  async function submit(action: 'apply' | 'cancel', approval?: 'delegate' | 'automatic') {
     if (sent.current || (action === 'apply' && (plan.expires <= Date.now() || (migration && !backup))))
       return
     sent.current = true
     decide(action)
+    if (approval === 'delegate') delegate()
     try {
-      // Only a local button can submit this token, never the chat or the model.
-      await privateRequest('ssh/' + action, { token: plan.token })
+      await privateRequest('ssh/' + action, { token: plan.token, approval })
     } catch (e) {
       // Operation failures are also reported on the original assistant stream.
       fail(sshMessage((e as Error).message))
@@ -298,6 +320,10 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
             ? l('Application et vérification…', 'Applying and verifying…')
             : l('Annulation…', 'Cancelling…')}
         </div>
+      ) : delegation && !migration ? (
+        <small role="status">
+          {l('Application automatique après 3 secondes', 'Applying automatically after 3 seconds')}
+        </small>
       ) : (
         <>
           <small>
@@ -331,6 +357,31 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
               )}
             </div>
           )}
+          {!expired && !revision.trim() && (
+            <div className="pili-delegate">
+              <label className="ai-check">
+                <input
+                  type="checkbox"
+                  checked={continueAutomatically}
+                  onChange={(e) => {
+                    if (e.nativeEvent.isTrusted) select(e.target.checked)
+                  }}
+                />
+                {l('Approuver à ma place', 'Approve on my behalf')}
+              </label>
+              <p>
+                {nodeWide
+                  ? l(
+                      'Les plans suivants de cette demande, y compris les commandes SSH sur le nœud, s’appliqueront sans nouveau clic.',
+                      'All further plans in this request, including SSH commands on the node, will run without another click.',
+                    )
+                  : l(
+                      'Les plans suivants pour ce CT s’appliqueront sans nouveau clic jusqu’à la fin de cette demande.',
+                      'Further plans for this CT will run without another click until this request ends.',
+                    )}
+              </p>
+            </div>
+          )}
           <div className="pili-decide">
             <button type="button" className="secondary" onClick={() => void submit('cancel')}>
               {l('Annuler', 'Cancel')}
@@ -340,7 +391,7 @@ export function CtReview({ plan, revise }: { plan: Plan; revise?: (value: string
               className="primary"
               disabled={expired || !!revision.trim() || (migration && !backup)}
               onClick={(event) => {
-                if (event.isTrusted) void submit('apply')
+                if (event.isTrusted) void submit('apply', continueAutomatically ? 'delegate' : undefined)
               }}
             >
               {l('Appliquer', 'Apply')}
@@ -383,6 +434,7 @@ export function SavedOperations({ items }: { items: MemoryOperation[] }) {
         {new Date(item.at).toLocaleString()}
         {item.action && ' · ' + operationLabel(item.action)}
         {item.id && ' · ' + item.id}
+        {item.automatic && l(' · Approbation automatique', ' · Automatic approval')}
       </small>
       {item.action === 'host_bridge' && item.error && (
         <div>{operationReason({ action: item.action, error: item.error, detail: item.reason })}</div>
@@ -430,6 +482,7 @@ function OperationResult({
         {verified ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}{' '}
         {operationStatus(result, view)}
       </b>
+      {result.automatic && <small>{l('Approbation automatique', 'Automatic approval')}</small>}
       {view && (
         <div>
           {view.kind && view.kind + ' ' + view.guest + ' · '}
@@ -489,6 +542,14 @@ function OperationResult({
         <div>
           {refusal[result.error] ??
             operationReason({ action: result.action, error: result.error, detail: result.reason })}
+        </div>
+      )}
+      {result.observed?.networkUnchanged && (
+        <div>
+          {l(
+            'Réseau relu après la tentative. Aucun changement détecté.',
+            'Network checked after the attempt. No changes detected.',
+          )}
         </div>
       )}
       <details>

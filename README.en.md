@@ -17,7 +17,7 @@ On its own, an AI model can explain a command. It cannot see your server or tell
 1. **Ask.** Describe the result you want in your own words.
 2. **Read.** Pili looks up the machines, network and settings it needs, within the limits you allowed.
 3. **Propose.** It shows a plan with the target, the changes and their effects.
-4. **Approve.** Nothing changes until you select **Apply**. Your approval is valid once, for that plan.
+4. **Approve.** Select **Apply** for this plan. To delegate follow-up approvals, check [**Approve on my behalf**](docs/english.md#working-with-pili) first. Delegation ends with the request.
 5. **Verify.** PiVErt runs the steps, reads the server again and stops at the first failure or doubt.
 6. **Keep a record.** The outcome stays in the conversation and in **Activity**.
 
@@ -28,7 +28,7 @@ On its own, an AI model can explain a command. It cannot see your server or tell
 | “What is running in my containers?” | List services, Docker containers and published ports |
 | “What is in this network zone?” | Match bridges, VLANs, addresses and OPNsense |
 | “Give Paperless 4 GB of RAM” | Prepare the change, apply it once approved and read the value back |
-| “Clone this CT, then start the copy” | Follow up with a second plan, each with its own approval |
+| “Clone this CT, then start the copy” | Run two plans with manual or delegated approval |
 | “Assign this router port to Workshop” | Configure the interface through the OPNsense API |
 | “Find out why this service isn’t responding” | Propose SSH commands, read their results and adapt the next step |
 
@@ -60,7 +60,7 @@ Download the [Windows ZIP](https://github.com/tomasgosselin/pivert/releases/late
 ## Before you use it
 
 - **PiVErt has your permissions.** Operations run with the account you connect. With a root account, an approved command can change the whole server.
-- **Read every plan.** Pili can make mistakes. A completed step stays in place if the next one fails, and it cannot always be undone. Keep a backup and a separate way in.
+- **Check what you approve.** Pili can make mistakes. Delegation can include SSH commands on the node. **Take back control** stops future approvals. Completed changes stay in place. Keep a backup and a separate way in.
 - **Your data.** SSH keys, saved passwords and the vault stay on your computer. Your questions and the readings you allow are sent to OpenAI. The filter masks the secrets it recognizes, with no guarantee on free text.
 - **Automated tests use simulated servers.** Start with a machine that doesn’t matter.
 

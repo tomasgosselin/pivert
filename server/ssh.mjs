@@ -166,6 +166,7 @@ export function sshConnector({
       previous,
       previousRef,
       plans,
+      approvals,
       addresses,
       router,
       local,
@@ -243,6 +244,19 @@ export function sshConnector({
     async function propose(tool, args, signal, present, localOutput) {
       requireValue(plans && validProposal(tool, args))
       check()
+      const decide = (body, review) =>
+        awaitDecision({
+          body,
+          names,
+          addresses,
+          checkAccess: check,
+          signal,
+          present,
+          localOutput,
+          approvals,
+          review,
+          discard: (token) => actions.discard(tab, token),
+        })
       if (tool === 'prepare_opnsense_api' || tool === 'prepare_opnsense_interface') {
         requireValue(only === undefined && names && addresses && router !== 'off', 'changed')
         const body = {
@@ -251,18 +265,9 @@ export function sshConnector({
           router,
           ...(tool === 'prepare_opnsense_interface' ? { assignment: args } : { steps: args.steps }),
         }
-        return awaitDecision({
-          body,
-          names,
-          addresses,
-          checkAccess: check,
-          signal,
-          present,
-          localOutput,
-          review: (monitor) =>
-            planned(tab, 'opnsense_api', body, undefined, { ...monitor, evidence: { policy } }),
-          discard: (token) => actions.discard(tab, token),
-        })
+        return decide(body, (monitor) =>
+          planned(tab, 'opnsense_api', body, undefined, { ...monitor, evidence: { policy } }),
+        )
       }
       if (tool === 'prepare_proxmox' || tool === 'prepare_proxmox_api' || tool === 'prepare_ssh') {
         const shell = tool === 'prepare_ssh'
@@ -272,21 +277,12 @@ export function sshConnector({
           native || shell
             ? { action: shell ? 'ssh_commands' : 'proxmox_api', access, steps: args.steps }
             : { action: 'proxmox_config', access, changes: args.changes }
-        return awaitDecision({
-          body,
-          names,
-          addresses,
-          checkAccess: check,
-          signal,
-          present,
-          localOutput,
-          review: (monitor) =>
-            planned(tab, shell ? 'ssh_commands' : native ? 'pve_api' : 'proxmox', body, undefined, {
-              ...monitor,
-              evidence: { policy, versions: new Map(configVersions), sshPages },
-            }),
-          discard: (token) => actions.discard(tab, token),
-        })
+        return decide(body, (monitor) =>
+          planned(tab, shell ? 'ssh_commands' : native ? 'pve_api' : 'proxmox', body, undefined, {
+            ...monitor,
+            evidence: { policy, versions: new Map(configVersions), sshPages },
+          }),
+        )
       }
       if (tool === 'prepare_router_migration' || tool === 'prepare_host_bridge') {
         const migrating = tool === 'prepare_router_migration'
@@ -307,47 +303,22 @@ export function sshConnector({
         if (migrating)
           requireValue(routerReading.version, routerReading.error ?? 'router_gateway_missing')
         const body = { ...args, access, router, action: migrating ? 'router_migration' : 'host_bridge' }
-        return awaitDecision({
-          body,
-          names,
-          addresses,
-          checkAccess: check,
-          signal,
-          present,
-          review: (monitor) =>
-            planned(tab, 'topology', body, undefined, { ...monitor, evidence: routerReading }),
-          discard: (token) => actions.discard(tab, token),
-        })
+        return decide(body, (monitor) =>
+          planned(tab, 'topology', body, undefined, { ...monitor, evidence: routerReading }),
+        )
       }
       if (tool === 'prepare_move') {
         const body = prepareInput(args)
         const version = moves.get(stamp(body))
         requireValue(version, 'move_read')
-        return awaitDecision({
-          body,
-          addresses,
-          names,
-          checkAccess: check,
-          signal,
-          present,
-          review: (monitor) => planned(tab, 'move', body, undefined, { ...monitor, version }),
-          discard: (token) => actions.discard(tab, token),
-        })
+        return decide(body, (monitor) => planned(tab, 'move', body, undefined, { ...monitor, version }))
       }
       if (tool === 'prepare_firewall') {
         const { id, steps } = args
         const version = firewallVersions.get(id)
         requireValue(version && (only === undefined || only === id), 'firewall_read_first')
         const body = { access, id, action: 'firewall', steps, router, only, version }
-        return awaitDecision({
-          body,
-          names,
-          checkAccess: check,
-          signal,
-          present,
-          review: (monitor) => planned(tab, 'firewall', body, undefined, monitor),
-          discard: (token) => actions.discard(tab, token),
-        })
+        return decide(body, (monitor) => planned(tab, 'firewall', body, undefined, monitor))
       }
       const resolve = (guests) => resolveCt(guests, { selected, previous, only }, args.target)
       const id = resolve(reading.guests)
@@ -355,21 +326,14 @@ export function sshConnector({
       const body = await guestRequest(tool, args, identity, () =>
         guest(tab, { ...identity, action: 'config' }),
       )
-      return awaitDecision({
-        body,
-        names,
-        checkAccess: check,
-        signal,
-        present,
-        review: (monitor) =>
-          planned(tab, 'guest', body, undefined, {
-            ...monitor,
-            verifyTarget(current) {
-              requireValue(resolve(new Map(current.guests.map((g) => [g.id, g]))) === id, 'changed')
-            },
-          }),
-        discard: (token) => actions.discard(tab, token),
-      })
+      return decide(body, (monitor) =>
+        planned(tab, 'guest', body, undefined, {
+          ...monitor,
+          verifyTarget(current) {
+            requireValue(resolve(new Map(current.guests.map((g) => [g.id, g]))) === id, 'changed')
+          },
+        }),
+      )
     }
     return {
       check,
@@ -905,10 +869,10 @@ export function sshConnector({
         const release = store.hold()
         let entry
         try {
-          monitor?.begin()
+          monitor?.begin(body.approval)
           const reply = await actions.perform(
             plan.keys,
-            plan.view,
+            monitor && body.approval === 'automatic' ? { ...plan.view, automatic: true } : plan.view,
             () => planned(tab, family, request, plan, monitor),
             (completed) => {
               entry = completed

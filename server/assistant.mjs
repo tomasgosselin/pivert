@@ -531,7 +531,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
               at: savedAt,
               sharing,
               activity: input.activity,
-              ...(operations.length && { operations }),
+              ...(operations.length && { operations, planProfile: source?.profile }),
               ct: tools?.reference(),
             })
             saved = true
@@ -547,8 +547,18 @@ export function makeAssistant({ provider = openAI(), registration = registration
             (observation) => {
               if (observation.type === 'reset') text = ''
               if (observation.type === 'outcome') {
-                const { at, action, status, id, error, reason } = observation.value
-                operations.push({ at, action, status, id, error, reason })
+                const { at, action, status, id, error, reason, phase, automatic } = observation.value
+                operations.push({
+                  at,
+                  tool: observation.name,
+                  action,
+                  status,
+                  id,
+                  error,
+                  reason,
+                  phase,
+                  automatic,
+                })
                 // The reply can still fail or be interrupted. The next message
                 // must find what was done, even if this process stops here.
                 save(
@@ -565,6 +575,7 @@ export function makeAssistant({ provider = openAI(), registration = registration
             },
             history,
             recall && chat && !live.inspect ? chat.compatible(sharing) : [],
+            source?.profile,
           )
         await provider.answer(
           s.account,

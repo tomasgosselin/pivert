@@ -1,5 +1,12 @@
 # Journal des versions de PiVErt
 
+## 2.5.28
+
+- **Choix des outils.** Pili retrouve dans le fil les méthodes déjà vérifiées et les échecs. Elle privilégie les commandes SSH quand elles ont fonctionné sur le nœud. **SSH uniquement** retire les outils API de la demande.
+- **Approuver à ma place.** Coche cette option avant **Appliquer** pour déléguer la suite de la demande. **Reprendre la main** rétablit les accords manuels. Les accords automatiques sont signalés dans la discussion et dans **Activité**. La délégation prend fin avec la demande ou dès qu’un plan échoue.
+- **Bridge privé.** PiVErt omet le paramètre de ports pour un bridge vide. Si Proxmox refuse l’écriture, PiVErt relit le réseau avant de proposer une autre méthode. Un résultat incertain arrête la suite.
+- Vérifications locales sur nœud, routeur et fournisseur de modèle simulés.
+
 ## 2.5.27
 
 - **Affectation des interfaces OPNsense.** Pili lit les ports libres et les affectations existantes. Elle peut proposer l’ajout d’un port et retrouver son identifiant après confirmation. Sur les modèles qui exposent les réglages, elle peut aussi activer l’interface et configurer son IPv4 dans le même plan.

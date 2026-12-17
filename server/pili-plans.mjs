@@ -29,7 +29,7 @@ export const proposals = {
   prepare_ct_update: [
     'Mettre à jour les paquets APT d’un CT Debian ou Ubuntu en marche',
     { target },
-    'Simulation locale puis, après clic, actualisation des index et mise à niveau sans suppression ni redémarrage du CT. Si packages_changed, demander un nouveau plan car les versions ont changé. Ne concerne ni Docker ni une montée de version de distribution.',
+    'Simulation locale puis, après accord, actualisation des index et mise à niveau sans suppression ni redémarrage du CT. Si packages_changed, demander un nouveau plan car les versions ont changé. Ne concerne ni Docker ni une montée de version de distribution.',
   ],
   prepare_ct_power: [
     'Démarrer, arrêter proprement ou redémarrer un CT',
@@ -332,12 +332,14 @@ export async function awaitDecision({
   discard,
   present,
   localOutput,
+  approvals,
 }) {
   const { promise, resolve } = Promise.withResolvers()
   let plan,
+    approval,
     decided = false
-  function finish(status, error, reason, observed) {
-    resolve({ id: body.id, action: body.action, at: Date.now(), status, error, reason, observed })
+  function finish(status, error, reason, observed, phase) {
+    resolve({ id: body.id, action: body.action, at: Date.now(), status, error, reason, observed, phase })
   }
   function stopWaiting() {
     decided = true
@@ -359,23 +361,36 @@ export async function awaitDecision({
       checkAccess()
     },
     cancel,
-    begin() {
+    begin(mode) {
       stopWaiting()
       signal.throwIfAborted()
       checkAccess()
+      // The window still has to submit this plan's one-use token. A message
+      // or a tool call cannot opt in or confirm the migration checklist.
+      check(
+        mode === undefined ||
+          mode === 'delegate' ||
+          (mode === 'automatic' && approvals?.delegated && body.action !== 'router_migration'),
+        'plan',
+      )
+      approval = mode
     },
     success(reply) {
       if (body.action === 'ssh_commands') localOutput?.(reply.transcript)
       resolve(outcome(body, reply, names, plan.changes, addresses))
     },
     failure(error, entry) {
-      const observed =
-        error instanceof SshError && error.message === 'unverified' ? error.observed : undefined
+      const observed = error.networkUnchanged
+        ? { networkUnchanged: true }
+        : error instanceof SshError && error.message === 'unverified'
+          ? error.observed
+          : undefined
       finish(
         entry?.state === 'unverified' ? 'unverified' : 'failed',
         planError(error),
         entry?.detail,
         observed,
+        entry?.phase,
       )
     },
   }
@@ -385,7 +400,10 @@ export async function awaitDecision({
     monitor.check()
     signal.addEventListener('abort', abort, { once: true })
     present(plan)
-    return await promise
+    const result = await promise
+    if (approvals) approvals.delegated = approval !== undefined && result.status === 'verified'
+    if (approval === 'automatic') result.automatic = true
+    return result
   } finally {
     if (!decided) abort()
   }

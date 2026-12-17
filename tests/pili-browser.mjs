@@ -2,6 +2,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { piliFixture, call, completed, sse, finalText, planResult } from './pili-fixture.mjs'
+import { shellFixture } from './ssh-steps-fixture.mjs'
 import { reportCommand } from '../src/host.ts'
 
 const f = await piliFixture()
@@ -15,6 +16,7 @@ const click = (name) => button(name).click()
 const input = page.getByLabel('Question à Pili')
 const ask = async (question) => {
   await input.fill(question)
+  assert.equal(await input.inputValue(), question)
   await click('Envoyer à Pili')
 }
 const done = async (n) => {
@@ -133,6 +135,7 @@ try {
   await page.getByLabel(/Limiter à ce CT/).check()
   assert.equal(await page.getByLabel(/Préparer des plans CT/).isChecked(), true)
   await click('Terminé')
+  await button('Terminé').waitFor({ state: 'hidden' })
   const plan = page.getByRole('region', { name: 'Plan CT' })
   const operations = []
   page.on('request', (request) => {
@@ -184,7 +187,10 @@ try {
     delay.resolve()
   }
   await done(4)
-  assert.match(f.mock.requests.at(-1).instructions, /nouveau plan pour un nouveau clic/)
+  assert.match(
+    f.mock.requests.at(-1).instructions,
+    /Par défaut, chaque nouveau plan demande un nouveau clic/,
+  )
   assert.ok(f.mock.requests.at(-1).tools)
   assert.equal(f.state.cfg.memory, 4096)
   assert.equal(operations.length, 1)
@@ -309,6 +315,84 @@ try {
   assert.equal(await input.inputValue(), draft)
   assert.equal(await page.locator('.ai-question').filter({ hasText: draft.trim() }).count(), 0)
   assert.equal(operations.length, 4)
+  // The CT restriction hides node-wide SSH. Removing it brings back a
+  // per-chat switch, without changing any stored approval.
+  const sshOnly = page.getByLabel('SSH uniquement', { exact: true })
+  assert.equal(await sshOnly.count(), 0)
+  await page.getByRole('button', { name: /Voir les données/ }).click()
+  await page.getByLabel(/Limiter à ce CT/).uncheck()
+  await click('Terminé')
+  await button('Terminé').waitFor({ state: 'hidden' })
+  await sshOnly.check()
+  const shell = shellFixture()
+  shell.configure(f)
+  const grant = page.getByLabel('Approuver à ma place', { exact: true })
+  const takeBack = button('Reprendre la main')
+  const automatic = page.getByText('Application automatique après 3 secondes', { exact: true })
+  assert.equal(await takeBack.count(), 0)
+  f.mock.config.respond = (body) => {
+    if (!body.tools) return finalText('Suite annulée.')
+    assert.ok(
+      body.tools[0].tools.every((t) =>
+        [
+          'prepare_ssh',
+          'list_ssh_outputs',
+          'read_ssh_output',
+          'read_conversation',
+          'read_tool_result',
+        ].includes(t.name),
+      ),
+    )
+    const index = body.input.filter((i) => i.type === 'function_call_output').length
+    if (index === 2) return finalText('Fin des deux contrôles.')
+    return sse([completed([call('prepare_ssh', { steps: [shell.steps[index]] })])])
+  }
+  await ask('Recharge le service et active-le au démarrage.')
+  await grant.waitFor()
+  assert.equal(await grant.isChecked(), false)
+  await grant.evaluate((el) => el.click())
+  assert.equal(await grant.isChecked(), false)
+  await grant.check()
+  await page.screenshot({ path: '.reports/pili-delegate.png' })
+  await click('Appliquer')
+  await automatic.waitFor()
+  assert.equal(operations.length, 5)
+  assert.equal(operations.at(-1).approval, 'delegate')
+  assert.equal(shell.executed.length, 2)
+  assert.ok(await takeBack.isVisible())
+  await page.screenshot({ path: '.reports/pili-automatic.png' })
+  await button('Arrêter la réponse').waitFor({ state: 'hidden' })
+  await page.locator('.ai-text').last().filter({ hasText: 'Fin des deux contrôles.' }).waitFor()
+  assert.equal(operations.length, 6)
+  assert.equal(operations.at(-1).approval, 'automatic')
+  assert.notEqual(operations.at(-1).token, operations.at(-2).token)
+  assert.deepEqual(shell.executed, shell.wire)
+  assert.equal(await takeBack.count(), 0)
+  await page.locator('.pili-outcome').last().getByText('Approbation automatique').waitFor()
+  await button('Envoyer à Pili').waitFor()
+  assert.ok(await sshOnly.isChecked())
+  await ask('Reprends la suite de contrôles.')
+  await grant.waitFor()
+  assert.equal(await grant.isChecked(), false)
+  await grant.check()
+  await click('Appliquer')
+  await automatic.waitFor()
+  await page.setViewportSize({ width: 360, height: 720 })
+  assert.ok(await takeBack.isVisible())
+  await page.screenshot({ path: '.reports/pili-automatic-mobile.png' })
+  await click('Reprendre la main')
+  await grant.waitFor()
+  await page.waitForTimeout(3200)
+  assert.equal(await takeBack.count(), 0)
+  assert.equal(await grant.isChecked(), false)
+  assert.equal(operations.length, 7)
+  assert.equal(shell.executed.length, 6)
+  await click('Annuler')
+  await button('Envoyer à Pili').waitFor()
+  assert.equal(operations.length, 7)
+  await click('Nouvelle discussion')
+  await page.locator('.ai-question').first().waitFor({ state: 'hidden' })
+  assert.equal(await sshOnly.isChecked(), false)
   assert.deepEqual(errors, [])
   console.log(
     'Pili · plan intégré, accord explicite, résultat, actualisation, ajout relatif, annulation et refus vérifiés.',

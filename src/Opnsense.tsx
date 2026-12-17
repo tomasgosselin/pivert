@@ -14,7 +14,7 @@ import { operations, launched, privateRequest, sshMessage, sshRequest } from './
 import { Heading, Notice, pages, Shell } from './ui.tsx'
 import { l } from './locale.ts'
 import type { Vault } from './service.ts'
-import { VaultPreference } from './VaultPreference.tsx'
+import { VaultPreference, VaultSecret, vaultFields } from './VaultPreference.tsx'
 
 type Plan = {
   token: string
@@ -258,10 +258,9 @@ export default function Opnsense({
     const form = unlockForm.current
     if (!form) throw Error('locked')
     const data = captured ?? new FormData(form)
-    const password = data.get('password')
-    if (!vault?.exists && data.get('confirm') !== password) throw Error('match')
+    if (!vault?.exists && data.get('confirm') !== data.get('password')) throw Error('match')
     form.reset()
-    await sshRequest(vault?.exists ? 'unlock' : 'create', { password, persist: data.has('persist') })
+    await sshRequest(vault?.exists ? 'unlock' : 'create', vaultFields(data))
   }
   function unlock(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -564,18 +563,10 @@ export default function Opnsense({
                           </b>
                         )}
                         <VaultPreference hint />
-                        <label>
-                          {l('Phrase du coffre', 'Vault passphrase')}
-                          <input
-                            required
-                            type="password"
-                            autoComplete="off"
-                            name="password"
-                            minLength={14}
-                            maxLength={512}
-                            placeholder={l('14 caractères minimum', '14 characters minimum')}
-                          />
-                        </label>
+                        <VaultSecret
+                          exists={vault.exists}
+                          placeholder={l('14 caractères minimum', '14 characters minimum')}
+                        />
                         {!vault.exists && (
                           <label>
                             {l('Confirmer la phrase', 'Confirm passphrase')}

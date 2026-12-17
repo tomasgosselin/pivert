@@ -72,14 +72,15 @@ export function transcript(body) {
       first.docker?.containers?.[0]?.image,
   )
 }
-export async function piliFixture(firewallRequest) {
+export async function piliFixture(firewallRequest, { protector, idleMs } = {}) {
   const mock = await fakeOpenAI()
   mock.config.respond = transcript
   const f = await ctFixture({
+    idleMs,
     app: (options) =>
       makeServer({
         ...options,
-        sshOptions: { ...options.sshOptions, firewallRequest },
+        sshOptions: { ...options.sshOptions, firewallRequest, protector },
         assistant: mock.handler(assistantStore(options.sshOptions.directory)),
         updateCheck: async () => ({}),
       }),

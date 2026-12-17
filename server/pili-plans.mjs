@@ -319,6 +319,23 @@ function outcome(body, reply, names, changes, addresses) {
   return result
 }
 
+// Pili can diagnose a failed command when its output is shared and every
+// launched script returned an exit code. A lost connection, an interrupted
+// capture or a denied access leaves the next decision to the user.
+function diagnosable({ action, error, output, reports }) {
+  return (
+    action === 'ssh_commands' &&
+    error !== 'denied' &&
+    !!output?.length &&
+    reports
+      .filter(({ state }) => state !== 'skipped')
+      .every(
+        ({ exit, checkExit }) => Number.isInteger(exit) && (exit !== 0 || Number.isInteger(checkExit)),
+      )
+  )
+}
+const maxFailures = 3
+
 // The pending promise belongs to this investigation. Only ssh/apply and
 // ssh/cancel can consume the token held by the local UI. No SSH connection
 // or resource lock is held while a user reviews the plan.
@@ -401,7 +418,14 @@ export async function awaitDecision({
     signal.addEventListener('abort', abort, { once: true })
     present(plan)
     const result = await promise
-    if (approvals) approvals.delegated = approval !== undefined && result.status === 'verified'
+    if (approvals) {
+      const verified = result.status === 'verified'
+      // A new click on the option starts a new series.
+      const before = approval === 'delegate' ? 0 : (approvals.failures ?? 0)
+      approvals.failures = verified ? 0 : before + 1
+      approvals.delegated =
+        approval !== undefined && (verified || (approvals.failures < maxFailures && diagnosable(result)))
+    }
     if (approval === 'automatic') result.automatic = true
     return result
   } finally {

@@ -15,7 +15,7 @@ import {
 import { l } from './locale.ts'
 import { inventoryCommand, reportCommand } from './host.ts'
 import { InventoryProgress } from './InventoryProgress.tsx'
-import { VaultPreference } from './VaultPreference.tsx'
+import { VaultPin, VaultPreference, VaultSecret } from './VaultPreference.tsx'
 import collector from '../scripts/releve.py?raw'
 import { Notice, useUI } from './ui.tsx'
 import {
@@ -450,6 +450,7 @@ export function SshAccess({ onRead, active }: { onRead: ReceiveInventory; active
               </button>
             </div>
           )}
+          <VaultPin expires={state.expires} />
         </div>
       )}
       <div className="ssh-columns">
@@ -567,9 +568,12 @@ export function SshAccess({ onRead, active }: { onRead: ReceiveInventory; active
               className="ssh-fields"
               autoComplete="off"
               onSubmit={(event) => {
-                const { password, confirmation, persist } = takeForm(event)
+                const { password, pin, confirmation, persist } = takeForm(event)
                 if (!state.exists && password !== confirmation) return setError('match')
-                void run(state.exists ? 'unlock' : 'create', { password, persist: !!persist })
+                void run(state.exists ? 'unlock' : 'create', {
+                  ...(pin ? { pin } : { password }),
+                  persist: !!persist,
+                })
               }}
             >
               <p>
@@ -583,18 +587,11 @@ export function SshAccess({ onRead, active }: { onRead: ReceiveInventory; active
                       'Create an encrypted local vault, then generate or import a key. Keep your passphrase safe. PiVErt cannot recover it.',
                     )}
               </p>
-              <label>
-                {l('Phrase secrète du coffre', 'Vault passphrase')}
-                <input
-                  type="password"
-                  required
-                  name="password"
-                  autoComplete="off"
-                  minLength={14}
-                  maxLength={512}
-                  placeholder={l('14 caractères minimum', 'At least 14 characters')}
-                />
-              </label>
+              <VaultSecret
+                exists={state.exists}
+                phrase={l('Phrase secrète du coffre', 'Vault passphrase')}
+                placeholder={l('14 caractères minimum', 'At least 14 characters')}
+              />
               {!state.exists && (
                 <label>
                   {l('Confirmer la phrase', 'Confirm passphrase')}

@@ -508,8 +508,11 @@ export function pili(reader, live, event, history, previousTurns = [], profile) 
         }
         // Report an executed plan before checking the conversation again. A
         // closed window or a changed access cannot erase what was done.
-        const report = () => event({ type: 'outcome', name, value, ...(transcript && { transcript }) })
         const decided = presented && !['cancelled', 'expired'].includes(value.status)
+        // The window follows the server's decision on delegated approvals.
+        const delegated = decided && approvals.delegated
+        const report = () =>
+          event({ type: 'outcome', name, value, delegated, ...(transcript && { transcript }) })
         // A failed write is never a preparation error. An alternative is
         // possible only after a positive check that nothing changed.
         const alternative =
@@ -534,7 +537,7 @@ export function pili(reader, live, event, history, previousTurns = [], profile) 
         signal.throwIfAborted()
         source.check()
         // Continue from verified results. A shared SSH diagnostic can also
-        // explain a failed command. A failed plan ends automatic approvals.
+        // explain a failed command. awaitDecision settles automatic approvals.
         const diagnostic = name === 'prepare_ssh' && sshOutput && value.output?.length
         finished = !decided || (value.status !== 'verified' && !diagnostic && !alternative)
         if (!finished) {

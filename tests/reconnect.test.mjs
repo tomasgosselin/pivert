@@ -195,6 +195,91 @@ test('Coffre · échec de protection, de réouverture et choix temporaire', asyn
   assert.equal((await request('startup')).json.expires, null)
 })
 
+test('Coffre · PIN, verrouillage après inactivité, nouvel onglet et redémarrage', async (t) => {
+  const f = await appliance({ protector: account(), idleMs: 300 })
+  t.after(() => f.close())
+  const { request } = f
+  const password = randomUUID()
+  const pin = '493827'
+  await request('startup')
+  assert.equal((await request('pin', { pin })).json.error, 'locked')
+  const created = (await request('create', { password, persist: true })).json
+  assert.equal(created.pin, false)
+  const { added } = (await request('generate', { name: 'simulation' })).json
+  for (const value of ['12345', '1234567890123', '12a456', 493827, undefined])
+    assert.equal((await request('pin', { pin: value })).json.error, 'pin_format')
+  // Choosing a PIN ends the automatic reopening with the OS account.
+  assert.equal(created.expires, 'session')
+  const defined = (await request('pin', { pin })).json
+  assert.equal(defined.pin, true)
+  assert.equal(typeof defined.expires, 'number')
+  assert.equal(defined.keys.length, 1)
+  await delay(400)
+  assert.equal((await request('status')).json.expires, null)
+  const opened = (await request('unlock', { pin })).json
+  assert.equal(typeof opened.expires, 'number')
+  assert.equal(opened.keys[0].fingerprint, added.fingerprint)
+  await request('lock')
+  await f.restart()
+  const started = (await request('startup')).json
+  assert.equal(started.expires, null)
+  assert.equal(started.pin, true)
+  const other = { 'x-pivert-tab': randomUUID() }
+  assert.equal((await request('unlock', { pin }, other)).json.keys[0].fingerprint, added.fingerprint)
+  assert.equal((await request('status')).json.expires, null)
+  const bytes = await readFile(join(f.directory, 'ssh.sqlite'))
+  for (const value of [pin, password]) assert.ok(!bytes.includes(value))
+  // The option on the form brings the automatic reopening back.
+  assert.equal((await request('unlock', { pin, persist: true })).json.expires, 'session')
+  assert.equal((await request('pin', { pin: null })).json.pin, false)
+  await request('lock')
+  assert.equal((await request('unlock', { pin })).json.error, 'pin_blocked')
+  assert.equal((await request('unlock', { password })).json.keys.length, 1)
+})
+
+test('Coffre · cinq erreurs de PIN, redémarrages compris, puis retour à la phrase', async (t) => {
+  const protector = account()
+  const f = await appliance({ protector })
+  t.after(() => f.close())
+  const { request } = f
+  const password = randomUUID()
+  const pin = '493827'
+  await request('create', { password })
+  await request('pin', { pin })
+  await request('lock')
+  const wrong = () => request('unlock', { pin: '000000' }).then(({ json }) => json.error)
+  for (let i = 0; i < 4; i++) assert.equal(await wrong(), 'pin_wrong')
+  // A correct PIN clears the count.
+  assert.ok((await request('unlock', { pin })).json.expires)
+  await request('lock')
+  // An unavailable OS protection says nothing about the PIN.
+  const { unprotect } = protector
+  protector.unprotect = () => {
+    throw Error('different account')
+  }
+  for (let i = 0; i < 6; i++) assert.equal((await request('unlock', { pin })).json.error, 'protection')
+  protector.unprotect = unprotect
+  for (let i = 0; i < 4; i++) {
+    assert.equal(await wrong(), 'pin_wrong')
+    await f.restart()
+  }
+  assert.equal(await wrong(), 'pin_blocked')
+  assert.equal((await request('status')).json.pin, false)
+  assert.equal((await request('unlock', { pin })).json.error, 'pin_blocked')
+  assert.ok((await request('unlock', { password, persist: false })).json.expires)
+  assert.equal((await request('pin', { pin: '112233' })).json.pin, true)
+})
+
+test('Coffre · pas de PIN sans protection du compte', async (t) => {
+  const f = await appliance()
+  t.after(() => f.close())
+  const password = randomUUID()
+  assert.equal((await f.request('create', { password })).json.pin, undefined)
+  assert.equal((await f.request('pin', { pin: '493827' })).json.error, 'protection')
+  await f.request('lock')
+  assert.equal((await f.request('unlock', { pin: '493827' })).json.error, 'pin_blocked')
+})
+
 test('Windows · protection réelle d’une clé de coffre jetable', { skip: !windowsVault }, async (t) => {
   const f = await appliance({ protector: windowsVault })
   t.after(() => f.close())
@@ -204,6 +289,11 @@ test('Windows · protection réelle d’une clé de coffre jetable', { skip: !wi
   await f.restart()
   assert.equal((await f.request('startup')).json.expires, 'session')
   assert.equal((await f.api('resume')).origin, login.origin)
+  assert.equal((await f.request('pin', { pin: '493827' })).json.pin, true)
+  await f.restart()
+  assert.equal((await f.request('startup')).json.expires, null)
+  assert.equal((await f.request('unlock', { pin: '000000' })).json.error, 'pin_wrong')
+  assert.equal(typeof (await f.request('unlock', { pin: '493827' })).json.expires, 'number')
   await f.request('lock')
   await f.restart()
   assert.equal((await f.request('startup')).json.expires, null)

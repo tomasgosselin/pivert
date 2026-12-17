@@ -38,6 +38,7 @@ export type VaultInfo = {
   exists: boolean
   expires: number | 'session' | null
   canPersist?: boolean
+  pin?: boolean
   protectionFailed?: boolean
 }
 export type VaultStatus = VaultInfo & {
@@ -174,7 +175,7 @@ export const operations = new EventTarget()
 export function watchVault(update: (vault: VaultStatus) => void) {
   function changed(event: Event) {
     const { path, result } = (event as CustomEvent).detail
-    if (['ssh/unlock', 'ssh/create', 'ssh/lock'].includes(path)) update(result)
+    if (['ssh/unlock', 'ssh/create', 'ssh/lock', 'ssh/pin'].includes(path)) update(result)
   }
   operations.addEventListener('access', changed)
   return () => operations.removeEventListener('access', changed)
@@ -220,13 +221,17 @@ export async function privateRequest<T>(path: string, body: object): Promise<T> 
   try {
     const result = await (await privateResponse(path, body)).json()
     if (
-      /^(ssh\/(activate|lock|unlock|create|forget|remove|disconnect)|opnsense\/(connect|disconnect|save|forget|resume))$/.test(
+      /^(ssh\/(activate|lock|unlock|pin|create|forget|remove|disconnect)|opnsense\/(connect|disconnect|save|forget|resume))$/.test(
         path,
       )
     ) {
       operations.dispatchEvent(new CustomEvent('access', { detail: { path, result } }))
     }
     return result
+  } catch (e) {
+    if (path === 'ssh/unlock' && (e as Error).message === 'pin_blocked')
+      operations.dispatchEvent(new Event('pin-removed'))
+    throw e
   } finally {
     if (write) operations.dispatchEvent(new Event('finished'))
   }
@@ -451,6 +456,12 @@ export function sshMessage(code: string) {
       'Reprise du coffre indisponible avec ce compte Windows. La phrase du coffre reste utilisable. Verrouillage après 10 minutes d’inactivité.',
       'Vault resume is unavailable with this Windows account. The vault passphrase still works. Locks after 10 minutes of inactivity.',
     ),
+    pin_wrong: l('PIN incorrect. Le coffre reste fermé.', 'Wrong PIN. The vault stays locked.'),
+    pin_blocked: l(
+      'PIN désactivé. Utilise la phrase du coffre, puis définis un nouveau PIN.',
+      'PIN disabled. Use the vault passphrase, then set a new PIN.',
+    ),
+    pin_format: l('Utilise un PIN de 6 à 12 chiffres.', 'Use a PIN of 6 to 12 digits.'),
     password: l(
       'Utilise une phrase de 14 à 512 caractères.',
       'Use a passphrase between 14 and 512 characters.',

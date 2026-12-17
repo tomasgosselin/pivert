@@ -5,7 +5,7 @@ import type { Host } from './useHost.tsx'
 import { networkReason, NetworkSource } from './LiveNetworks.tsx'
 import { l } from './locale.ts'
 import { RouterFacts, type RouterReport } from './RouterFacts.tsx'
-import { VaultPreference, vaultFields } from './VaultPreference.tsx'
+import { VaultPin, VaultPreference, VaultSecret, vaultFields } from './VaultPreference.tsx'
 
 type Choice = {
   sshOutput?: boolean
@@ -334,15 +334,9 @@ export function AccessChecklist({
           )}
           {locked && (
             <form className="pili-unlock" onSubmit={unlock} autoComplete="off">
-              <input
-                aria-label={l('Phrase du coffre PiVErt', 'PiVErt vault passphrase')}
-                placeholder={l('Phrase du coffre', 'Vault passphrase')}
-                name="password"
-                type="password"
-                autoComplete="off"
-                minLength={14}
-                maxLength={512}
-                required
+              <VaultSecret
+                compact
+                phrase={l('Phrase du coffre PiVErt', 'PiVErt vault passphrase')}
                 disabled={disabled}
               />
               <button className="secondary" disabled={disabled}>
@@ -352,6 +346,7 @@ export function AccessChecklist({
               <VaultPreference />
             </form>
           )}
+          <VaultPin expires={state.vault.expires} />
           {item(
             'Proxmox · SSH',
             ready

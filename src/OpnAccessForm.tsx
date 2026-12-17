@@ -3,7 +3,7 @@ import { privateRequest, sshRequest, sshMessage, watchVault } from './ssh-client
 import { l } from './locale.ts'
 import { Notice } from './ui.tsx'
 import { problem, type Vault } from './service.ts'
-import { VaultPreference, vaultFields } from './VaultPreference.tsx'
+import { VaultPreference, VaultSecret, vaultFields } from './VaultPreference.tsx'
 
 export const profiles = () => privateRequest<Vault>('opnsense/profiles', {})
 
@@ -75,17 +75,7 @@ export function OpnAccessForm({
       </div>
       {!vault.expires && (
         <div className="adm-grid">
-          <label>
-            {l('Phrase du coffre', 'Vault passphrase')}
-            <input
-              type="password"
-              autoComplete="off"
-              required
-              name="password"
-              minLength={14}
-              maxLength={512}
-            />
-          </label>
+          <VaultSecret exists={vault.exists} />
           {!vault.exists && (
             <label>
               {l('Confirmer la phrase', 'Confirm passphrase')}

@@ -18,6 +18,10 @@ export function cause(code) {
   const operation = context.getStore()
   if (operation) operation.detail = code
 }
+// A plan shown in the chat can contain long scripts to read. Its target and
+// state are checked again after the click, so reading time is not a safeguard.
+const reviewTime = 2 * 60 * 1000
+const chatReviewTime = 30 * 60 * 1000
 const uncertain = new Set(['unverified', 'uncertain', 'timeout', 'apply', 'interrupted'])
 
 function journal(directory) {
@@ -63,13 +67,23 @@ export function operations(directory) {
     checkFree,
     review(tab, request, view, keys, guard) {
       const token = randomUUID()
-      const expires = Date.now() + 120000
+      const delay = request.monitor ? chatReviewTime : reviewTime
+      const expires = Date.now() + delay
       for (const [id, p] of plans) if (p.expires <= Date.now()) expire(id)
       requireValue(plans.size < 64, 'busy')
       plans.set(token, { tab, expires, request, view, keys, guard })
-      const timer = setTimeout(() => expire(token), 120000)
+      const timer = setTimeout(() => expire(token), delay)
       timer.unref()
       return { token, expires, ...view }
+    },
+    unlocked(tab, token) {
+      const plan = plans.get(token)
+      if (plan?.tab !== tab || plan.expires <= Date.now()) return
+      try {
+        plan.request.monitor?.check()
+      } catch (error) {
+        if (error instanceof SshError && error.message === 'locked') throw error
+      }
     },
     discard(tab, token) {
       if (plans.get(token)?.tab === tab) plans.delete(token)

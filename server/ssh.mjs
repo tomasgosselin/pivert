@@ -864,6 +864,9 @@ export function sshConnector({
         requireValue(body.input && typeof body.input === 'object')
         return planned(tab, body.family, body.input)
       case 'apply': {
+        // A vault locked while the plan was on screen does not use it up. The
+        // window asks for the PIN or the passphrase, then sends it again.
+        actions.unlocked(tab, body.token)
         const plan = actions.consume(tab, body.token)
         const { family, body: request, monitor } = plan.request
         const release = store.hold()
@@ -1041,8 +1044,19 @@ export function sshConnector({
         requireValue(!opening, 'busy')
         opening = true
         try {
-          await store.open(tab, body.password, action === 'create', body.persist !== false)
+          if (action === 'unlock' && body.pin !== undefined)
+            await store.openPin(tab, body.pin, body.persist === true)
+          else await store.open(tab, body.password, action === 'create', body.persist !== false)
           result = { router: !!store.lastFirewall(tab) }
+        } finally {
+          opening = false
+        }
+        break
+      case 'pin':
+        requireValue(!opening, 'busy')
+        opening = true
+        try {
+          await store.setPin(tab, body.pin)
         } finally {
           opening = false
         }

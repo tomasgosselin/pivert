@@ -383,3 +383,10 @@
     overflow-y: auto;
   }
 }
+.pili-paused {
+  display: grid;
+  gap: 12px;
+}
+.pili-paused p {
+  margin: 0;
+}

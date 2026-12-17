@@ -39,6 +39,7 @@ Voir [les commits de chaque version](docs/versions.md), [le journal des versions
 | v2.5.20 à v2.5.24 | Reprise des discussions et des connexions, topologie réorganisable. L’assistante prend le nom de Pili |
 | v2.5.25 à v2.5.27 | Tâches longues, plans successifs dans une demande, interfaces et API OPNsense |
 | v2.5.28 | Mémoire des résultats par outil, choix SSH et délégation des accords pour une demande |
+| v2.5.29 | Code PIN du coffre, délégation maintenue après un échec SSH compris |
 
 ## Comment lire cette liste
 

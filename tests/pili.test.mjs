@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import ssh2 from 'ssh2'
 import pkg from '../package.json' with { type: 'json' }
 import { proposals } from '../server/pili-plans.mjs'
 import { responseContext } from '../server/pili-context.mjs'
@@ -23,12 +24,13 @@ import { adaptiveShellFixture, shellFixture, recallShell } from './ssh-steps-fix
 import { sshOutput, sshPages, validSshPage } from '../server/ssh-output.mjs'
 import { sshPlan } from '../server/ssh-steps.mjs'
 
-async function setup(t, net, remember = false) {
+async function setup(t, net, remember = false, vault) {
   const f = await piliFixture(net?.send)
   // A relaunched client cannot reuse a pooled connection to the old process.
   if (remember) f.headers.connection = 'close'
   net?.configure(f)
   t.after(() => f.close())
+  if (vault) await vault(f)
   const access = (await f.request('inventory', f.profile)).json.access
   const activate = await f.request('activate', { access })
   assert.equal(activate.status, 200)
@@ -1183,7 +1185,7 @@ async function applied(f, { signal = AbortSignal.timeout(20000), onOutcome, onPl
         else void f.request('apply', { token: event.plan.token })
       }
       if (event?.type === 'outcome') {
-        outcomes.push({ ...last.turn, value: event.value })
+        outcomes.push({ ...last.turn, value: event.value, delegated: event.delegated })
         onOutcome?.()
       }
     }
@@ -1314,26 +1316,120 @@ test('Pili · délégation locale limitée aux plans vérifiés de la demande et
   assert.equal(f.state.cfg.onboot, 1)
   assert.equal((await f.request('activity')).json.items.length, 3)
 })
-test('Pili · un résultat partiel remet la proposition suivante en mode manuel', async (t) => {
+test('Pili · la délégation survit à une commande en échec dont le code de retour est connu', async (t) => {
   const lab = adaptiveShellFixture()
   const f = await setup(t, lab)
   Object.assign(f.body.live, { plans: true, sshOutput: true })
-  f.mock.config.respond = (body) => lab.respond(body)
-  let first = true
-  const { outcomes } = await applied(f, {
+  let corrected
+  f.mock.config.respond = (body) => {
+    const n = body.input.filter((i) => i.type === 'function_call_output').length
+    if (n) corrected ??= body.instructions
+    return lab.respond(body)
+  }
+  const approvals = []
+  const { outcomes, last } = await applied(f, {
     async onPlan({ token }) {
-      const approval = first ? 'delegate' : 'automatic'
-      const reply = await f.request('apply', { token, approval })
-      if (!first) assert.equal(reply.json.error, 'plan')
-      first = false
+      approvals.push(approvals.length ? 'automatic' : 'delegate')
+      assert.equal((await f.request('apply', { token, approval: approvals.at(-1) })).status, 200)
     },
   })
+  assert.ok(last.done)
+  assert.deepEqual(approvals, ['delegate', 'automatic'])
   assert.deepEqual(
-    outcomes.map(({ value }) => value.status),
-    ['partial', 'failed'],
+    outcomes.map(({ value, delegated }) => [value.status, !!value.automatic, delegated]),
+    [
+      ['partial', false, true],
+      ['verified', true, true],
+    ],
   )
-  assert.equal(lab.executed.length, 1)
-  assert.equal((await f.request('activity')).json.items.length, 1)
+  assert.match(corrected, /validé avec délégation/)
+  assert.match(corrected, /échec dont l’issue est connue/)
+  // The window's flag is not model data.
+  assert.doesNotMatch(JSON.stringify(f.mock.requests), /"delegated|\\"delegated/)
+  assert.equal(lab.executed.length, 3)
+})
+test('Pili · la délégation s’arrête après trois échecs de suite, un refus de droits ou une issue inconnue', async (t) => {
+  const step = (n) => ({
+    effect: 'Étape fictive ' + n + '.',
+    command: 'lab-change ' + n,
+    verify: 'lab-check ' + n,
+    expected: 'ok',
+  })
+  for (const [mode, plans] of [
+    ['repeat', 4],
+    ['denied', 2],
+    ['lost', 2],
+    ['manual', 2],
+  ]) {
+    const f = await setup(t)
+    Object.assign(f.body.live, { names: true, plans: true, sshOutput: true })
+    const executed = []
+    if (mode === 'denied') f.state.stderr = 'Permission denied'
+    f.state.service = (cmd) => {
+      if (cmd === '/bin/cat /proc/sys/kernel/hostname') return [f.state.host + '\n']
+      if (!cmd.startsWith('/bin/bash ')) return
+      executed.push(cmd)
+      // Over the capture limit, so this command's exit status stays unknown.
+      if (mode === 'lost') return ['x'.repeat(8 * 1024 * 1024 + 1), 0]
+      return cmd.includes('lab-check') ? ['ko\n'] : ['', mode === 'denied' ? 1 : 0]
+    }
+    f.mock.config.respond = (body) => {
+      const n = body.input.filter((i) => i.type === 'function_call_output').length
+      return body.tools && n < plans
+        ? sse([completed([call('prepare_ssh', { steps: [step(n)] })])])
+        : finalText('Arrêt.')
+    }
+    const replies = []
+    const { outcomes } = await applied(f, {
+      async onPlan({ token }) {
+        const approval = replies.length ? 'automatic' : mode === 'manual' ? undefined : 'delegate'
+        const before = executed.length
+        const reply = await f.request('apply', { token, approval })
+        replies.push(reply.json.error ?? 'accepted')
+        if (reply.json.error) assert.equal(executed.length, before)
+      },
+    })
+    const accepted = plans - 1
+    assert.deepEqual(replies, [...Array(accepted).fill('accepted'), 'plan'], mode)
+    assert.deepEqual(
+      outcomes.map((o) => o.delegated),
+      [...Array(accepted - 1).fill(true), false, false],
+      mode,
+    )
+  }
+})
+test('Pili · un plan à approuver attend une longue lecture, sans changer les autres aperçus', async (t) => {
+  const f = await setup(t)
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const { result, reply } = await propose(f, 'resource', ram, () => {
+    now += 29 * 60 * 1000
+  })
+  assert.equal(reply.status, 200)
+  assert.equal(result.status, 'verified', JSON.stringify(result))
+  assert.equal(f.state.cfg.memory, 4096)
+})
+test('Pili · un plan survit au verrouillage du coffre, sans s’appliquer avant sa réouverture', async (t) => {
+  const password = 'phrase de test du coffre'
+  const f = await setup(t, undefined, false, async (f) => {
+    await f.request('create', { password })
+    const { added } = (await f.request('generate', { name: 'simulation' })).json
+    f.auth.users = [ssh2.utils.parseKey(added.publicKey)]
+    Object.assign(f.profile, { method: 'vault', identity: added.fingerprint })
+  })
+  const { result, reply } = await propose(f, 'resource', ram, async (plan) => {
+    await f.request('lock')
+    for (let i = 0; i < 2; i++)
+      assert.equal((await f.request('apply', { token: plan.token })).json.error, 'locked')
+    assert.equal(f.state.cfg.memory, 2048)
+    // Another tab cannot learn that this plan exists.
+    const other = { 'x-pivert-tab': randomUUID() }
+    assert.equal((await f.request('apply', { token: plan.token }, other)).json.error, 'plan')
+    await f.request('unlock', { password })
+  })
+  assert.equal(reply.status, 200)
+  assert.equal(result.status, 'verified', JSON.stringify(result))
+  assert.equal(f.state.cfg.memory, 4096)
 })
 test('Pili · une demande longue peut relire les résultats après un plan vérifié', async (t) => {
   const f = await setup(t)

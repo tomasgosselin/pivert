@@ -99,6 +99,7 @@ export type Popup =
 export type UI = {
   lab: Lab
   canPersist: boolean
+  pin: boolean
   open: (popup: Popup | null) => void
   askPili: (id: number, access: string) => void
   save: (lab: Lab, message?: string) => void

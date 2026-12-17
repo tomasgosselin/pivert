@@ -785,7 +785,7 @@ export default function Assistant({
             return
           }
           if (item.type === 'outcome') {
-            if (item.value.status !== 'verified') setDelegation(undefined)
+            if (!item.delegated) setDelegation(undefined)
             if (
               revision.current &&
               revision.current.token === tokenSeen &&

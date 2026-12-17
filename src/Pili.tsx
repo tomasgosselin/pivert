@@ -2,7 +2,8 @@ import { useState, useRef, useEffect } from 'react'
 import { ScanEye, LoaderCircle, CheckCircle2, AlertCircle, ShieldCheck, Sparkles } from 'lucide-react'
 import { l } from './locale.ts'
 import type { MemoryOperation } from './assistant-data.ts'
-import { privateRequest, privateResponse, sshMessage, type Plan } from './ssh-client.ts'
+import { Unlock } from './GuestKey.tsx'
+import { privateRequest, privateResponse, sshMessage, watchVault, type Plan } from './ssh-client.ts'
 import { MoveInfo, MoveResult, moveLabel } from './MoveInfo.tsx'
 import { Changes, PlanStages, operationLabel, operationWarning, operationReason } from './Activity.tsx'
 import { FirewallNotes, FirewallReports } from './FirewallInfo.tsx'
@@ -221,6 +222,11 @@ export function CtReview({
   const [decision, decide] = useState<'apply' | 'cancel'>()
   const [error, fail] = useState('')
   const sent = useRef(false)
+  // The vault locked while the plan was on screen. Keep the decision until it opens.
+  const [paused, pause] = useState<{ approval?: 'delegate' | 'automatic' }>()
+  const waiting = useRef(false)
+  const granted = useRef(delegation)
+  granted.current = delegation
   useEffect(() => {
     const timer = setTimeout(() => expire(true), Math.max(0, plan.expires - Date.now()))
     return () => clearTimeout(timer)
@@ -230,7 +236,7 @@ export function CtReview({
   useEffect(() => {
     if (!delegation || delegation.aborted || migration || sent.current) return
     const timer = setTimeout(() => {
-      if (!delegation.aborted) void submit('apply', 'automatic')
+      if (!delegation.aborted && !waiting.current) void submit('apply', 'automatic')
     }, 3000)
     return () => clearTimeout(timer)
   }, [plan, delegation])
@@ -238,15 +244,37 @@ export function CtReview({
     if (sent.current || (action === 'apply' && (plan.expires <= Date.now() || (migration && !backup))))
       return
     sent.current = true
+    waiting.current = false
+    pause(undefined)
     decide(action)
     if (approval === 'delegate') delegate()
     try {
       await privateRequest('ssh/' + action, { token: plan.token, approval })
     } catch (e) {
+      if (action === 'apply' && (e as Error).message === 'locked' && plan.expires > Date.now()) {
+        waiting.current = true
+        sent.current = false
+        decide(undefined)
+        pause({ approval })
+        return
+      }
       // Operation failures are also reported on the original assistant stream.
       fail(sshMessage((e as Error).message))
     }
   }
+  function reopened() {
+    const approval = paused?.approval
+    waiting.current = false
+    pause(undefined)
+    // Taking back control while the vault was closed cancels the decision.
+    if (!approval || (granted.current && !granted.current.aborted)) void submit('apply', approval)
+  }
+  useEffect(() => {
+    if (!paused) return
+    return watchVault((vault) => {
+      if (vault.expires) reopened()
+    })
+  }, [paused])
   return (
     <section
       className="pili-plan"
@@ -320,7 +348,20 @@ export function CtReview({
             ? l('Application et vérification…', 'Applying and verifying…')
             : l('Annulation…', 'Cancelling…')}
         </div>
-      ) : delegation && !migration ? (
+      ) : paused && !expired ? (
+        <div className="pili-paused" role="status">
+          <p>
+            {l(
+              'Le coffre s’est verrouillé. Déverrouille-le pour appliquer ce plan.',
+              'The vault locked. Unlock it to apply this plan.',
+            )}
+          </p>
+          <Unlock />
+          <button type="button" className="link" onClick={() => void submit('cancel')}>
+            {l('Annuler ce plan', 'Cancel this plan')}
+          </button>
+        </div>
+      ) : delegation && !migration && !expired ? (
         <small role="status">
           {l('Application automatique après 3 secondes', 'Applying automatically after 3 seconds')}
         </small>
@@ -372,8 +413,8 @@ export function CtReview({
               <p>
                 {nodeWide
                   ? l(
-                      'Les plans suivants de cette demande, y compris les commandes SSH sur le nœud, s’appliqueront sans nouveau clic.',
-                      'All further plans in this request, including SSH commands on the node, will run without another click.',
+                      'Les plans suivants de cette demande, y compris les commandes SSH sur le nœud et les corrections après un échec, s’appliqueront sans nouveau clic.',
+                      'All further plans in this request, including SSH commands on the node and corrections after a failure, will run without another click.',
                     )
                   : l(
                       'Les plans suivants pour ce CT s’appliqueront sans nouveau clic jusqu’à la fin de cette demande.',
@@ -563,7 +604,13 @@ function OperationResult({
 export type Observation =
   | { type: 'plan'; plan: Plan }
   | { type: 'preparing' }
-  | { type: 'outcome'; value: Outcome; view?: PlanView; transcript?: Transcript }
+  | {
+      type: 'outcome'
+      value: Outcome
+      view?: PlanView
+      transcript?: Transcript
+      delegated?: boolean
+    }
   | { type: 'input'; input: unknown }
   | { type: 'reset' | 'analyze' }
   | { type: 'read'; id?: number; name: string }

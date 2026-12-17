@@ -167,3 +167,10 @@
     white-space: normal;
   }
 }
+.vault-pin {
+  flex: 1 1 100%;
+}
+.vault-pin form {
+  max-width: 440px;
+  margin-top: 10px;
+}

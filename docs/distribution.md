@@ -51,7 +51,7 @@ Depuis **Vue d’ensemble → Connexion SSH**, renseigne le nœud et [vérifie s
 
 Au prochain lancement, PiVErt vérifie le dernier nœud activé et relit son inventaire. Si le profil dépend de l’agent SSH, la clé doit toujours y être disponible. Si une carte est ouverte, la reprise exige la révision déjà associée à ce profil. Pour choisir un autre hôte, utilise **Autre connexion**. **Déconnecter SSH** interrompt la reprise sans supprimer le profil.
 
-Le coffre est commun à SSH et OPNsense. Après la mise à jour, déverrouille-le une fois avec **Rouvrir le coffre SSH et OPNsense avec mon compte Windows** coché. Toute personne utilisant cette session Windows ouverte pourra retrouver ces accès. **Verrouiller** désactive cette réouverture. Si l’option est décochée ou indisponible, le coffre se verrouille après dix minutes d’inactivité. [Protection et sauvegarde du coffre](inventaire.md#choisir-une-identité).
+Le coffre est commun à SSH et OPNsense. Après la mise à jour, déverrouille-le une fois avec **Rouvrir le coffre SSH et OPNsense avec mon compte Windows** coché. Toute personne utilisant cette session Windows ouverte pourra retrouver ces accès. **Verrouiller** désactive cette réouverture. Si l’option est décochée ou indisponible, le coffre se verrouille après dix minutes d’inactivité. Tu peux [définir un PIN](inventaire.md#choisir-une-identité) pour le rouvrir sans la phrase. [Protection et sauvegarde du coffre](inventaire.md#choisir-une-identité).
 
 Dans **Instances**, clique sur **Gérer**. Tu peux aussi partir du nom sur la carte ou de la recherche. Vérifie le nœud, le VMID et le nom de la cible à la confirmation.
 

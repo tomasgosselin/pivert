@@ -3,7 +3,7 @@ import { CheckCircle2, FileCheck, Save } from 'lucide-react'
 import { l } from './locale.ts'
 import { Shell, Notice } from './ui.tsx'
 import { sshRequest } from './ssh-client.ts'
-import { VaultPreference, vaultFields } from './VaultPreference.tsx'
+import { VaultPreference, VaultSecret, vaultFields } from './VaultPreference.tsx'
 import { ct, ctError, type Document, type FileRef, type Target } from './containers-client.ts'
 
 export type EditorFile = FileRef & Document & { path: string; name: string }
@@ -165,17 +165,7 @@ export function ComposeEditor({
         {error && <Notice error>{error}</Notice>}
         {locked && (
           <form className="actions" onSubmit={unlock}>
-            <label>
-              {l('Phrase du coffre', 'Vault passphrase')}
-              <input
-                name="password"
-                type="password"
-                autoComplete="off"
-                minLength={14}
-                maxLength={512}
-                required
-              />
-            </label>
+            <VaultSecret />
             <VaultPreference />
             <button className="secondary" disabled={busy}>
               {l('Déverrouiller', 'Unlock')}

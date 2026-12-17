@@ -9,18 +9,44 @@ const derive = promisify(scrypt)
 // The v1 format includes the original spelling, independent of the display name.
 const context = Buffer.from('Pivert SSH vault v1 · scrypt 131072/8/1 · AES-256-GCM')
 const publicPart = ({ name, type, fingerprint, publicKey }) => ({ name, type, fingerprint, publicKey })
+const validPin = (code) => typeof code === 'string' && /^[0-9]{6,12}$/.test(code)
 const digest = (s) => createHash('sha256').update(JSON.stringify(s)).digest('hex')
 const profileTag = ({ host, port, user, hostKey, method, identity, opnsenseVmid }) =>
   digest([host, port, user, hostKey, method, identity, opnsenseVmid])
 
-function seal(key, entries, aad = context) {
+const derivedKey = (secret, salt) =>
+  derive(secret, salt, 32, { N: 131072, r: 8, p: 1, maxmem: 192 * 1024 * 1024 })
+
+// A PIN alone is too short to encrypt a copied file. Its envelope also needs a
+// random secret bound to the local OS account, and five errors remove it.
+const pinAttempts = 5
+const pinContext = (vault) => Buffer.concat([Buffer.from('PiVErt PIN v1 '), vault.salt])
+const pinKey = (pin, salt, secret) => derivedKey(pin, Buffer.concat([salt, secret]))
+
+function encrypt(key, clear, aad) {
   const nonce = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, nonce)
   cipher.setAAD(aad)
+  const ciphertext = Buffer.concat([cipher.update(clear), cipher.final()])
+  return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext])
+}
+function decrypt(key, payload, aad) {
+  const decipher = createDecipheriv('aes-256-gcm', key, payload.subarray(0, 12), { authTagLength: 16 })
+  decipher.setAAD(aad)
+  decipher.setAuthTag(payload.subarray(12, 28))
+  const clear = decipher.update(payload.subarray(28))
+  try {
+    decipher.final()
+    return clear
+  } catch (error) {
+    clear.fill(0)
+    throw error
+  }
+}
+function seal(key, entries, aad = context) {
   const clear = Buffer.from(JSON.stringify(entries))
   try {
-    const ciphertext = Buffer.concat([cipher.update(clear), cipher.final()])
-    return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext])
+    return encrypt(key, clear, aad)
   } finally {
     clear.fill(0)
   }
@@ -30,11 +56,7 @@ function unseal(key, row, aad = context) {
   try {
     const payload = Buffer.from(row.payload)
     requireValue(row.version === 1 && payload.length > 28 && payload.length < 2 * 1024 * 1024)
-    const decipher = createDecipheriv('aes-256-gcm', key, payload.subarray(0, 12), { authTagLength: 16 })
-    decipher.setAAD(aad)
-    decipher.setAuthTag(payload.subarray(12, 28))
-    clear = decipher.update(payload.subarray(28))
-    decipher.final()
+    clear = decrypt(key, payload, aad)
     const keys = JSON.parse(clear.toString('utf8'))
     requireValue(Array.isArray(keys))
     return keys
@@ -72,6 +94,10 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
   INSERT OR IGNORE INTO reconnect(id) VALUES (1);
   CREATE TRIGGER IF NOT EXISTS clear_router AFTER DELETE ON appliances
     BEGIN UPDATE reconnect SET router=NULL WHERE router=OLD.id; END;`)
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS pin (id INTEGER PRIMARY KEY CHECK(id=1), salt BLOB NOT NULL, secret BLOB NOT NULL, payload BLOB NOT NULL, attempts INTEGER NOT NULL)',
+  )
+  const hasPin = () => !!protector && !!db.prepare('SELECT 1 FROM pin').get()
   const saved = () => db.prepare('SELECT * FROM reconnect WHERE id=1').get()
   const profiles = () =>
     db
@@ -141,6 +167,27 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
       .prepare('UPDATE vault SET payload=? WHERE id=1 AND payload=?')
       .run(seal(key, entries), row.payload)
     requireValue(result.changes === 1, 'changed')
+    touch()
+  }
+  // Every successful unlock ends here, with the passphrase or with the PIN.
+  function enter(tab, derived, persist) {
+    let wrapped = null
+    protectionFailed = false
+    if (protector && persist) {
+      try {
+        wrapped = protector.protect(derived)
+      } catch {
+        // The vault is usable for this unlock only. Never fall back to
+        // storing the derived key in cleartext.
+        protectionFailed = true
+      }
+    }
+    db.prepare('UPDATE reconnect SET wrapped=?').run(wrapped)
+    db.exec('UPDATE pin SET attempts=0')
+    lock()
+    owner = tab
+    key = derived
+    if (wrapped) expires = 'session'
     touch()
   }
   function pin({ host, port }) {
@@ -237,7 +284,7 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
       return {
         exists: !!current(),
         expires: active(tab) ? expires : null,
-        ...(protector && { canPersist: true }),
+        ...(protector && { canPersist: true, pin: hasPin() }),
         ...(protectionFailed && { protectionFailed: true }),
       }
     },
@@ -258,38 +305,86 @@ export function openSshStore(directory, idleMs = 10 * 60 * 1000, onLock = () => 
       requireValue(create === !row, 'changed')
       const salt = create ? randomBytes(16) : row.salt
       requireValue(salt?.length === 16, 'unlock')
-      const derived = await derive(password, salt, 32, {
-        N: 131072,
-        r: 8,
-        p: 1,
-        maxmem: 192 * 1024 * 1024,
-      })
+      const derived = await derivedKey(password, salt)
       try {
         if (create) {
           db.prepare('INSERT INTO vault VALUES (1,1,?,?)').run(salt, seal(derived, []))
         } else {
           unseal(derived, current())
         }
-        let wrapped = null
-        protectionFailed = false
-        if (protector && persist) {
-          try {
-            wrapped = protector.protect(derived)
-          } catch {
-            // The vault is usable for this unlock only. Never fall back to
-            // storing the derived key in cleartext.
-            protectionFailed = true
-          }
-        }
-        db.prepare('UPDATE reconnect SET wrapped=?').run(wrapped)
-        lock()
-        owner = tab
-        key = derived
-        if (wrapped) expires = 'session'
-        touch()
+        enter(tab, derived, persist)
       } catch (error) {
         derived.fill(0)
         throw error
+      }
+    },
+    async openPin(tab, code, persist = false) {
+      requireValue(validPin(code), 'pin_format')
+      requireValue(hasPin(), 'pin_blocked')
+      // Count the attempt before checking it. Closing PiVErt does not reset it.
+      const row = db
+        .prepare('UPDATE pin SET attempts=attempts+1 WHERE attempts<? RETURNING *')
+        .get(pinAttempts)
+      requireValue(row, 'pin_blocked')
+      let secret, wrapping, derived
+      try {
+        secret = protector.unprotect(row.secret)
+      } catch {
+        db.exec('UPDATE pin SET attempts=attempts-1 WHERE attempts>0')
+        throw new SshError('protection')
+      }
+      try {
+        const vault = current()
+        requireValue(vault, 'changed')
+        wrapping = await pinKey(code, row.salt, secret)
+        try {
+          derived = decrypt(wrapping, Buffer.from(row.payload), pinContext(vault))
+        } catch {
+          const removed = db.prepare('DELETE FROM pin WHERE attempts>=?').run(pinAttempts)
+          throw new SshError(removed.changes ? 'pin_blocked' : 'pin_wrong')
+        }
+        unseal(derived, vault)
+        enter(tab, derived, persist)
+      } catch (error) {
+        derived?.fill(0)
+        throw error
+      } finally {
+        secret.fill(0)
+        wrapping?.fill(0)
+      }
+    },
+    // A PIN replaces the automatic reopening: the vault locks when idle again.
+    async setPin(tab, code) {
+      requireValue(active(tab), 'locked')
+      if (code === null) {
+        db.exec('DELETE FROM pin')
+        return
+      }
+      requireValue(validPin(code), 'pin_format')
+      requireValue(protector, 'protection')
+      const salt = randomBytes(16)
+      const secret = randomBytes(32)
+      let wrapping
+      try {
+        let bound
+        try {
+          bound = protector.protect(secret)
+        } catch {
+          throw new SshError('protection')
+        }
+        wrapping = await pinKey(code, salt, secret)
+        requireValue(active(tab), 'locked')
+        db.prepare('INSERT OR REPLACE INTO pin VALUES (1,?,?,?,0)').run(
+          salt,
+          bound,
+          encrypt(wrapping, key, pinContext(current())),
+        )
+        db.exec('UPDATE reconnect SET wrapped=NULL')
+        if (expires === 'session') expires = undefined
+        touch()
+      } finally {
+        secret.fill(0)
+        wrapping?.fill(0)
       }
     },
     check(tab) {

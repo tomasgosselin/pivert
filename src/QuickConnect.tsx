@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, type FormEvent } from 'react'
 import { Plug } from 'lucide-react'
 import { InventoryProgress } from './InventoryProgress.tsx'
-import { VaultPreference, vaultFields } from './VaultPreference.tsx'
+import { VaultPreference, VaultSecret, vaultFields } from './VaultPreference.tsx'
 import { l } from './locale.ts'
 import { Notice, useUI } from './ui.tsx'
 import {
@@ -48,7 +48,8 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
     if (!profile || busy) return
     const request = ++pending.current
     const fields = vaultFields(new FormData(e.currentTarget))
-    if (locked) (e.currentTarget.elements.namedItem('password') as HTMLInputElement).value = ''
+    for (const input of e.currentTarget.querySelectorAll<HTMLInputElement>('input[type=password]'))
+      input.value = ''
     work(locked ? 'unlock' : 'inventory')
     warn('')
     try {
@@ -101,19 +102,7 @@ export function QuickConnect({ host, library }: { host: Host; library: Library }
             ))}
           </select>
         </label>
-        {locked && (
-          <label>
-            {l('Phrase du coffre', 'Vault passphrase')}
-            <input
-              type="password"
-              autoComplete="off"
-              name="password"
-              required
-              minLength={14}
-              maxLength={512}
-            />
-          </label>
-        )}
+        {locked && <VaultSecret />}
         {locked && <VaultPreference />}
         <button className="primary" disabled={busy || library.busy}>
           <Plug size={15} />

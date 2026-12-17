@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { piliFixture, call, completed, sse, finalText, planResult } from './pili-fixture.mjs'
-import { shellFixture } from './ssh-steps-fixture.mjs'
+import { adaptiveShellFixture, shellFixture } from './ssh-steps-fixture.mjs'
 import { reportCommand } from '../src/host.ts'
 
 const f = await piliFixture()
@@ -390,6 +390,27 @@ try {
   await click('Annuler')
   await button('Envoyer à Pili').waitFor()
   assert.equal(operations.length, 7)
+  // A failed command with a known result keeps the option on. The corrected
+  // plan is shown, then sent without another click.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const adaptive = adaptiveShellFixture()
+  adaptive.configure(f)
+  f.mock.config.respond = (body) => adaptive.respond(body)
+  await ask('Recharge le service de traitement.')
+  await grant.check()
+  await click('Appliquer')
+  await automatic.waitFor()
+  assert.equal(operations.length, 8)
+  assert.equal(adaptive.executed.length, 1)
+  assert.ok(await takeBack.isVisible())
+  await page.locator('.pili-outcome[data-status=partial]').last().waitFor()
+  await page.screenshot({ path: '.reports/pili-automatic-after-failure.png' })
+  await page.locator('.ai-text').last().filter({ hasText: 'Le service renommé est actif.' }).waitFor()
+  assert.equal(operations.length, 9)
+  assert.equal(operations.at(-1).approval, 'automatic')
+  assert.equal(adaptive.executed.length, 3)
+  await button('Envoyer à Pili').waitFor()
+  assert.equal(await takeBack.count(), 0)
   await click('Nouvelle discussion')
   await page.locator('.ai-question').first().waitFor({ state: 'hidden' })
   assert.equal(await sshOnly.isChecked(), false)

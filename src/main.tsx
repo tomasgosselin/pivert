@@ -589,6 +589,7 @@ function App() {
   const ui: UI = {
     lab,
     canPersist: connections.canPersist,
+    pin: connections.pin,
     open,
     askPili(id, access) {
       open(null)

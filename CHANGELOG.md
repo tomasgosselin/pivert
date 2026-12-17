@@ -1,5 +1,13 @@
 # Journal des versions de PiVErt
 
+## 2.5.29
+
+- **Code PIN du coffre.** Sous Windows, définis un PIN de 6 à 12 chiffres dans **Connexion SSH** ou dans **Accès et analyse**. Il remplace la phrase pour rouvrir le coffre au lancement, après dix minutes sans activité ou après **Verrouiller**. Cinq erreurs de suite le suppriment et la phrase redevient nécessaire.
+- **Coffre verrouillé pendant un plan.** Un plan de Pili reste en attente si le coffre se verrouille. Après **Appliquer**, PiVErt demande le PIN ou la phrase, puis applique ce plan sans nouveau clic.
+- **Approuver à ma place.** Quand une commande SSH échoue avec un code de retour connu et que ses sorties sont partagées, Pili peut corriger et continuer sans nouveau clic. L’accord redevient manuel après trois plans en échec de suite, un refus de droits ou un résultat inconnu. **Reprendre la main** reste disponible à tout moment.
+- **Délai de confirmation.** Un plan affiché dans la discussion reste valable trente minutes. La cible et la configuration sont toujours contrôlées après le clic. Les aperçus hors de la discussion gardent leur délai de deux minutes.
+- **Contrôles de Pili.** Après un résultat partiel, Pili doit distinguer une commande en échec d’un contrôle trop strict, relire l’état et reprendre seulement les étapes manquantes.
+
 ## 2.5.28
 
 - **Choix des outils.** Pili retrouve dans le fil les méthodes déjà vérifiées et les échecs. Elle privilégie les commandes SSH quand elles ont fonctionné sur le nœud. **SSH uniquement** retire les outils API de la demande.

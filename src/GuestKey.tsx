@@ -1,12 +1,12 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { KeyRound, LockKeyhole, Info, Plug } from 'lucide-react'
 import { GuestSshTest } from './GuestSshTest.tsx'
-import { VaultPreference, vaultFields } from './VaultPreference.tsx'
+import { VaultPreference, VaultSecret, vaultFields } from './VaultPreference.tsx'
 import { l } from './locale.ts'
 import { type Identity, sshRequest, sshMessage } from './ssh-client.ts'
 import { Notice } from './ui.tsx'
 
-export function Unlock({ done }: { done: () => void }) {
+export function Unlock({ done }: { done?: () => void }) {
   const [busy, work] = useState(false)
   const [error, warn] = useState('')
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -17,7 +17,7 @@ export function Unlock({ done }: { done: () => void }) {
     try {
       await sshRequest('unlock', fields)
       warn('')
-      done()
+      done?.()
     } catch (e) {
       warn(sshMessage((e as Error).message))
     } finally {
@@ -26,17 +26,7 @@ export function Unlock({ done }: { done: () => void }) {
   }
   return (
     <form className="adm-stack" onSubmit={submit}>
-      <label>
-        {l('Phrase du coffre', 'Vault passphrase')}
-        <input
-          type="password"
-          autoComplete="off"
-          name="password"
-          minLength={14}
-          maxLength={512}
-          required
-        />
-      </label>
+      <VaultSecret />
       <VaultPreference />
       {error && <Notice error>{error}</Notice>}
       <div>

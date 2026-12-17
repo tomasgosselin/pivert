@@ -71,7 +71,7 @@ try {
       .network { position: absolute; width: 40vw; top: 50%; right: 0;
         transform: translateY(-50%);
         mask-image: linear-gradient(90deg, transparent, black 30%); }
-    </style>${mark}${avatar ? '' : '<div><span>P</span>i<span>VE</span>rt<small>Your Proxmox VE network, mapped.</small></div>' + network}`)
+    </style>${mark}${avatar ? '' : '<div><span>P</span>i<span>VE</span>rt<small>Ask. Approve. Verified.</small></div>' + network}`)
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({ path: dir + '/' + name + '.png' })
   }

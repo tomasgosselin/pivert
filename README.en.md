@@ -1,4 +1,4 @@
-# ![PiVErt — Your Proxmox VE network, mapped.](docs/brand/banner.png)
+# ![PiVErt — Ask. Approve. Verified.](docs/brand/banner.png)
 
 [Français](README.md) · **English**
 

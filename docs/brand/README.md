@@ -1,6 +1,6 @@
 # Identité visuelle de PiVErt
 
-![PiVErt — Your Proxmox VE network, mapped.](banner.png)
+![PiVErt — Ask. Approve. Verified.](banner.png)
 
 Dans **PiVErt**, les trois majuscules forment **PVE**, les initiales de Proxmox Virtual Environment. Le nom se prononce « pivert ». Le pic vert porte trois nœuds reliés sur son aile. La bannière reprend leur disposition sur la grille de la cartographie.
 
@@ -28,7 +28,7 @@ La description anglaise figure aussi dans le champ `description` de [package.jso
 | Corail | `#FF5C4E` | Crête |
 | Ambre | `#FFBF53` | Bec |
 
-Le nom s’écrit **PiVErt**, en Inter variable de graisse 760 avec un espacement de −0,035 em. Les lettres **P**, **V** et **E** apparaissent en émeraude sur fond sombre et en vert forêt sur fond clair. La signature anglaise *Your Proxmox VE network, mapped.* utilise Inter en graisse 460. Pour les petits formats, utilise le symbole seul.
+Le nom s’écrit **PiVErt**, en Inter variable de graisse 760 avec un espacement de −0,035 em. Les lettres **P**, **V** et **E** apparaissent en émeraude sur fond sombre et en vert forêt sur fond clair. La signature anglaise *Ask. Approve. Verified.* utilise Inter en graisse 460. Pour les petits formats, utilise le symbole seul.
 
 ## Régénérer les visuels
 

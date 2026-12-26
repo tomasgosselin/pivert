@@ -1,5 +1,9 @@
 # Journal des versions de PiVErt
 
+## 2.5.30
+
+- **Suite d’une longue réponse.** Une réponse de Pili raccourcie au milieu d’un emoji ne fait plus refuser la question suivante. Les discussions déjà enregistrées peuvent reprendre sans manipulation.
+
 ## 2.5.29
 
 - **Code PIN du coffre.** Sous Windows, définis un PIN de 6 à 12 chiffres dans **Connexion SSH** ou dans **Accès et analyse**. Il remplace la phrase pour rouvrir le coffre au lancement, après dix minutes sans activité ou après **Verrouiller**. Cinq erreurs de suite le suppriment et la phrase redevient nécessaire.

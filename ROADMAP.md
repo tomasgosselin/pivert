@@ -40,6 +40,7 @@ Voir [les commits de chaque version](docs/versions.md), [le journal des versions
 | v2.5.25 à v2.5.27 | Tâches longues, plans successifs dans une demande, interfaces et API OPNsense |
 | v2.5.28 | Mémoire des résultats par outil, choix SSH et délégation des accords pour une demande |
 | v2.5.29 | Code PIN du coffre, délégation maintenue après un échec SSH compris |
+| v2.5.30 | Reprise d’une discussion après une longue réponse contenant des emojis |
 
 ## Comment lire cette liste
 

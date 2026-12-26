@@ -108,6 +108,9 @@ export async function fakeOpenAI() {
       })
     assert.equal(href, 'https://api.openai.com/v1/responses')
     const body = JSON.parse(opts.body)
+    // Half an emoji is valid in a JSON escape but cannot be encoded as UTF-8.
+    if (body.input.some((i) => typeof i.content === 'string' && !i.content.isWellFormed()))
+      return Response.json({ error: { message: 'sensitive-detail' } }, { status: 400 })
     fixture.requests.push(body)
     assert.equal(body.store, false)
     assert.equal(body.stream, true)

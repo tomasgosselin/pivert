@@ -534,6 +534,26 @@ test('Pili · historique compatible et conclusion des réponses longues', () => 
   assert.ok(excerpt('x'.repeat(7000) + 'WAN .251 ?', 1500).endsWith('WAN .251 ?'))
 })
 
+test('Pili · une longue réponse avec des emojis ne bloque pas la question suivante', async (t) => {
+  for (const size of [120, 1500, 6000])
+    for (const shift of [0, 1]) {
+      const text = excerpt('x'.repeat(shift) + '🟢'.repeat(size) + 'x'.repeat(shift), size)
+      assert.ok(text.isWellFormed())
+      assert.ok(text.length <= size && text.length >= size - 2)
+    }
+  const { login, action, mock } = await setup(t)
+  const { version } = await login()
+  await action('models', { version })
+  // A tab opened before an update can still send text cut by the old version.
+  const history = [
+    { role: 'user', content: 'Mes réseaux ?' },
+    { role: 'assistant', content: 'Début\n[…]\n' + '🟢 Fin de réponse'.slice(1) },
+  ]
+  const { text } = await action('ask', { ...input, version, history })
+  assert.ok(JSON.parse(text.trim().split('\n').at(-1)).done)
+  assert.equal(mock.requests[0].input[1].content, 'Début\n[…]\n\uFFFD Fin de réponse')
+})
+
 test('Assistant · les discussions conservent leurs échanges complets et refusent les reprises périmées', async (t) => {
   const { login, action, mock } = await setup(t)
   const { version } = await login()

@@ -217,10 +217,13 @@ export function compatibleSharing(previous: string, current: string) {
 
 // Keep the conclusion of long answers, which often contains choices or a
 // question that a short reply ("oui", ".251", "voilà") is referring to.
+// Never leave half an emoji at a cut. OpenAI rejects the whole request.
 export function excerpt(text: string, size: number) {
   if (text.length <= size) return text
   const tail = Math.floor(size / 2)
-  return text.slice(0, size - tail - 5) + '\n[…]\n' + text.slice(-tail)
+  const start = text.slice(0, size - tail - 5).replace(/[\uD800-\uDBFF]$/, '')
+  const end = text.slice(-tail).replace(/^[\uDC00-\uDFFF]/, '')
+  return start + '\n[…]\n' + end
 }
 
 // Never restore actionable plans, local names from the legend, or raw reports.

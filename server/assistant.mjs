@@ -101,9 +101,9 @@ function askPayload(
   )
     throw new PublicError('Vérifie la question, le modèle et la carte à partager.')
   return {
-    question,
+    question: question.toWellFormed(),
     model,
-    history: history.map(({ role, content }) => ({ role, content })),
+    history: history.map(({ role, content }) => ({ role, content: content.toWellFormed() })),
     context,
     activity,
     proxmox,
